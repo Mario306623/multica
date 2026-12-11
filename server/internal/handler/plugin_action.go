@@ -13,7 +13,6 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/multica-ai/multica/server/internal/auth"
-	"github.com/multica-ai/multica/server/internal/fieldlimit"
 	"github.com/multica-ai/multica/server/internal/middleware"
 	"github.com/multica-ai/multica/server/internal/projectaccess"
 	"github.com/multica-ai/multica/server/internal/service"
@@ -454,11 +453,6 @@ func (h *Handler) PatchPluginIssue(w http.ResponseWriter, r *http.Request) {
 			writePublicIssueRevisionConflict(w, r)
 			return
 		}
-		var tooLong *fieldlimit.TooLongError
-		if errors.As(err, &tooLong) {
-			publicapiv1.WriteProblem(w, r, http.StatusBadRequest, "invalid_request", tooLong.Error())
-			return
-		}
 		publicapiv1.WriteProblem(w, r, http.StatusInternalServerError, "internal_error", "failed to update the issue")
 		return
 	}
@@ -550,8 +544,6 @@ func (h *Handler) ListPluginTaskMessages(w http.ResponseWriter, r *http.Request)
 			Seq:    int32(sinceSeq),
 		})
 	} else {
-		// Stays on primary: a plugin may fetch the transcript once, on
-		// task.completed, and archive whatever it gets.
 		messages, err = h.Queries.ListTaskMessages(r.Context(), parsed)
 	}
 	if err != nil {
@@ -714,12 +706,7 @@ func (h *Handler) CreatePluginComment(w http.ResponseWriter, r *http.Request) {
 	}
 
 	var req publicapiv1.CreateCommentRequest
-	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, commentBodyMaxBytes)).Decode(&req); err != nil {
-		var tooLarge *http.MaxBytesError
-		if errors.As(err, &tooLarge) {
-			publicapiv1.WriteProblem(w, r, http.StatusRequestEntityTooLarge, "invalid_request", "request body too large; put long content in an attachment")
-			return
-		}
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 		publicapiv1.WriteProblem(w, r, http.StatusBadRequest, "invalid_request", "invalid request body")
 		return
 	}
@@ -728,8 +715,8 @@ func (h *Handler) CreatePluginComment(w http.ResponseWriter, r *http.Request) {
 		publicapiv1.WriteProblem(w, r, http.StatusBadRequest, "invalid_request", "content is required")
 		return
 	}
-	if err := fieldlimit.CheckCommentContent(content, ""); err != nil {
-		publicapiv1.WriteProblem(w, r, http.StatusBadRequest, "invalid_request", err.Error())
+	if len(content) > maxCommentContentBytes {
+		publicapiv1.WriteProblem(w, r, http.StatusBadRequest, "invalid_request", "content is too long")
 		return
 	}
 

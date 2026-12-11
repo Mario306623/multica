@@ -6,9 +6,11 @@ import {
   projectMoveMayHandOff,
   resolveProjectWorkflow,
   sharedWorkflowStatusKeys,
+  stageAdvanceTargets,
   stepHandsOff,
   statusAcceptsHandoff,
   workflowAllowsStatus,
+  workflowBackStatus,
   workflowMiddleKeys,
   workflowNextStatus,
   workflowStep,
@@ -156,5 +158,63 @@ describe("projectMoveMayHandOff", () => {
     const reviewing = { ...defaultWorkflow, steps: defaultWorkflow.steps.map((s) => (s.status_key === "in_review" ? lead : s)) };
     expect(projectMoveMayHandOff(reviewing, "drafting")).toBe(false);
     expect(projectMoveMayHandOff(reviewing, "in_review")).toBe(true);
+  });
+});
+
+describe("stage advance (one-click accept/reject)", () => {
+  // A delivery pipeline shaped like the req2release workflow: agent columns
+  // for the automated steps, human columns for review and sign-off, and
+  // in_review sending rejected work to blocked rather than upstream.
+  const steps: IssueWorkflowStep[] = [
+    manual("todo"),
+    { status_key: "coding", handler: { type: "agent", id: "a-coder" }, instructions: "" },
+    { status_key: "testing", handler: { type: "agent", id: "a-tester" }, instructions: "" },
+    { status_key: "merging", handler: { type: "agent", id: "a-merger" }, instructions: "" },
+    { status_key: "in_review", handler: { type: "none" }, instructions: "", back_status_key: "blocked" },
+    { status_key: "building", handler: { type: "agent", id: "a-deployer" }, instructions: "" },
+    manual("releasing"),
+    manual("blocked"),
+    manual("done"),
+    manual("cancelled"),
+  ];
+  const pipeline: IssueWorkflow = { ...content, id: "wf-pipeline", name: "Delivery", is_default: false, steps };
+
+  it("walks back to the previous column unless the step names its own", () => {
+    expect(workflowBackStatus(pipeline, "building")).toBe("in_review");
+    expect(workflowBackStatus(pipeline, "in_review")).toBe("blocked");
+    // blocked is a detour, never the fallback target.
+    expect(workflowBackStatus({ steps: [manual("a"), manual("blocked"), manual("b")] }, "b")).toBe("a");
+    expect(workflowBackStatus(pipeline, "todo")).toBe("");
+    expect(workflowBackStatus(pipeline, "missing")).toBe("");
+  });
+
+  it("offers moves only on human columns inside the flow", () => {
+    expect(stageAdvanceTargets(pipeline, "in_review")).toEqual({ accept: "building", reject: "blocked" });
+    expect(stageAdvanceTargets(pipeline, "releasing")).toEqual({ accept: "done", reject: "building" });
+    // Accepting on todo starts the first working step; there is nothing before it.
+    expect(stageAdvanceTargets(pipeline, "todo")).toEqual({ accept: "coding", reject: "" });
+    // Agent-owned, parking and closed columns offer nothing.
+    expect(stageAdvanceTargets(pipeline, "coding")).toEqual({ accept: "", reject: "" });
+    expect(stageAdvanceTargets(pipeline, "blocked")).toEqual({ accept: "", reject: "" });
+    expect(stageAdvanceTargets(pipeline, "backlog")).toEqual({ accept: "", reject: "" });
+    expect(stageAdvanceTargets(pipeline, "done")).toEqual({ accept: "", reject: "" });
+    // A status the workflow no longer lists offers nothing either.
+    expect(stageAdvanceTargets(pipeline, "drafting")).toEqual({ accept: "", reject: "" });
+    expect(stageAdvanceTargets(null, "in_review")).toEqual({ accept: "", reject: "" });
+  });
+
+  it("respects a done-category custom column and its explicit route", () => {
+    const categoryOf = (key: string) => (key === "shipped" || key === "done" ? "done" : key === "cancelled" ? "closed" : "started");
+    const shipped = { ...pipeline, steps: [...steps.slice(0, 3), { ...manual("shipped") }, ...steps.slice(3)] };
+    // work ends at the done column, not the next board column;
+    // that is what an accept on the human step before it would follow.
+    expect(workflowNextStatus(shipped, "testing", categoryOf)).toBe("shipped");
+    // The done column itself offers no stage moves.
+    expect(stageAdvanceTargets(shipped, "shipped", categoryOf)).toEqual({ accept: "", reject: "" });
+    // …unless its author routed it on (what the accept of an earlier human
+    // step would follow); the column itself still gets no stage buttons.
+    const routed = { ...shipped, steps: shipped.steps.map((s) => (s.status_key === "shipped" ? { ...s, next_status_key: "in_review" } : s)) };
+    expect(workflowNextStatus(routed, "shipped", categoryOf)).toBe("in_review");
+    expect(stageAdvanceTargets(routed, "shipped", categoryOf)).toEqual({ accept: "", reject: "" });
   });
 });

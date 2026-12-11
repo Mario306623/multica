@@ -53,25 +53,27 @@ const (
 type DispatchReasonCode = dispatch.ReasonCode
 
 const (
-	ReasonQueued                = dispatch.ReasonQueued
-	ReasonCoalesced             = dispatch.ReasonCoalesced
-	ReasonDeferred              = dispatch.ReasonDeferred
-	ReasonRunSuppressed         = dispatch.ReasonRunSuppressed
-	ReasonSteered               = dispatch.ReasonSteered
-	ReasonInvocationNotAllowed  = dispatch.ReasonInvocationNotAllowed
-	ReasonTargetUnavailable     = dispatch.ReasonTargetUnavailable
-	ReasonRuntimeOffline        = dispatch.ReasonRuntimeOffline
-	ReasonRuntimeUnusable       = dispatch.ReasonRuntimeUnusable
-	ReasonRuntimeAccessDenied   = dispatch.ReasonRuntimeAccessDenied
-	ReasonRuntimeProfileMissing = dispatch.ReasonRuntimeProfileMissing
-	ReasonAgentRuntimeRequired  = dispatch.ReasonAgentRuntimeRequired
-	ReasonAttributionBlocked    = dispatch.ReasonAttributionBlocked
-	ReasonAlreadyActive         = dispatch.ReasonAlreadyActive
-	ReasonSelfTriggerSuppressed = dispatch.ReasonSelfTriggerSuppressed
-	ReasonIssueInTriage         = dispatch.ReasonIssueInTriage
-	ReasonProjectAccessBlocked  = dispatch.ReasonProjectAccessBlocked
-	ReasonHandedToLeader        = dispatch.ReasonHandedToLeader
-	ReasonInternalError         = dispatch.ReasonInternalError
+	ReasonQueued                   = dispatch.ReasonQueued
+	ReasonCoalesced                = dispatch.ReasonCoalesced
+	ReasonDeferred                 = dispatch.ReasonDeferred
+	ReasonRunSuppressed            = dispatch.ReasonRunSuppressed
+	ReasonSteered                  = dispatch.ReasonSteered
+	ReasonInvocationNotAllowed     = dispatch.ReasonInvocationNotAllowed
+	ReasonTargetUnavailable        = dispatch.ReasonTargetUnavailable
+	ReasonRuntimeOffline           = dispatch.ReasonRuntimeOffline
+	ReasonRuntimeUnusable          = dispatch.ReasonRuntimeUnusable
+	ReasonRuntimeAccessDenied      = dispatch.ReasonRuntimeAccessDenied
+	ReasonRuntimeProfileMissing    = dispatch.ReasonRuntimeProfileMissing
+	ReasonAgentRuntimeRequired     = dispatch.ReasonAgentRuntimeRequired
+	ReasonAttributionBlocked       = dispatch.ReasonAttributionBlocked
+	ReasonAlreadyActive            = dispatch.ReasonAlreadyActive
+	ReasonSelfTriggerSuppressed    = dispatch.ReasonSelfTriggerSuppressed
+	ReasonIssueInTriage            = dispatch.ReasonIssueInTriage
+	ReasonIssueStatusNotApplicable = dispatch.ReasonIssueStatusNotApplicable
+	ReasonProjectAccessBlocked     = dispatch.ReasonProjectAccessBlocked
+	ReasonProjectRepoMissing       = dispatch.ReasonProjectRepoMissing
+	ReasonHandedToLeader           = dispatch.ReasonHandedToLeader
+	ReasonInternalError            = dispatch.ReasonInternalError
 )
 
 // DispatchTarget is the caller-visible reference to an execution target. Name
@@ -141,8 +143,12 @@ func dispatchBlockedFallbackMessage(code DispatchReasonCode) string {
 		return "a run is already active for this target"
 	case ReasonIssueInTriage:
 		return "the issue is in Triage and has no owner to run yet; accept it out of Triage first"
+	case ReasonIssueStatusNotApplicable:
+		return "this action is scoped to other issue statuses; move the issue to one of them first"
 	case ReasonProjectAccessBlocked:
 		return "the agent's owner is not a member of this private project"
+	case ReasonProjectRepoMissing:
+		return "the issue's project has no git repository attached, and the step's instructions require one"
 	default:
 		return "the run was blocked"
 	}

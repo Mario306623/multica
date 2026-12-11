@@ -9,7 +9,6 @@ import (
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgtype"
-	"github.com/multica-ai/multica/server/internal/fieldlimit"
 	"github.com/multica-ai/multica/server/internal/util"
 	db "github.com/multica-ai/multica/server/pkg/db/generated"
 	"github.com/multica-ai/multica/server/pkg/dbid"
@@ -60,8 +59,7 @@ func (h *Handler) noteTriggerFailure(ctx context.Context, issue db.Issue, conten
 	params := db.CreateCommentParams{
 		ID: dbid.NewV7(), IssueID: issue.ID, WorkspaceID: issue.WorkspaceID,
 		AuthorType: "system", AuthorID: pgtype.UUID{Valid: true},
-		// A notice is cut to the comment limit rather than lost.
-		Content: fieldlimit.TruncateCommentContent(content), Type: "system", ParentID: parentID,
+		Content: content, Type: "system", ParentID: parentID,
 	}
 	created, err := h.createTriggerFailureComment(ctx, params)
 	if err != nil {

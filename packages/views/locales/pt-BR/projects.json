@@ -146,6 +146,7 @@
     "add": "Adicionar",
     "add_repo": "Repositório do GitHub",
     "add_repo_hint": "Clonado por execuções em qualquer computador",
+    "add_repo_single": "Um repositório por projeto — remova o atual para trocar",
     "add_local": "Pasta local...",
     "add_local_hint": "Usada apenas por execuções neste computador",
     "add_local_desktop_only": "Apenas no app Desktop",
@@ -211,7 +212,16 @@
     "toast_ref_update_failed": "Não foi possível atualizar a branch",
     "ref_error_commit": "Isso é um commit, não uma branch. Para uma revisão específica, use --ref com multica repo checkout.",
     "ref_default_label": "Branch padrão",
-    "ref_running_note": "Execuções já em andamento não são afetadas."
+    "ref_running_note": "Execuções já em andamento não são afetadas.",
+    "work_branch_label": "Branch de trabalho",
+    "work_branch_placeholder": "ex. develop",
+    "base_branch_label": "Branch de destino",
+    "base_branch_placeholder": "ex. main",
+    "branches_hint": "Os agentes fazem commit no branch de trabalho; os merge requests miram o branch de destino. Deixe vazio se o seu fluxo não os usa.",
+    "branches_unconfigured": "Branches não definidos",
+    "branches_edit_tooltip": "Editar branches de trabalho e destino",
+    "toast_branches_updated": "Branches atualizados",
+    "toast_branches_update_failed": "Não foi possível atualizar os branches"
   },
   "delete_dialog": {
     "offline_error": "Você está offline. Reconecte-se e tente excluir novamente.",

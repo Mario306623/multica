@@ -2,10 +2,13 @@ package service
 
 import (
 	"context"
+	"log/slog"
 
 	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/multica-ai/multica/server/internal/dispatch"
 	"github.com/multica-ai/multica/server/internal/issuestatus"
+	"github.com/multica-ai/multica/server/internal/issueworkflow"
+	"github.com/multica-ai/multica/server/internal/util"
 	db "github.com/multica-ai/multica/server/pkg/db/generated"
 )
 
@@ -62,6 +65,11 @@ type IssueTriggerInput struct {
 	// when its handler is the agent whose run made the move, so the
 	// self-assignment suppression does not apply.
 	EnteredHandoffStep bool
+	// HandoffInstructions is the entered handoff step's instructions text, if
+	// any. Together with the running agent's own instructions it decides
+	// whether the run needs the project's git repository (the
+	// {{repo_url}} / {{work_branch}} / {{base_branch}} placeholders).
+	HandoffInstructions string
 }
 
 // IssueRunTrigger is the resolved decision shared by preview and the write
@@ -193,6 +201,9 @@ func (s *IssueService) WillEnqueueRun(ctx context.Context, in IssueTriggerInput,
 		if (source == RunSourceStatus || in.EnteredHandoffStep) && s.hasPendingRun(ctx, issue.ID, issue.AssigneeID) {
 			return declineRun(dispatch.ReasonCoalesced)
 		}
+		if s.repoPlaceholdersUnresolved(ctx, issue, in.HandoffInstructions, agent.Instructions) {
+			return declineRun(dispatch.ReasonProjectRepoMissing)
+		}
 		return IssueRunTrigger{
 			IssueID:      issue.ID,
 			AgentID:      issue.AssigneeID,
@@ -234,6 +245,9 @@ func (s *IssueService) WillEnqueueRun(ctx context.Context, in IssueTriggerInput,
 		if source == RunSourceStatus && s.hasPendingRun(ctx, issue.ID, squad.LeaderID) {
 			return declineRun(dispatch.ReasonCoalesced)
 		}
+		if s.repoPlaceholdersUnresolved(ctx, issue, in.HandoffInstructions, leader.Instructions) {
+			return declineRun(dispatch.ReasonProjectRepoMissing)
+		}
 		return IssueRunTrigger{
 			IssueID:         issue.ID,
 			AgentID:         squad.LeaderID,
@@ -260,4 +274,39 @@ func (s *IssueService) hasPendingRun(ctx context.Context, issueID, agentID pgtyp
 		return true
 	}
 	return pending
+}
+
+// repoPlaceholdersUnresolved reports whether the run would read project-repo
+// placeholders — in the entered handoff step's instructions or in the running
+// agent's own instructions — that the issue's project cannot resolve: no
+// attached github_repo resource, or one missing a branch the text names. The
+// text scan runs before any query, so workflows that never mention a
+// repository pay nothing here.
+//
+// A failed resource read fails open (run proceeds with the placeholders
+// verbatim): refusing would log a misleading "no repository" notice and a
+// transient error must not silently hold the pipeline. The brief renderer reads
+// the same rows, so when the repository exists the run is still handed resolved
+// instructions.
+func (s *IssueService) repoPlaceholdersUnresolved(ctx context.Context, issue db.Issue, stepInstructions, agentInstructions string) bool {
+	texts := []string{stepInstructions, agentInstructions}
+	if !issueworkflow.HasRepoPlaceholders(texts...) {
+		return false
+	}
+	var repo *issueworkflow.ProjectRepo
+	if issue.ProjectID.Valid {
+		rows, err := s.Queries.ListProjectResources(ctx, issue.ProjectID)
+		if err != nil {
+			slog.Warn("issue run gate: list project resources failed; not gating placeholders",
+				"issue_id", util.UUIDToString(issue.ID), "error", err)
+			return false
+		}
+		for _, row := range rows {
+			if parsed, ok := issueworkflow.RepoFromResourceRef(row.ResourceType, row.ResourceRef); ok {
+				repo = parsed
+				break
+			}
+		}
+	}
+	return len(issueworkflow.UnresolvedRepoPlaceholders(texts, repo)) > 0
 }

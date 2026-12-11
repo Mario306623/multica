@@ -66,8 +66,6 @@ export interface BatchResultToastOptions {
   onSelectSkipped?: (issueIds: string[]) => void;
   /** Override the success toast; `null` stays silent on full success. */
   successMessage?: string | null;
-  /** Optional custom presenter for full-success toasts (e.g. WorkspaceUndoStack). */
-  onSuccessToast?: (message: string) => void;
 }
 
 /**
@@ -89,9 +87,7 @@ export function useBatchResultToast() {
         // Older servers report only a count.
         if (response.updated >= count) {
           if (options.successMessage !== null) {
-            const msg = options.successMessage ?? t(($) => $.batch.update_success, { count });
-            if (options.onSuccessToast) options.onSuccessToast(msg);
-            else toast.success(msg);
+            toast.success(options.successMessage ?? t(($) => $.batch.update_success, { count }));
           }
           return true;
         }
@@ -101,9 +97,7 @@ export function useBatchResultToast() {
       const skipped = results.filter((result) => result.outcome === "skipped");
       if (skipped.length === 0) {
         if (options.successMessage !== null) {
-          const msg = options.successMessage ?? t(($) => $.batch.update_success, { count });
-          if (options.onSuccessToast) options.onSuccessToast(msg);
-          else toast.success(msg);
+          toast.success(options.successMessage ?? t(($) => $.batch.update_success, { count }));
         }
         return true;
       }

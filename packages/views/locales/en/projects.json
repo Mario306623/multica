@@ -146,6 +146,7 @@
     "add": "Add",
     "add_repo": "GitHub repository",
     "add_repo_hint": "Checked out by runs on any computer",
+    "add_repo_single": "One repository per project — remove the current one to switch",
     "add_local": "Local folder...",
     "add_local_hint": "Used only by runs on this computer",
     "add_local_desktop_only": "Only in the desktop app",
@@ -211,7 +212,16 @@
     "toast_ref_update_failed": "Couldn't update the branch",
     "ref_error_commit": "That's a commit, not a branch. For a specific revision, use --ref with multica repo checkout.",
     "ref_default_label": "Default branch",
-    "ref_running_note": "Runs already in progress aren't affected."
+    "ref_running_note": "Runs already in progress aren't affected.",
+    "work_branch_label": "Work branch",
+    "work_branch_placeholder": "e.g. develop",
+    "base_branch_label": "Base branch",
+    "base_branch_placeholder": "e.g. main",
+    "branches_hint": "Agents commit to the work branch; merge requests target the base. Leave empty if your workflow doesn't reference them.",
+    "branches_unconfigured": "Branches not set",
+    "branches_edit_tooltip": "Edit work and base branches",
+    "toast_branches_updated": "Branches updated",
+    "toast_branches_update_failed": "Couldn't update the branches"
   },
   "delete_dialog": {
     "offline_error": "You're offline. Reconnect and try deleting again.",

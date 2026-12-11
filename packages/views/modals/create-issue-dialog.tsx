@@ -11,7 +11,6 @@ import {
   useCreateModeStore,
   type CreateMode,
 } from "@multica/core/issues/stores/create-mode-store";
-import { useDialogReturnFocus } from "../common/use-dialog-return-focus";
 import { AgentCreatePanel } from "./quick-create-issue";
 import { ManualCreatePanel, manualDialogContentClass } from "./create-issue";
 import { sourceContextPreviewOptions } from "@multica/core/issues/queries";
@@ -67,64 +66,6 @@ export function CreateIssueDialog({
       />
     );
   }
-  if (data?.isolated_draft === true) {
-    return (
-      <IsolatedDraftCreateIssueDialog
-        open={open}
-        onClose={onClose}
-        onOpenChangeComplete={onOpenChangeComplete}
-        initialMode={initialMode}
-        data={data}
-      />
-    );
-  }
-  return (
-    <CreateIssueDialogBody
-      open={open}
-      onClose={onClose}
-      onOpenChangeComplete={onOpenChangeComplete}
-      initialMode={initialMode}
-      data={data}
-    />
-  );
-}
-
-function IsolatedDraftCreateIssueDialog({
-  open,
-  onClose,
-  onOpenChangeComplete,
-  initialMode,
-  data,
-}: {
-  open: boolean;
-  onClose: () => void;
-  onOpenChangeComplete?: (open: boolean) => void;
-  initialMode: CreateMode;
-  data?: Record<string, unknown> | null;
-}) {
-  const [draftReady, setDraftReady] = useState(false);
-
-  useLayoutEffect(() => {
-    const store = useIssueDraftStore.getState();
-    store.beginIsolatedDraft();
-    const initialTitle =
-      typeof data?.initial_title === "string" ? data.initial_title : undefined;
-    const initialDescription =
-      typeof data?.initial_description === "string" ? data.initial_description : undefined;
-    if (initialTitle !== undefined || initialDescription !== undefined) {
-      store.setManual({
-        ...(initialTitle !== undefined ? { title: initialTitle } : {}),
-        ...(initialDescription !== undefined ? { description: initialDescription } : {}),
-      });
-    }
-    setDraftReady(true);
-    return () => useIssueDraftStore.getState().endIsolatedDraft();
-    // Intentionally run once per dialog mount to isolate this session's draft.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
-
-  if (!draftReady) return null;
-
   return (
     <CreateIssueDialogBody
       open={open}
@@ -217,7 +158,6 @@ function CreateIssueDialogBody({
   const effectiveData = {
     ...(panelData ?? {}),
     ...sourceContextData,
-    ...(typeof data?.on_created === "function" ? { on_created: data.on_created } : {}),
   };
 
   const switchTo = (next: CreateMode) => (carry?: Record<string, unknown> | null) => {
@@ -269,8 +209,6 @@ function CreateIssueDialogBody({
           sourceContextExpanded && "!h-5/6",
         );
 
-  const finalFocus = useDialogReturnFocus(open);
-
   return (
     <Dialog
       open={open}
@@ -278,7 +216,7 @@ function CreateIssueDialogBody({
       onOpenChangeComplete={onOpenChangeComplete}
     >
       <DialogContent
-        finalFocus={finalFocus}
+        finalFocus={false}
         showCloseButton={false}
         className={className}
       >

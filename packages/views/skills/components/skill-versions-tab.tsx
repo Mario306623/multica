@@ -1,9 +1,6 @@
 "use client";
 
-import { useEffect, useId, useMemo, useState } from "react";
-import { motion } from "motion/react";
-import { useReducedMotion } from "@multica/core/appearance";
-import { UI_INDICATOR_SPRING } from "@multica/ui/lib/motion";
+import { useEffect, useMemo, useState } from "react";
 import { History, Loader2, RotateCcw } from "@multica/ui/icons";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
@@ -271,7 +268,30 @@ export function SkillVersionsTab({
             ))}
           </div>
           <div className="ml-auto flex shrink-0 items-center gap-1">
-            <VersionModeToggle mode={mode} onModeChange={setMode} />
+            <div
+              role="group"
+              aria-label={t(($) => $.detail.files.mode_aria)}
+              className="flex items-center gap-0.5 rounded-md bg-muted p-0.5"
+            >
+              {(["preview", "raw"] as const).map((value) => (
+                <button
+                  key={value}
+                  type="button"
+                  aria-pressed={mode === value}
+                  onClick={() => setMode(value)}
+                  className={cn(
+                    "h-6 rounded-xs px-2 text-caption font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                    mode === value
+                      ? "bg-surface text-foreground shadow-sm"
+                      : "text-muted-foreground hover:text-foreground",
+                  )}
+                >
+                  {value === "preview"
+                    ? t(($) => $.detail.files.mode_preview)
+                    : t(($) => $.detail.files.mode_raw)}
+                </button>
+              ))}
+            </div>
             {canEdit && !isLatest && (
               <Button
                 type="button"
@@ -342,7 +362,7 @@ export function SkillVersionsTab({
             <Button type="button" onClick={handleRestore} disabled={restoring}>
               {restoring ? (
                 <>
-                  <Loader2 className="h-3 w-3 animate-spin motion-reduce:animate-none" />
+                  <Loader2 className="h-3 w-3 animate-spin" />
                   {t(($) => $.detail.versions.dialog.restoring)}
                 </>
               ) : (
@@ -355,56 +375,6 @@ export function SkillVersionsTab({
           </DialogFooter>
         </DialogContent>
       </Dialog>
-    </div>
-  );
-}
-
-function VersionModeToggle({
-  mode,
-  onModeChange,
-}: {
-  mode: FileMode;
-  onModeChange: (mode: FileMode) => void;
-}) {
-  const { t } = useT("skills");
-  const indicatorId = useId();
-  const reduceMotion = useReducedMotion();
-  return (
-    <div
-      role="group"
-      aria-label={t(($) => $.detail.files.mode_aria)}
-      className="flex items-center gap-0.5 rounded-md bg-muted p-0.5"
-    >
-      {(["preview", "raw"] as const).map((value) => {
-        const active = mode === value;
-        return (
-          <button
-            key={value}
-            type="button"
-            aria-pressed={active}
-            onClick={() => onModeChange(value)}
-            className={cn(
-              "relative h-6 rounded-xs px-2 text-caption font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
-              active ? "text-foreground" : "text-muted-foreground hover:text-foreground",
-            )}
-          >
-            {active && (
-              <motion.span
-                layoutId={indicatorId}
-                transition={reduceMotion ? { duration: 0 } : UI_INDICATOR_SPRING}
-                aria-hidden="true"
-                data-slot="version-mode-indicator"
-                className="pointer-events-none absolute inset-0 rounded-xs bg-surface shadow-surface"
-              />
-            )}
-            <span className="relative z-10">
-              {value === "preview"
-                ? t(($) => $.detail.files.mode_preview)
-                : t(($) => $.detail.files.mode_raw)}
-            </span>
-          </button>
-        );
-      })}
     </div>
   );
 }

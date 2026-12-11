@@ -13,7 +13,6 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5/pgtype"
-	"github.com/multica-ai/multica/server/internal/dbreader"
 	db "github.com/multica-ai/multica/server/pkg/db/generated"
 )
 
@@ -232,11 +231,7 @@ func (h *Handler) ListArchivedInboxPage(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 	p.HiddenProjectIds = hidden.Param()
-	// Archive pages and per-issue lookups refetch on every inbox event, so they
-	// read the replica when one is configured. A refetch that reaches the
-	// replica before it replays the archive or restore that prompted it shows
-	// the group where it was until the next inbox event refetches it.
-	rows, err := runInboxReplicaRead(r.Context(), h, dbreader.BusinessArchivedInboxPage, "archived_page", func(ctx context.Context, q *db.Queries) ([]db.ListArchivedInboxPageRow, error) {
+	rows, err := runInboxRead(r.Context(), h, "archived_page", func(ctx context.Context, q *db.Queries) ([]db.ListArchivedInboxPageRow, error) {
 		return q.ListArchivedInboxPage(ctx, p)
 	})
 	if err != nil {
@@ -253,7 +248,6 @@ func (h *Handler) ListArchivedInboxPage(w http.ResponseWriter, r *http.Request) 
 		item.IssueIdentifier = inboxIssueIdentifier(issuePrefix, row.IssueNumber)
 		item.Body = inboxListBody(row.InboxItem.Type, row.InboxItem.IssueID, row.InboxItem.Body)
 		item.IssueStatus, item.IssuePriority = textToPtr(row.IssueStatus), textToPtr(row.IssuePriority)
-		item.IssueTitle = textToPtr(row.IssueTitle)
 		item.IssueProjectID, item.IssueDueDate = uuidToPtr(row.IssueProjectID), dateToPtr(row.IssueDueDate)
 		item.IssueAssigneeType, item.IssueAssigneeID = textToPtr(row.IssueAssigneeType), uuidToPtr(row.IssueAssigneeID)
 		item.IssueLabelIDs = inboxLabelIDs(row.IssueLabelIds)

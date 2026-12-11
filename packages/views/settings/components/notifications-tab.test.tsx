@@ -90,16 +90,16 @@ describe("Inbox notification settings", () => {
     expect(mutate).toHaveBeenCalledWith({ status_changes: "all" }, expect.anything());
   });
 
-  it("leaves squad handoffs off under Comments until you turn them on", async () => {
+  it("keeps squad handoffs on under Comments until you turn them off", async () => {
     const user = userEvent.setup();
     renderTab();
     const handoffs = within(screen.getByRole("region", { name: "Inbox" })).getByRole("switch", {
       name: "Include squad handoffs",
     });
-    expect(handoffs).not.toBeChecked();
+    expect(handoffs).toBeChecked();
 
     await user.click(handoffs);
-    expect(mutate).toHaveBeenCalledWith({ squad_handoffs: "all" }, expect.anything());
+    expect(mutate).toHaveBeenCalledWith({ squad_handoffs: "muted" }, expect.anything());
   });
 
   it("hides squad handoffs while comments are off", () => {

@@ -16,7 +16,6 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/multica-ai/multica/server/internal/analytics"
 	"github.com/multica-ai/multica/server/internal/events"
-	"github.com/multica-ai/multica/server/internal/fieldlimit"
 	"github.com/multica-ai/multica/server/internal/issueguard"
 	"github.com/multica-ai/multica/server/internal/issueposition"
 	"github.com/multica-ai/multica/server/internal/issueproperty"
@@ -97,6 +96,11 @@ type IssueCreateParams struct {
 	// Its immutable snapshot and cloned attachment rows commit in the same
 	// transaction as the new issue.
 	SourceContext *SourceContextCapture
+	// WorkflowHandoffInstructions is the starting project-workflow step's
+	// instructions when the create lands on a handoff step (MUL-7420). It is
+	// threaded from the HTTP handler so the create-side enqueue applies the
+	// project-repo placeholder gate with the text the run will read.
+	WorkflowHandoffInstructions string
 }
 
 // IssueCreateOpts groups optional knobs for IssueService.Create. Most
@@ -237,9 +241,6 @@ func (s *IssueService) Create(ctx context.Context, p IssueCreateParams, opts Iss
 	// here so every create entry stores the same text.
 	p.Title = util.SanitizeTextForPostgres(p.Title)
 	p.Description.String = util.SanitizeTextForPostgres(p.Description.String)
-	if err := fieldlimit.CheckIssueDescription(p.Description.String, ""); err != nil {
-		return IssueCreateResult{}, err
-	}
 	res, err := s.createOnce(ctx, p, opts)
 	if err == nil {
 		return res, nil
@@ -643,7 +644,7 @@ func (s *IssueService) createOnce(ctx context.Context, p IssueCreateParams, opts
 	s.publishIssueCreated(issue, attachments, labels, p.CreatorType, actorID, opts)
 	s.captureCreatedAnalytics(issue, p.CreatorType, actorID, opts)
 	if opts.AssignedAgentRunFireAt.IsZero() {
-		assignedTaskID = s.maybeEnqueueOnAssign(ctx, issue, p.CreatorType, actorID, opts.AssignedAgentRunFireAt)
+		assignedTaskID = s.maybeEnqueueOnAssign(ctx, issue, p.CreatorType, actorID, opts.AssignedAgentRunFireAt, p.WorkflowHandoffInstructions)
 	}
 	// Creating an issue already assigned to an agent is the member delegating
 	// work. The run itself is attributed through the creator fallback, which
@@ -960,7 +961,7 @@ func (s *IssueService) createWorkflow(ctx context.Context, qtx *db.Queries, p Is
 	return def, err
 }
 
-func (s *IssueService) maybeEnqueueOnAssign(ctx context.Context, issue db.Issue, creatorType, actorID string, agentRunFireAt time.Time) pgtype.UUID {
+func (s *IssueService) maybeEnqueueOnAssign(ctx context.Context, issue db.Issue, creatorType, actorID string, agentRunFireAt time.Time, stepInstructions string) pgtype.UUID {
 	if !issue.AssigneeType.Valid || !issue.AssigneeID.Valid {
 		return pgtype.UUID{}
 	}
@@ -980,6 +981,16 @@ func (s *IssueService) maybeEnqueueOnAssign(ctx context.Context, issue db.Issue,
 		// inside the issue's transaction, and a notice about a machine has no
 		// business deciding whether the issue itself commits.
 		s.noteRuntimeUnusable(ctx, issue, verdict)
+	}
+	// Project-repo placeholders: a run whose step or agent instructions name
+	// the project's git repository is refused while the project has none — the
+	// same gate WillEnqueueRun applies to issue updates, since creates enqueue
+	// through here instead of through that predicate.
+	if repoMissing := s.createRunPlaceholdersUnresolved(ctx, issue, stepInstructions); repoMissing {
+		if admitted || s.shouldEnqueueSquadLeaderOnAssign(ctx, issue) {
+			s.noteProjectRepoMissing(ctx, issue)
+		}
+		return pgtype.UUID{}
 	}
 	if admitted {
 		var task db.AgentTaskQueue

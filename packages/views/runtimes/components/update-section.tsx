@@ -342,7 +342,7 @@ export function UpdateSection({
           <span
             className={`inline-flex items-center gap-1 text-caption ${config.color}`}
           >
-            <Icon className={`h-3 w-3 ${isActive ? "animate-spin motion-reduce:animate-none" : ""}`} />
+            <Icon className={`h-3 w-3 ${isActive ? "animate-spin" : ""}`} />
             {t(($) => $.update.status[status])}
             {status === "scheduled" && update?.target_version && (
               <span className="font-mono">→ {update.target_version}</span>

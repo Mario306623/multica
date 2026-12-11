@@ -12,7 +12,6 @@
     "workspaces",
     "workspace-docs",
     "members-roles",
-    "delete-account",
     "team-agent-pool",
     "analytics",
     "---任务与项目---",

@@ -25,7 +25,8 @@
       "title": "Aucune correspondance",
       "with_query": "Aucun skill ne correspond à « {{query}} »{{filterSuffix}}.",
       "with_query_filter_suffix": " dans ce filtre",
-      "filter_only": "Aucun skill ne correspond à ce filtre."
+      "filter_only": "Aucun skill ne correspond à ce filtre.",
+      "try_different": " Essayez une autre recherche."
     },
     "list_error": {
       "title": "Impossible de charger les skills",

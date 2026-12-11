@@ -14,7 +14,6 @@ import {
 } from "@multica/ui/components/ui/alert-dialog";
 import { Button } from "@multica/ui/components/ui/button";
 import { useT } from "../../i18n";
-import { getInboxDisplayTitle } from "./inbox-display";
 import type { InboxView } from "./inbox-view";
 
 export function InboxDeleteDialog({
@@ -66,7 +65,7 @@ export function InboxDeleteDialog({
               : t(($) => $.delete_dialog.description)}
           </AlertDialogDescription>
         </AlertDialogHeader>
-        <p className="text-body font-medium wrap-anywhere">{getInboxDisplayTitle(item)}</p>
+        <p className="text-body font-medium wrap-anywhere">{item.title}</p>
         {failed && (
           <p role="alert" className="text-body text-destructive">
             {t(($) => $.errors.delete_failed)}

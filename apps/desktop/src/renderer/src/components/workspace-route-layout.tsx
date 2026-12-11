@@ -1,4 +1,4 @@
-import { Suspense, useEffect, useState } from "react";
+import { useEffect, useState } from "react";
 import { Outlet, useParams } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
 import { WorkspaceSlugProvider } from "@multica/core/paths";
@@ -180,9 +180,7 @@ export function WorkspaceRouteLayout() {
       <DocumentTitleSync />
       <WorkspacePresencePrefetch />
       <VoiceWorkspaceWords />
-      <Suspense fallback={null}>
-        <Outlet />
-      </Suspense>
+      <Outlet />
       {/* Source-attribution backfill: same Dialog the web shell mounts
        *  inside DashboardLayout. Desktop's WorkspaceRouteLayout doesn't
        *  wrap DashboardLayout, so the modal has to be wired in directly

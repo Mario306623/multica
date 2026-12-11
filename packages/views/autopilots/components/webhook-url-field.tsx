@@ -1,14 +1,11 @@
 "use client";
 
-import { useEffect, useRef, useState, type ReactNode } from "react";
-import { motion } from "motion/react";
-import { useReducedMotion } from "@multica/core/appearance";
+import { useState, type ReactNode } from "react";
 import { Eye, EyeOff } from "@multica/ui/icons";
 import { toast } from "sonner";
 import { maskAutopilotWebhookUrl } from "@multica/core/autopilots";
 import { CopyCheckIcon } from "@multica/ui/components/common/copy-check-icon";
 import { IconButton } from "@multica/ui/components/common/icon-button";
-import { UI_EASE_OUT, UI_MOTION_DURATION } from "@multica/ui/lib/motion";
 import { cn } from "@multica/ui/lib/utils";
 import { copyText } from "@multica/ui/lib/clipboard";
 import { useT } from "../../i18n";
@@ -51,7 +48,6 @@ interface WebhookUrlFieldProps {
  */
 export function WebhookUrlField({ url, size = "sm", actions }: WebhookUrlFieldProps) {
   const { t } = useT("autopilots");
-  const reduceMotion = useReducedMotion();
   // A reveal authorizes one specific URL, not the field. Rotating the token
   // swaps `url` under a mounted row, and the new credential has to be revealed
   // again on its own — a bare boolean would hand the old grant to the new
@@ -60,23 +56,15 @@ export function WebhookUrlField({ url, size = "sm", actions }: WebhookUrlFieldPr
   // new token never reaches the DOM, not even for the pre-effect frame.
   const [revealedUrl, setRevealedUrl] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
-  const copyTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const revealed = revealedUrl === url;
   const s = SIZES[size];
-
-  useEffect(() => {
-    return () => {
-      if (copyTimerRef.current) clearTimeout(copyTimerRef.current);
-    };
-  }, []);
 
   const handleCopy = async () => {
     if (!url) return;
     if (await copyText(url)) {
       setCopied(true);
       toast.success(t(($) => $.trigger_row.url_copied));
-      if (copyTimerRef.current) clearTimeout(copyTimerRef.current);
-      copyTimerRef.current = setTimeout(() => setCopied(false), 1500);
+      setTimeout(() => setCopied(false), 1500);
     } else {
       toast.error(t(($) => $.trigger_row.url_copy_failed));
     }
@@ -86,39 +74,26 @@ export function WebhookUrlField({ url, size = "sm", actions }: WebhookUrlFieldPr
     "flex-1 min-w-0 truncate font-mono text-foreground",
     s.value,
   );
-  const revealTransition = reduceMotion
-    ? { duration: 0 }
-    : { duration: UI_MOTION_DURATION.micro, ease: UI_EASE_OUT };
 
   return (
     <div className={cn("flex gap-1.5", s.row)}>
-      {/* Keyed fade-in without AnimatePresence exit retention so hiding or
-          rotating the credential unmounts the plaintext token synchronously. */}
-      <motion.div
-        key={revealed ? "revealed" : "masked"}
-        initial={reduceMotion ? false : { opacity: 0 }}
-        animate={{ opacity: 1 }}
-        transition={revealTransition}
-        className="flex min-w-0 flex-1"
-      >
-        {revealed ? (
-          <code className={valueClassName}>{url}</code>
-        ) : (
-          // Click-to-reveal lives on the value itself. Once revealed it goes back
-          // to plain text so the URL stays selectable — a toggle button there
-          // would swallow the drag-select.
-          <TooltipHint label={t(($) => $.trigger_row.show_url)}>
-            <button
-              type="button"
-              onClick={() => setRevealedUrl(url)}
-              className={cn(valueClassName, "text-left cursor-pointer transition-colors hover:bg-muted/70")}
-              aria-label={t(($) => $.trigger_row.hidden_url_aria)}
-            >
-              {maskAutopilotWebhookUrl(url)}
-            </button>
-          </TooltipHint>
-        )}
-      </motion.div>
+      {revealed ? (
+        <code className={valueClassName}>{url}</code>
+      ) : (
+        // Click-to-reveal lives on the value itself. Once revealed it goes back
+        // to plain text so the URL stays selectable — a toggle button there
+        // would swallow the drag-select.
+        <TooltipHint label={t(($) => $.trigger_row.show_url)}>
+          <button
+            type="button"
+            onClick={() => setRevealedUrl(url)}
+            className={cn(valueClassName, "text-left cursor-pointer transition-colors hover:bg-muted/70")}
+            aria-label={t(($) => $.trigger_row.hidden_url_aria)}
+          >
+            {maskAutopilotWebhookUrl(url)}
+          </button>
+        </TooltipHint>
+      )}
       <IconButton
         size="icon"
         variant={s.buttonVariant}
@@ -126,19 +101,11 @@ export function WebhookUrlField({ url, size = "sm", actions }: WebhookUrlFieldPr
         onClick={() => setRevealedUrl(revealed ? null : url)}
         label={revealed ? t(($) => $.trigger_row.hide_url) : t(($) => $.trigger_row.show_url)}
       >
-        <motion.span
-          key={revealed ? "hide" : "show"}
-          initial={reduceMotion ? false : { opacity: 0, scale: 0.85 }}
-          animate={{ opacity: 1, scale: 1 }}
-          transition={revealTransition}
-          className="inline-flex"
-        >
-          {revealed ? (
-            <EyeOff className={cn(s.icon, "text-muted-foreground")} />
-          ) : (
-            <Eye className={cn(s.icon, "text-muted-foreground")} />
-          )}
-        </motion.span>
+        {revealed ? (
+          <EyeOff className={cn(s.icon, "text-muted-foreground")} />
+        ) : (
+          <Eye className={cn(s.icon, "text-muted-foreground")} />
+        )}
       </IconButton>
       <IconButton
         size="icon"

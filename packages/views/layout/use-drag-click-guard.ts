@@ -24,9 +24,7 @@ export function useDragClickGuard() {
   const disarm = useCallback(() => {
     if (timer.current) clearTimeout(timer.current);
     timer.current = null;
-    if (typeof window !== "undefined") {
-      window.removeEventListener("click", preventDefault, true);
-    }
+    window.removeEventListener("click", preventDefault, true);
   }, []);
   useEffect(() => disarm, [disarm]);
   return {
@@ -35,7 +33,6 @@ export function useDragClickGuard() {
       window.addEventListener("click", preventDefault, true);
     }, [disarm]),
     release: useCallback(() => {
-      if (timer.current) clearTimeout(timer.current);
       timer.current = setTimeout(disarm, DRAG_CLICK_GUARD_MS);
     }, [disarm]),
   };

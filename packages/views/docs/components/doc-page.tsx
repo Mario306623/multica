@@ -5,10 +5,8 @@ import { useQuery } from "@tanstack/react-query";
 import { useReducedMotion } from "@multica/core/appearance";
 import { UI_EASE_IN, UI_EASE_OUT, UI_MOTION_DURATION } from "@multica/ui/lib/motion";
 import {
-  Globe,
   History,
   Link as LinkIcon,
-  Lock,
   MessageSquare,
   MoreHorizontal,
   FolderInput,
@@ -42,7 +40,6 @@ import {
   isDocNotFound,
 } from "@multica/core/docs";
 import { useAuthStore } from "@multica/core/auth";
-import { useRecentVisitsStore } from "@multica/core/command-bar";
 import { useWorkspaceId } from "@multica/core/hooks";
 import { useWS } from "@multica/core/realtime";
 import { useWorkspacePaths } from "@multica/core/paths";
@@ -59,7 +56,6 @@ import { ActorAvatar } from "../../common/actor-avatar";
 import { rendersAsPlainText } from "../../rich-content/markdown-limit";
 import { BreadcrumbHeader } from "../../layout/breadcrumb-header";
 import { AppLink, useNavigation } from "../../navigation";
-import { useRestoredScrollRef } from "../../platform/scroll-restoration";
 import { useT, useTimeAgo } from "../../i18n";
 import { useDocDraft } from "./use-doc-draft";
 import { useDocCollab, type DocCollaborator } from "./use-doc-collab";
@@ -70,13 +66,8 @@ import { DocCommentsPanel, groupDocThreads } from "./doc-comments-panel";
 import { captureDocAnchor, type DocAnchor } from "./doc-comment-anchors";
 import { useDocCommentHighlights } from "./use-doc-comment-highlights";
 import { MoveDialog } from "./move-dialog";
-import {
-  ConfirmVisibilityChangeDialog,
-  DocVisibilityPopover,
-  type VisibilityChangeTarget,
-} from "./doc-visibility-controls";
 import { DeleteDocDialog } from "./doc-tree";
-import { useCanDeleteDoc, useCanReclaimDoc } from "./use-can-delete-doc";
+import { useCanDeleteDoc } from "./use-can-delete-doc";
 import { DocNotFound } from "./doc-not-found";
 
 /** How long the page waits for the doc's live session info before showing
@@ -117,22 +108,11 @@ function useLiveInfoSettled(docId: string): boolean {
   return settled;
 }
 
-export function DocPage({
-  docId,
-  restoreScroll = false,
-}: {
-  docId: string;
-  restoreScroll?: boolean;
-}) {
+export function DocPage({ docId }: { docId: string }) {
   const wsId = useWorkspaceId();
   const { t } = useT("docs");
   const query = useQuery(docDetailOptions(wsId, docId));
   const liveSettled = useLiveInfoSettled(docId);
-  const loadedDocId = query.data?.id ?? null;
-  useEffect(() => {
-    if (!wsId || !loadedDocId) return;
-    useRecentVisitsStore.getState().recordVisit(wsId, { type: "doc", id: loadedDocId });
-  }, [wsId, loadedDocId]);
   // Also when it was open: a refetch answered 404 once someone deleted it.
   if (isDocNotFound(query.error)) return <DocNotFound docId={docId} />;
   if (!query.data || !liveSettled)
@@ -145,7 +125,7 @@ export function DocPage({
         ) : null}
       </DocPageSkeleton>
     );
-  return <DocEditor key={`${wsId}:${docId}`} doc={query.data} restoreScroll={restoreScroll} />;
+  return <DocEditor key={`${wsId}:${docId}`} doc={query.data} />;
 }
 
 const DOC_TITLE_CLASS = "text-display-sm font-semibold leading-snug wrap-anywhere";
@@ -237,22 +217,11 @@ function DocPageSkeleton({
   const { data: tree } = useQuery(docTreeOptions(wsId));
   const summary = tree?.docs.find((d) => d.id === docId);
   const ancestors = folderAncestry(tree?.folders ?? [], summary?.folderId ?? null);
-  const isPrivate = summary?.visibility === "private";
   return (
     <div className="flex h-full min-h-0 flex-col">
       <BreadcrumbHeader
         segments={[
-          {
-            href: p.docs(),
-            label: isPrivate ? (
-              <span className="inline-flex items-center gap-1.5">
-                <Lock className="size-3.5 text-faint-foreground" />
-                <span>{t(($) => $.visibility.private)}</span>
-              </span>
-            ) : (
-              t(($) => $.kb)
-            ),
-          },
+          { href: p.docs(), label: t(($) => $.kb) },
           ...ancestors.map((f) => ({
             href: p.docFolder(f.id),
             label: f.title,
@@ -292,7 +261,7 @@ function DocPageSkeleton({
     </div>
   );
 }
-function DocEditor({ doc, restoreScroll }: { doc: Doc; restoreScroll: boolean }) {
+function DocEditor({ doc }: { doc: Doc }) {
   const { t } = useT("docs");
   const p = useWorkspacePaths();
   const wsId = useWorkspaceId();
@@ -306,7 +275,7 @@ function DocEditor({ doc, restoreScroll }: { doc: Doc; restoreScroll: boolean })
   const collab = useDocCollab(doc.id, doc.content);
   const live = collab.mode === "live" ? collab : null;
   const solo = collab.mode === "solo";
-  const { draft, status, tooLong, dirty, change, retry, reload, setAside } = useDocDraft(doc, solo);
+  const { draft, status, dirty, change, retry, reload, setAside } = useDocDraft(doc, solo);
   const liveTitle = useLiveDocTitle(doc, !!live);
   // The live editor appears once its Tiptap instance exists; until then the
   // static copy stands in, so the body never goes blank.
@@ -346,11 +315,7 @@ function DocEditor({ doc, restoreScroll }: { doc: Doc; restoreScroll: boolean })
   useEffect(() => (liveSynced ? holdLiveDoc(doc.id) : undefined), [liveSynced, doc.id]);
   const [moving, setMoving] = useState(false);
   const [deleting, setDeleting] = useState(false);
-  const [visibilityTarget, setVisibilityTarget] =
-    useState<VisibilityChangeTarget | null>(null);
   const canDelete = useCanDeleteDoc()(doc);
-  const canReclaim = useCanReclaimDoc()(doc);
-  const isPrivate = doc.visibility === "private";
   const ancestors = folderAncestry(tree?.folders ?? [], doc.folderId);
   const author = getActorName(doc.updatedByType, doc.updatedById);
   const { getShareableUrl, searchParams } = useNavigation();
@@ -362,14 +327,6 @@ function DocEditor({ doc, restoreScroll }: { doc: Doc; restoreScroll: boolean })
   const { uploadWithToast } = useEditorUpload();
   const uploadFile = useCallback((file: File) => uploadWithToast(file), [uploadWithToast]);
   const scrollRef = useRef<HTMLDivElement>(null);
-  const restoreScrollRef = useRestoredScrollRef("doc-body");
-  const attachScrollRef = useCallback(
-    (element: HTMLDivElement | null) => {
-      scrollRef.current = element;
-      if (restoreScroll) restoreScrollRef(element);
-    },
-    [restoreScroll, restoreScrollRef],
-  );
   const bodyRef = useRef<HTMLDivElement>(null);
   // Changes when the body switches between the static copy and an editor.
   const bodyKey = solo ? "solo" : showLiveEditor ? live!.generation : "static";
@@ -438,25 +395,11 @@ function DocEditor({ doc, restoreScroll }: { doc: Doc; restoreScroll: boolean })
   };
   const titleValue = solo ? draft.title : liveTitle.value;
   const headerTitle = titleValue.trim() || t(($) => $.untitled);
-  const docIssueCreate = useMemo(
-    () => ({ docId: doc.id, docTitle: headerTitle }),
-    [doc.id, headerTitle],
-  );
   return (
     <div className="flex h-full min-h-0 flex-col">
       <BreadcrumbHeader
         segments={[
-          {
-            href: p.docs(),
-            label: isPrivate ? (
-              <span className="inline-flex items-center gap-1.5">
-                <Lock className="size-3.5 text-faint-foreground" />
-                <span>{t(($) => $.visibility.private)}</span>
-              </span>
-            ) : (
-              t(($) => $.kb)
-            ),
-          },
+          { href: p.docs(), label: t(($) => $.kb) },
           ...ancestors.map((f) => ({
             href: p.docFolder(f.id),
             label: f.title,
@@ -487,12 +430,11 @@ function DocEditor({ doc, restoreScroll }: { doc: Doc; restoreScroll: boolean })
                 </Button>
               ) : status === "saving" || (dirty && status === "saved") ? (
                 t(($) => $.editor.saving)
-              ) : status === "saved" ? (
+              ) : status !== "conflict" ? (
                 t(($) => $.editor.saved)
               ) : null}
             </span>
             )}
-            {isPrivate && <DocVisibilityPopover docId={doc.id} />}
             <TooltipHint label={t(($) => $.comments.title)} side="bottom">
               <Button
                 size={openThreads.length > 0 ? "sm" : "icon-sm"}
@@ -538,37 +480,6 @@ function DocEditor({ doc, restoreScroll }: { doc: Doc; restoreScroll: boolean })
                   <FolderInput />
                   {t(($) => $.actions.move)}
                 </DropdownMenuItem>
-                {isPrivate ? (
-                  <DropdownMenuItem
-                    onClick={() =>
-                      setVisibilityTarget({
-                        kind: "doc",
-                        id: doc.id,
-                        title: headerTitle,
-                        targetFolderId: null,
-                        targetVisibility: "workspace",
-                      })
-                    }
-                  >
-                    <Globe />
-                    {t(($) => $.visibility.publish_to_workspace)}
-                  </DropdownMenuItem>
-                ) : canReclaim ? (
-                  <DropdownMenuItem
-                    onClick={() =>
-                      setVisibilityTarget({
-                        kind: "doc",
-                        id: doc.id,
-                        title: headerTitle,
-                        targetFolderId: null,
-                        targetVisibility: "private",
-                      })
-                    }
-                  >
-                    <Lock />
-                    {t(($) => $.visibility.make_private)}
-                  </DropdownMenuItem>
-                ) : null}
                 {canDelete && (
                   <DropdownMenuItem
                     variant="destructive"
@@ -602,22 +513,8 @@ function DocEditor({ doc, restoreScroll }: { doc: Doc; restoreScroll: boolean })
           </Button>
         </div>
       )}
-      {solo && status === "too_long" && tooLong && (
-        <div role="alert" className="border-b bg-warning/10 px-6 py-2 text-body">
-          {tooLong.actual === undefined
-            ? t(($) => $.editor.too_long_uncounted, { max: tooLong.max.toLocaleString() })
-            : t(($) => $.editor.too_long, {
-                max: tooLong.max.toLocaleString(),
-                actual: tooLong.actual.toLocaleString(),
-              })}
-        </div>
-      )}
       <div className="relative flex min-h-0 flex-1 overflow-hidden">
-      <div
-        ref={attachScrollRef}
-        data-tab-scroll-root={restoreScroll ? "doc-body" : undefined}
-        className="@container min-h-0 min-w-0 flex-1 overflow-auto"
-      >
+      <div ref={scrollRef} className="@container min-h-0 min-w-0 flex-1 overflow-auto">
         <div className="flex min-h-full">
           <div className="min-w-0 flex-1">
             <div className="mx-auto max-w-4xl px-6 py-8 @3xl:px-16">
@@ -698,7 +595,6 @@ function DocEditor({ doc, restoreScroll }: { doc: Doc; restoreScroll: boolean })
                           collaboration={live.collaboration}
                           onReady={() => setEditorReadyFor(live.generation)}
                           selectionAction={commentAction}
-                          docIssueCreate={docIssueCreate}
                           placeholder={t(($) => $.editor.placeholder)}
                           enableSlashCommands
                           slashCommandMode="blocks"
@@ -713,7 +609,6 @@ function DocEditor({ doc, restoreScroll }: { doc: Doc; restoreScroll: boolean })
                 <ContentEditor
                   ref={soloEditor}
                   selectionAction={commentAction}
-                  docIssueCreate={docIssueCreate}
                   value={draft.content}
                   onUpdate={(content) => change({ content })}
                   flushPendingOnUnmount
@@ -768,12 +663,6 @@ function DocEditor({ doc, restoreScroll }: { doc: Doc; restoreScroll: boolean })
         target={moving ? { kind: "doc", id: doc.id, title: doc.title } : null}
         onOpenChange={setMoving}
       />
-      <ConfirmVisibilityChangeDialog
-        target={visibilityTarget}
-        onOpenChange={(open) => {
-          if (!open) setVisibilityTarget(null);
-        }}
-      />
       <DeleteDocDialog
         target={deleting ? { kind: "doc", item: doc } : null}
         onOpenChange={setDeleting}
@@ -825,14 +714,14 @@ function LiveStatus({
   return (
     <span role="status" className="flex items-center gap-2 px-1 text-caption text-muted-foreground">
       {collaborators.length > 0 && (
-        <span className="flex shrink-0 items-center -space-x-1" aria-label={t(($) => $.editor.editing_now)}>
+        <span className="flex -space-x-1" aria-label={t(($) => $.editor.editing_now)}>
           {collaborators.slice(0, 5).map((c) => (
             <Tooltip key={c.key}>
               <TooltipTrigger
                 render={
                   <span
                     data-collaborator={c.name}
-                    className="inline-flex rounded-full ring-2"
+                    className="rounded-full ring-2"
                     style={{ ["--tw-ring-color" as string]: c.color }}
                   />
                 }
@@ -848,7 +737,7 @@ function LiveStatus({
                 render={
                   <span
                     data-collaborators-more
-                    className="inline-flex h-4 min-w-4 items-center justify-center rounded-full bg-muted px-0.5 text-micro font-medium tabular-nums ring-2 ring-background"
+                    className="flex h-5 min-w-5 items-center justify-center rounded-full bg-muted px-1 text-caption ring-2 ring-background"
                   />
                 }
               >

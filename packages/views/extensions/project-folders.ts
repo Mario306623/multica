@@ -23,18 +23,14 @@ export interface ProjectFolders {
     noFolder: string;
     /** Under an expanded folder with no projects. */
     empty: string;
-    /** A folder row's add button, which offers a project or a subfolder. */
-    addTo: (folderName: string) => string;
+    newProjectIn: (folderName: string) => string;
   };
 }
 
 export interface ProjectFoldersExtension {
   useProjectFolders: (wsId: string) => ProjectFolders;
-  /**
-   * Items after "New project" in the sidebar Projects section's add menu, or
-   * in a folder row's add menu, then with that folder as `parent`.
-   */
-  AddMenuItems: ComponentType<{ parent?: SidebarFolder }>;
+  /** Items after "New project" in the sidebar Projects section's add menu. */
+  AddMenuItems: ComponentType;
   /** A folder row's menu, opened at the pointer inside a CollectionRowContext. */
   FolderMenu: ComponentType<{ folder: SidebarFolder }>;
   /** Items in a project's row menu. */
@@ -61,7 +57,7 @@ const NO_FOLDERS: ProjectFolders = {
   folderOf: new Map(),
   canFile: false,
   moveProject: () => {},
-  labels: { group: "", noFolder: "", empty: "", addTo: () => "" },
+  labels: { group: "", noFolder: "", empty: "", newProjectIn: () => "" },
 };
 
 function useNoProjectFolders(): ProjectFolders {

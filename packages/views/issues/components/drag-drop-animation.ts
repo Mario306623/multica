@@ -8,7 +8,7 @@ export const ISSUE_DROP_DURATION_MS = 170;
 
 /** Shared lifted overlay presentation across Board, List, and Swimlane drags. */
 export const ISSUE_DRAG_OVERLAY_CLASS =
-  "rotate-1 scale-[1.01] cursor-grabbing opacity-95 shadow-floating motion-reduce:rotate-0 motion-reduce:scale-100";
+  "rotate-1 scale-[1.01] cursor-grabbing opacity-95 shadow-lg shadow-black/10 motion-reduce:rotate-0 motion-reduce:scale-100";
 
 /**
  * Drop animation for issue drags across Board, List, and Swimlane views.
@@ -105,23 +105,20 @@ export function createIssueDropAnimation(
         : null;
 
     let cleaned = false;
-    const cleanup = (cancelled: boolean) => {
+    const cleanup = () => {
       if (cleaned) return;
       cleaned = true;
       active.node.style.visibility = previousActiveVisibility;
-      // Only cancel innerAnim when interrupted: on normal finish, `fill: "forwards"`
-      // holds the straightened (rotate 0deg, scale 1) frame until React unmounts
-      // DragOverlay on the next tick, preventing a 1-frame snap back to rotate-1.
-      if (cancelled) innerAnim?.cancel();
+      innerAnim?.cancel();
     };
 
     return new Promise<void>((resolve) => {
-      const finish = (cancelled: boolean) => {
-        cleanup(cancelled);
+      const done = () => {
+        cleanup();
         resolve();
       };
-      outerAnim.onfinish = () => finish(false);
-      outerAnim.oncancel = () => finish(true);
+      outerAnim.onfinish = done;
+      outerAnim.oncancel = done;
     });
   };
 }

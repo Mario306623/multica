@@ -102,6 +102,7 @@ const action: QuickAction = {
   prompt: "Rendered feedback",
   visibility: "public",
   status: "active",
+  status_keys: [],
   last_used_at: null,
   use_count: 0,
   created_by_id: "member",

@@ -1,15 +1,11 @@
 export type DocAuthorType = "member" | "agent";
-export type DocVisibility = "workspace" | "private";
 export interface DocSummary {
   id: string;
   workspaceId: string;
   folderId: string | null;
   title: string;
-  position?: number | null;
   revision: number;
   versionCount: number;
-  visibility: DocVisibility;
-  ownerId: string | null;
   createdByType: DocAuthorType;
   createdById: string;
   updatedByType: DocAuthorType;
@@ -61,9 +57,6 @@ export interface DocFolder {
   workspaceId: string;
   parentId: string | null;
   title: string;
-  position?: number | null;
-  visibility: DocVisibility;
-  ownerId: string | null;
   createdByType: DocAuthorType;
   createdById: string;
   createdAt: string;
@@ -128,7 +121,6 @@ export interface CreateDocRequest {
   title: string;
   content?: string;
   folderId?: string | null;
-  visibility?: DocVisibility;
   message?: string;
 }
 export interface UpdateDocRequest {
@@ -142,11 +134,4 @@ export interface UpdateDocRequest {
 export interface CreateDocFolderRequest {
   title: string;
   parentId?: string | null;
-  visibility?: DocVisibility;
-}
-export interface ReorderDocTreeRequest {
-  kind: "folder" | "doc";
-  parentId: string | null;
-  visibility?: DocVisibility;
-  orderedIds: string[];
 }

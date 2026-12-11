@@ -102,6 +102,65 @@ export function workflowNextStatus(
 }
 
 /**
+ * The column an issue is sent back to when work at this step is rejected:
+ * the step's own choice, else the previous column, skipping blocked detours
+ * and closed columns; empty at the start.
+ */
+export function workflowBackStatus(
+  workflow: Pick<IssueWorkflow, "steps">,
+  statusKey: string,
+  categoryOf?: (statusKey: string) => string,
+): string {
+  const index = workflow.steps.findIndex((s) => s.status_key === statusKey);
+  if (index < 0) return "";
+  const own = workflow.steps[index]?.back_status_key;
+  if (own) return own;
+  for (const s of workflow.steps.slice(0, index).reverse()) {
+    if (s.status_key !== "blocked" && categoryOf?.(s.status_key) !== "closed") return s.status_key;
+  }
+  return "";
+}
+
+/** One-click accept/reject targets for the status an issue currently sits on. */
+export interface StageAdvanceTargets {
+  /** The status "accept" moves to; "" when there is no next step. */
+  accept: string;
+  /** The status "reject" sends back to; "" when there is none. */
+  reject: string;
+}
+
+/**
+ * Where a human holding the issue at `statusKey` can move it in one click.
+ *
+ * Buttons only make sense where a person is the blocker: a column whose
+ * handler is an agent is that agent's call to advance, `blocked` resumes to
+ * whichever step the person decides, and `backlog` is a parking column —
+ * its accept would only shuffle to `todo`. `todo` itself stays eligible:
+ * accepting there is exactly "start the first working step". done/closed
+ * columns reopen through their own flows, not a stage move.
+ */
+export function stageAdvanceTargets(
+  workflow: IssueWorkflow | null | undefined,
+  statusKey: string,
+  categoryOf?: (statusKey: string) => string,
+): StageAdvanceTargets {
+  const none: StageAdvanceTargets = { accept: "", reject: "" };
+  if (!workflow) return none;
+  const step = workflowStep(workflow, statusKey);
+  if (!step || step.handler.type !== "none") return none;
+  // Blocked resumes by explicit choice, backlog only shuffles to todo, and the
+  // closing columns reopen through their own flows. Keys, not just categories:
+  // the built-ins qualify even without a catalog.
+  if (statusKey === "blocked" || statusKey === "backlog" || statusKey === "done" || statusKey === "cancelled") return none;
+  const category = categoryOf?.(statusKey);
+  if (category === "done" || category === "closed") return none;
+  return {
+    accept: workflowNextStatus(workflow, statusKey, categoryOf),
+    reject: workflowBackStatus(workflow, statusKey, categoryOf),
+  };
+}
+
+/**
  * The workflow a project uses — its named one, else Default; null while
  * workflows are unknown.
  */

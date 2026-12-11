@@ -1,12 +1,8 @@
 "use client";
 
 import { useMemo, useState } from "react";
-import { motion } from "motion/react";
-import { useReducedMotion } from "@multica/core/appearance";
 import { BarChart3 } from "@multica/ui/icons";
-import { AnimatedHeight } from "@multica/ui/components/ui/animated-height";
 import { NumberFlow } from "@multica/ui/components/ui/number-flow";
-import { UI_EASE_OUT, UI_MOTION_DURATION } from "@multica/ui/lib/motion";
 import { FAILURE_CLASSES, type FailureClass } from "@multica/core/dashboard";
 import { useWorkspacePaths } from "@multica/core/paths";
 import { KpiCard } from "../../runtimes/components/shared";
@@ -150,23 +146,7 @@ export function ErrorsTab({
             is counting. */}
         <KpiCard
           label={t(($) => $.errors.kpi_rate_label, { days })}
-          value={
-            totals.total > 0 ? (() => {
-              const pct = (totals.failed / totals.total) * 100;
-              const digits = pct > 0 && pct < 10 ? 1 : 0;
-              return (
-                <NumberFlow
-                  value={pct}
-                  locales={locales}
-                  suffix="%"
-                  format={{ minimumFractionDigits: digits, maximumFractionDigits: digits }}
-                  aria-label={formatRate(totals.failed, totals.total)}
-                />
-              );
-            })() : (
-              formatRate(totals.failed, totals.total)
-            )
-          }
+          value={formatRate(totals.failed, totals.total)}
           hint={t(($) => $.errors.summary, {
             failed: totals.failed,
             total: totals.total,
@@ -273,7 +253,6 @@ function FailureMixCard({
   classLabel: (c: FailureClass) => string;
 }) {
   const { t } = useT("usage");
-  const reduceMotion = useReducedMotion();
   const [showReasons, setShowReasons] = useState(false);
 
   return (
@@ -294,24 +273,13 @@ function FailureMixCard({
             : t(($) => $.errors.show_reasons)}
         </button>
       </div>
-      <AnimatedHeight contentClassName="p-4">
-        <motion.div
-          key={showReasons ? "reasons" : "classes"}
-          initial={reduceMotion ? false : { opacity: 0 }}
-          animate={{ opacity: 1 }}
-          transition={
-            reduceMotion
-              ? { duration: 0 }
-              : { duration: UI_MOTION_DURATION.fast, ease: UI_EASE_OUT }
-          }
-        >
-          {showReasons ? (
-            <ReasonList rows={reasonRows} />
-          ) : (
-            <ClassComposition rows={classRows} classLabel={classLabel} />
-          )}
-        </motion.div>
-      </AnimatedHeight>
+      <div className="p-4">
+        {showReasons ? (
+          <ReasonList rows={reasonRows} />
+        ) : (
+          <ClassComposition rows={classRows} classLabel={classLabel} />
+        )}
+      </div>
     </div>
   );
 }
@@ -526,7 +494,7 @@ function ClassComposition({
         {rows.map((row) => (
           <div
             key={row.failureClass}
-            className="h-full transition-[width] duration-200 ease-ui-out motion-reduce:transition-none"
+            className="h-full transition-[width] duration-300 ease-out"
             style={{
               width: `${(row.count / total) * 100}%`,
               backgroundColor: FAILURE_CLASS_COLOR[row.failureClass],
@@ -660,7 +628,7 @@ function AgentFailureItem({
           role="img"
           aria-label={composition}
           title={composition}
-          className="flex h-full overflow-hidden rounded-full transition-[width] duration-200 ease-ui-out motion-reduce:transition-none"
+          className="flex h-full overflow-hidden rounded-full transition-[width] duration-300 ease-out"
           style={{ width: `${pct}%` }}
         >
           {segments.map((c) => (

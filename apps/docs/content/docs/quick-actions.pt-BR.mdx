@@ -31,6 +31,8 @@ Usar uma ação rápida não altera o responsável nem o status da tarefa. Acomp
 
 Uma ação com **Sem destino** publica a mensagem salva sem @-mencionar ninguém. Use-a para uma lista de verificação ou uma resposta que você escreve com frequência.
 
+Em **Mostrar nos status**, você limita a ação a alguns status da tarefa. Uma ação limitada aparece só nas tarefas que estão nesses status, de modo que um pedido preso a uma etapa — "confirmar que o cliente aceitou" — deixa de se oferecer em uma tarefa recém-criada. Sem nenhuma escolha, ela aparece em todas.
+
 ## Criar uma ação rápida
 
 <Steps>
@@ -47,6 +49,11 @@ Dê um nome curto que descreva o pedido, como **Revisão de código** ou **Resum
 <Step>
 
 Escolha **Somente eu** para uso próprio, ou **Equipe** para compartilhar com o espaço de trabalho. Criar e gerenciar ações de Equipe exige permissão de `owner` (Proprietário) ou `admin` (Administrador); membros devem escolher **Somente eu**.
+
+</Step>
+<Step>
+
+Em **Mostrar nos status**, escolha os status aos quais o pedido pertence. Sem nenhuma escolha, ele continua disponível em todas as tarefas.
 
 </Step>
 <Step>
@@ -69,7 +76,7 @@ Ações de Equipe que acionam um agente precisam usar um agente que todos no esp
 
 Em **Configurações → Ações rápidas**, você pode editar uma ação, arquivá-la ou restaurar uma ação arquivada. Arquive uma ação que você não precisa agora, mas pode querer usar depois. Excluí-la remove a ação salva; comentários anteriores e registros de execução permanecem intactos.
 
-Quando não houver nenhuma ação pessoal ou de Equipe visível para você, a barra lateral da tarefa não mostra a seção Ações rápidas. A lista da barra lateral não filtra por quem pode executar cada ação; a permissão é verificada quando você clica em uma delas.
+Quando não houver nenhuma ação pessoal ou de Equipe visível para você, a barra lateral da tarefa não mostra a seção Ações rápidas. A lista da barra lateral não filtra por quem pode executar cada ação; a permissão é verificada quando você clica em uma delas. Ela filtra, porém, pelo status da tarefa: uma ação limitada a outros status fica oculta, e o servidor recusa executá-la, de modo que uma lista desatualizada não publica um pedido de outra etapa.
 
 Se clicar em uma ação informar que ela não pode ser executada, peça a um administrador para verificar o agente da ação e quem tem permissão para executá-lo. Se o computador do agente estiver offline, o trabalho começa assim que ele voltar a ficar online; consulte [Solução de problemas](/troubleshooting).
 
@@ -80,11 +87,12 @@ Gerencie e execute ações rápidas salvas com `multica quick-action`:
 ```bash
 multica quick-action list
 multica quick-action create --name "Code Review" --agent Reviewer --prompt-file ./review.md
+multica quick-action create --name "Confirm acceptance" --agent Reviewer --prompt-file ./accept.md --status-keys in_review,releasing
 multica quick-action run "Code Review" MUL-123 --dry-run
 multica quick-action run "Code Review" MUL-123
 ```
 
-As ações podem ser referenciadas por UUID, prefixo único de UUID ou nome exato (sem diferenciação entre maiúsculas e minúsculas). `--dry-run` pré-visualiza o comentário renderizado sem publicá-lo. Criar, atualizar, arquivar, restaurar e excluir ações rápidas exige um membro humano (`--visibility` usa `private` por padrão; `public` exige `owner` ou `admin` do espaço de trabalho). Consulte [Usando a CLI](/cli) para ver a lista completa de subcomandos e flags.
+As ações podem ser referenciadas por UUID, prefixo único de UUID ou nome exato (sem diferenciação entre maiúsculas e minúsculas). `--dry-run` pré-visualiza o comentário renderizado sem publicá-lo. `--status-keys` recebe chaves de status separadas por vírgula e limita a ação às tarefas que estão nesses status; passe-a vazia para remover a limitação. Criar, atualizar, arquivar, restaurar e excluir ações rápidas exige um membro humano (`--visibility` usa `private` por padrão; `public` exige `owner` ou `admin` do espaço de trabalho). Consulte [Usando a CLI](/cli) para ver a lista completa de subcomandos e flags.
 
 ## Guias relacionados
 

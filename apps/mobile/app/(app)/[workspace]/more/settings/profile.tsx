@@ -4,7 +4,7 @@
  * Avatar tap opens an iOS native ActionSheet (Take Photo / Choose from Library
  * / Remove). Mirrors the avatar upload flow in
  * packages/views/settings/components/account-tab.tsx but the picker uses
- * native iOS/RN APIs.
+ * native APIs per CLAUDE.md "iOS native > RNR > discuss" waterfall.
  *
  * Save runs PATCH /api/me then writes the returned user back to the auth
  * store via setUser — same source-of-truth pattern as web (server response
@@ -30,7 +30,6 @@ import { api } from "@/data/api";
 import type { FileAsset } from "@/data/api";
 import { useT } from "@/lib/i18n";
 import { isStorageLimitReached } from "@/lib/upload-error";
-import { resolveAttachmentUrl } from "@/lib/attachment-url";
 
 const MAX_AVATAR_BYTES = 5 * 1024 * 1024; // 5 MB — matches what's reasonable on cellular.
 
@@ -63,7 +62,6 @@ export default function ProfileSettingsScreen() {
   }
 
   const dirty = name.trim() !== (user?.name ?? "") && name.trim().length > 0;
-  const avatarUrl = resolveAttachmentUrl(user?.avatar_url);
 
   const handleAvatarPick = () => {
     const actions = ["camera", "library"];
@@ -204,8 +202,8 @@ export default function ProfileSettingsScreen() {
       <View className="items-center gap-3">
         <Pressable onPress={handleAvatarPick} disabled={uploading}>
           <Avatar alt={user?.name ?? t("profile.name")} className="size-24">
-            {avatarUrl ? (
-              <AvatarImage source={{ uri: avatarUrl }} />
+            {user?.avatar_url ? (
+              <AvatarImage source={{ uri: user.avatar_url }} />
             ) : null}
             <AvatarFallback>
               <Text className="text-2xl font-semibold text-muted-foreground">

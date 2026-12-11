@@ -56,8 +56,9 @@ func TestPrivateProjectChatClaimDropsContextAfterRemoval(t *testing.T) {
 					t.Fatal(err)
 				}
 			}
-			// Claims require an online runtime, and other tests may leave the
-			// shared TestMain runtime offline, so make sure it is online.
+			// The shared TestMain runtime heartbeats only at suite start, and
+			// claims skip runtimes unseen for RuntimeClaimFreshnessSeconds
+			// (150s); a slow -race run reaches this test after that.
 			dbfx.Exec(t, `UPDATE agent_runtime SET status = 'online', last_seen_at = now() WHERE id = $1`, runtimeID)
 
 			w := httptest.NewRecorder()

@@ -507,6 +507,7 @@ func (h *Handler) CreateProject(w http.ResponseWriter, r *http.Request) {
 	// surface, where there is no existing row to compare against yet.
 	normalizedRefs := make([]json.RawMessage, len(req.Resources))
 	localDirSeen := map[string]int{}
+	gitRepoSeen := -1
 	for i, res := range req.Resources {
 		res.ResourceType = strings.TrimSpace(res.ResourceType)
 		if res.ResourceType == "" {
@@ -519,6 +520,16 @@ func (h *Handler) CreateProject(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		normalizedRefs[i] = ref
+		// One git repository per project, the same limit the standalone POST
+		// path enforces via findGithubRepoConflict; this loop covers the
+		// bundled-create surface.
+		if res.ResourceType == "github_repo" {
+			if gitRepoSeen >= 0 {
+				writeError(w, http.StatusBadRequest, "resources["+strconv.Itoa(i)+"]: duplicate github_repo (already at index "+strconv.Itoa(gitRepoSeen)+"); a project attaches at most one Git repository")
+				return
+			}
+			gitRepoSeen = i
+		}
 		if res.ResourceType == "local_directory" {
 			var ld localDirectoryRef
 			if err := json.Unmarshal(ref, &ld); err != nil {

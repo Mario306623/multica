@@ -191,20 +191,10 @@ describe("attachment.css under the system reduced-motion setting", () => {
     expect(attachmentCss).toMatch(/\.image-uploading\s*\{\s*opacity:\s*0\.5;/);
   });
 
-  it("flags the upload pulse and progress sweep without their reduced rules", () => {
-    const ranges = reducedMotionRanges(attachmentCss);
-    let withoutReduced = "";
-    let cursor = 0;
-    for (const [start, end] of ranges) {
-      withoutReduced += attachmentCss.slice(cursor, start);
-      cursor = end;
-    }
-    withoutReduced += attachmentCss.slice(cursor);
+  it("flags the upload pulse without its reduced rule", () => {
+    const withoutReduced = attachmentCss.replace(/@media\s*\(prefers-reduced-motion:\s*reduce\)\s*\{[^}]*\}\s*\}/, "");
     expect(withoutReduced).not.toContain("prefers-reduced-motion");
-    expect(stillMoving(withoutReduced)).toEqual([
-      ".image-uploading",
-      ".upload-progress-bar-fill",
-    ]);
+    expect(stillMoving(withoutReduced)).toEqual([".image-uploading"]);
   });
 });
 

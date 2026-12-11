@@ -43,11 +43,6 @@ import { BatchMenuItems, sharedPropertyValue, useCopyIssueLinks, type BatchEdito
 import { useBatchResultToast } from "./batch-result-toast";
 import { contextPrimitives, dropdownPrimitives } from "../../common/menu-primitives";
 import { useRegisterIssueBatchMenu } from "../actions/issue-actions-context-menu";
-import {
-  captureBatchIssueUndoSnapshot,
-  pushBatchIssueUndo,
-  useOptionalQueryClient,
-} from "../actions/issue-undo";
 import { IssuePickerModal } from "../../modals/issue-picker-modal";
 import { ProjectPicker } from "../../projects/components/project-picker";
 import { useT } from "../../i18n";
@@ -58,7 +53,7 @@ import { useRegisterCommandBarContext } from "../../search/register-context";
 
 export function BatchActionToolbar({
   issues,
-  placement = "absolute",
+  placement = "fixed-bottom",
   clearSelectionOnApply = false,
 }: {
   /**
@@ -69,14 +64,12 @@ export function BatchActionToolbar({
    */
   issues: Issue[];
   /**
-   * "absolute" — floats centred at the bottom of the nearest positioned
-   * content container (default; used by IssueSurface so sidebars or split
-   * panes never pull the bar off-centre).
-   * "fixed" — floats centred on the viewport.
+   * "fixed-bottom" — floats at the bottom of the viewport (default; used by
+   * full-screen issue lists).
    * "inline" — renders in normal flow so callers can place it adjacent to
    * the selected rows (used inside scrollable sections like sub-issues).
    */
-  placement?: "absolute" | "fixed" | "inline";
+  placement?: "fixed-bottom" | "inline";
   /**
    * Drop the selection once a status / priority / assignee change fully
    * applies. Off for full-screen lists, where the selection stays so several
@@ -125,7 +118,6 @@ export function BatchActionToolbar({
     return first && selectedIssues.every((i) => i.project_id === first) ? first : null;
   }, [selectedIssues]);
   const wsId = useWorkspaceId();
-  const qc = useOptionalQueryClient();
   const { canDelete, offersDelete } = useIssueDeletion(wsId);
   // A guest (MUL-9420) edits no issue; its selection only copies links.
   const guest = useIsGuest(wsId);
@@ -204,13 +196,6 @@ export function BatchActionToolbar({
     ops: { labels?: BatchIssueLabelOps; properties?: BatchIssuePropertyOps } = {},
     { quiet = false }: { quiet?: boolean } = {},
   ): Promise<boolean> => {
-    const undoSnapshot =
-      !ops.labels && !ops.properties
-        ? captureBatchIssueUndoSnapshot(qc, wsId, ids, updates, selectedIssues)
-        : null;
-    const undoLabel = t(($) => $.undo.action);
-    const undoFailed = t(($) => $.undo.failed);
-
     try {
       const response = surfaceActions
         ? await surfaceActions.batchUpdate(ids, updates, ops)
@@ -218,18 +203,6 @@ export function BatchActionToolbar({
       const applied = report(response, count, {
         onSelectSkipped: selectOnly,
         successMessage: quiet ? null : undefined,
-        onSuccessToast:
-          qc && undoSnapshot
-            ? (message) =>
-                pushBatchIssueUndo({
-                  qc,
-                  wsId,
-                  snapshot: undoSnapshot,
-                  message,
-                  undoLabel,
-                  undoFailedMessage: undoFailed,
-                })
-            : undefined,
       });
       if (applied && clearSelectionOnApply && !quiet) clear();
       return applied;
@@ -370,7 +343,7 @@ export function BatchActionToolbar({
         <CollectionBatchBar
           count={count}
           onClear={clear}
-          placement={placement}
+          placement={placement === "fixed-bottom" ? "fixed" : "inline"}
           label={t(($) => $.batch.selected, { count })}
         >
           <CopyLinksButton issues={selectedIssues} />
@@ -385,7 +358,7 @@ export function BatchActionToolbar({
       <CollectionBatchBar
         count={count}
         onClear={clear}
-        placement={placement}
+        placement={placement === "fixed-bottom" ? "fixed" : "inline"}
         label={t(($) => $.batch.selected, { count })}
       >
         {/* Status */}

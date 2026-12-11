@@ -121,7 +121,7 @@ export function Segmented<T extends string | number>({
                 transition={transition}
                 aria-hidden="true"
                 data-slot="segmented-indicator"
-                className="pointer-events-none absolute inset-0 rounded-sm bg-background shadow-surface"
+                className="pointer-events-none absolute inset-0 rounded-sm bg-background shadow-sm"
               />
             )}
             <span className="relative z-10">{o.label}</span>

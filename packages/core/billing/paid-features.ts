@@ -21,7 +21,6 @@ export type PaidFeatureAccessState = "available" | "read_only" | "unavailable";
 export const FEATURE_LOCKED_CODE = "feature_locked";
 
 export const workspaceFeatureKeys = {
-  root: () => ["workspace-features"] as const,
   all: (wsId: string) => ["workspace-features", wsId] as const,
 };
 

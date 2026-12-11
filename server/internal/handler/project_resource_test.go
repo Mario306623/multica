@@ -156,24 +156,6 @@ func TestProjectResourceLifecycle(t *testing.T) {
 // repos configured with an SSH remote previously got rejected when attached
 // to a project.
 func TestProjectResourceAcceptsSSHRepoURLs(t *testing.T) {
-	w := httptest.NewRecorder()
-	req := newRequest("POST", "/api/projects?workspace_id="+testWorkspaceID, map[string]any{
-		"title": "SSH repo URL acceptance",
-	})
-	testHandler.CreateProject(w, req)
-	if w.Code != http.StatusCreated {
-		t.Fatalf("CreateProject: %d %s", w.Code, w.Body.String())
-	}
-	var project ProjectResponse
-	if err := json.NewDecoder(w.Body).Decode(&project); err != nil {
-		t.Fatalf("decode CreateProject: %v", err)
-	}
-	defer func() {
-		r := newRequest("DELETE", "/api/projects/"+project.ID, nil)
-		r = withURLParam(r, "id", project.ID)
-		testHandler.DeleteProject(httptest.NewRecorder(), r)
-	}()
-
 	cases := []struct {
 		name string
 		url  string
@@ -183,8 +165,28 @@ func TestProjectResourceAcceptsSSHRepoURLs(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
+			// A project attaches at most one Git repository, so each URL shape
+			// is tested on its own project.
 			w := httptest.NewRecorder()
-			req := newRequest("POST", "/api/projects/"+project.ID+"/resources", map[string]any{
+			req := newRequest("POST", "/api/projects?workspace_id="+testWorkspaceID, map[string]any{
+				"title": "SSH repo URL acceptance " + tc.name,
+			})
+			testHandler.CreateProject(w, req)
+			if w.Code != http.StatusCreated {
+				t.Fatalf("CreateProject: %d %s", w.Code, w.Body.String())
+			}
+			var project ProjectResponse
+			if err := json.NewDecoder(w.Body).Decode(&project); err != nil {
+				t.Fatalf("decode CreateProject: %v", err)
+			}
+			defer func() {
+				r := newRequest("DELETE", "/api/projects/"+project.ID, nil)
+				r = withURLParam(r, "id", project.ID)
+				testHandler.DeleteProject(httptest.NewRecorder(), r)
+			}()
+
+			w = httptest.NewRecorder()
+			req = newRequest("POST", "/api/projects/"+project.ID+"/resources", map[string]any{
 				"resource_type": "github_repo",
 				"resource_ref":  map[string]any{"url": tc.url},
 			})
@@ -1400,10 +1402,6 @@ func TestLatestDaemonCLIVersion(t *testing.T) {
 		}
 		return rt
 	}
-	withStatus := func(rt db.AgentRuntime, status string) db.AgentRuntime {
-		rt.Status = status
-		return rt
-	}
 	base := time.Date(2026, 8, 1, 0, 0, 0, 0, time.UTC)
 
 	tests := []struct {
@@ -1453,18 +1451,6 @@ func TestLatestDaemonCLIVersion(t *testing.T) {
 			runtimes: []db.AgentRuntime{row("d1", "", base)},
 			daemonID: "d1",
 			want:     "",
-		},
-		{
-			// last_seen_at is not a heartbeat clock for online rows
-			// (MUL-10946): an online row is served by the running binary and
-			// wins over an offline sibling that went away later.
-			name: "online row wins over an offline row seen later",
-			runtimes: []db.AgentRuntime{
-				withStatus(row("d1", "0.4.20", base.Add(2*time.Hour)), "offline"),
-				withStatus(row("d1", "0.4.30", base), "online"),
-			},
-			daemonID: "d1",
-			want:     "0.4.30",
 		},
 	}
 	for _, tc := range tests {

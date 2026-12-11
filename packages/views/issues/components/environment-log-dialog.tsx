@@ -6,8 +6,7 @@ import { toast } from "sonner";
 import { api } from "@multica/core/api";
 import { issueEnvironmentCommandOptions } from "@multica/core/issues/environments";
 import type { IssueEnvironment } from "@multica/core/types";
-import { ArrowDownToLine, RefreshCw, RotateCw, Search, Server, WrapText } from "@multica/ui/icons";
-import { CopyCheckIcon } from "@multica/ui/components/common/copy-check-icon";
+import { ArrowDownToLine, Copy, RefreshCw, RotateCw, Search, Server, WrapText } from "@multica/ui/icons";
 import { Button } from "@multica/ui/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@multica/ui/components/ui/dialog";
 import { Input } from "@multica/ui/components/ui/input";
@@ -136,21 +135,11 @@ export function EnvironmentLogDialog({
     else divider = t(($) => $.environments.log.exit_divider, { time: at });
   }
 
-  const [copied, setCopied] = useState(false);
-  const copyTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-  useEffect(() => () => { if (copyTimerRef.current) clearTimeout(copyTimerRef.current); }, []);
-
   const copyLog = () => {
     const text = visible.map((line) => line.text).join("\n");
     void copyText(text).then((ok) => {
-      if (ok) {
-        setCopied(true);
-        if (copyTimerRef.current) clearTimeout(copyTimerRef.current);
-        copyTimerRef.current = setTimeout(() => setCopied(false), 1800);
-        toast.success(t(($) => $.environments.log.copied));
-      } else {
-        toast.error(t(($) => $.environments.log.copy_failed));
-      }
+      if (ok) toast.success(t(($) => $.environments.log.copied));
+      else toast.error(t(($) => $.environments.log.copy_failed));
     });
   };
 
@@ -204,7 +193,7 @@ export function EnvironmentLogDialog({
           )}
           <div className="flex-1" />
           <Button variant="ghost" size="sm" onClick={copyLog} disabled={visible.length === 0}>
-            <CopyCheckIcon copied={copied} className="size-3.5" />
+            <Copy className="size-3.5" />
             {t(($) => $.environments.log.copy)}
           </Button>
         </div>

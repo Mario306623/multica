@@ -39,7 +39,6 @@ const codecHelpersFile = "internal/handler/agent_secrets.go"
 var paramWriterFiles = map[string]bool{
 	"internal/handler/agent.go":             true,
 	"internal/handler/agent_env.go":         true,
-	"internal/handler/agent_env_batch.go":   true,
 	"internal/handler/workspace_mcp_api.go": true,
 }
 

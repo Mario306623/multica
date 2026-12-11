@@ -18,8 +18,6 @@ function recentVisitOf(
       return { wsId: context.agent.workspace_id, type: "agent", id: context.agent.id };
     case "autopilot":
       return { wsId: context.autopilot.workspace_id, type: "autopilot", id: context.autopilot.id };
-    case "chat":
-      return { wsId: context.session.workspace_id, type: "chat", id: context.session.id };
     default:
       return null;
   }

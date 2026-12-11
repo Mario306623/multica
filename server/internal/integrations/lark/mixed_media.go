@@ -105,16 +105,12 @@ func (p imageSpanParser) CloseBlock(parent ast.Node, reader text.Reader, pc pars
 	p.InlineParser.(parser.CloseBlocker).CloseBlock(parent, reader, pc)
 }
 
-// newImageSpanParser parses Markdown with image nodes carrying source_end.
-func newImageSpanParser() parser.Parser {
+func mixedMediaMarkdown(markdown string, images []uploadedCardImage) string {
 	inlines := parser.DefaultInlineParsers()
 	inlines[1].Value = imageSpanParser{parser.NewLinkParser()}
-	return parser.NewParser(parser.WithBlockParsers(parser.DefaultBlockParsers()...), parser.WithInlineParsers(inlines...), parser.WithParagraphTransformers(parser.DefaultParagraphTransformers()...))
-}
-
-func mixedMediaMarkdown(markdown string, images []uploadedCardImage) string {
+	p := parser.NewParser(parser.WithBlockParsers(parser.DefaultBlockParsers()...), parser.WithInlineParsers(inlines...), parser.WithParagraphTransformers(parser.DefaultParagraphTransformers()...))
 	source := []byte(markdown)
-	doc := newImageSpanParser().Parse(text.NewReader(source))
+	doc := p.Parse(text.NewReader(source))
 	var out strings.Builder
 	last := 0
 	used := map[string]bool{}

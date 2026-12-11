@@ -94,10 +94,24 @@ const (
 	// nothing is pending — the trigger is answered by accepting the issue out of
 	// Triage, not by waiting.
 	ReasonIssueInTriage ReasonCode = "issue_in_triage"
+	// ReasonIssueStatusNotApplicable: the action is scoped to other issue
+	// statuses (quick_action.status_keys), and this issue is on none of them.
+	// Clients normally hide the affordance rather than show a refusal, so this
+	// code is the backstop for a stale catalog, the CLI, and any other caller
+	// that reaches the run endpoint directly. Like issue_in_triage it is a
+	// property of the ISSUE, so it reveals nothing about the target.
+	ReasonIssueStatusNotApplicable ReasonCode = "issue_status_not_applicable"
 	// ReasonProjectAccessBlocked: the issue is in a private project that the
 	// run's member or the agent's owner cannot access (MUL-8472). The caller
 	// already sees the issue, so the code reveals nothing new about it.
 	ReasonProjectAccessBlocked ReasonCode = "project_access_blocked"
+	// ReasonProjectRepoMissing: the run's instructions name the project's git
+	// repository through {{repo_url}} / {{work_branch}} / {{base_branch}} but
+	// the issue's project has no attached repository (or none carrying that
+	// branch), so the run would start against an unresolved placeholder. The
+	// fix is a project setting the caller can see, so like issue_in_triage this
+	// is a property of the ISSUE, not of the target.
+	ReasonProjectRepoMissing ReasonCode = "project_repo_missing"
 	// ReasonQuotaExceeded is a policy-neutral refusal for an exhausted
 	// Cloud-provided autopilot interval.
 	ReasonQuotaExceeded ReasonCode = "quota_exceeded"

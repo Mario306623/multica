@@ -34,7 +34,10 @@ vi.mock("@multica/core/paths", () => ({
   useCurrentWorkspace: () => workspaceId ? ({ id: workspaceId }) : null,
 }));
 
-vi.mock("@multica/core/quick-actions", () => ({
+// Only the query/mutation plumbing is faked. The status filter stays the real
+// one, so these tests fail if the component stops asking the right question.
+vi.mock("@multica/core/quick-actions", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@multica/core/quick-actions")>()),
   quickActionListOptions: () => ({ queryKey: ["quick-actions"], queryFn: vi.fn() }),
   useRunQuickAction: () => ({ mutateAsync: runMock, isPending: false }),
 }));
@@ -68,6 +71,7 @@ function action(overrides: Partial<QuickAction> = {}): QuickAction {
     prompt: "review it",
     visibility: "public",
     status: "active",
+    status_keys: [],
     last_used_at: null,
     use_count: 0,
     created_by_id: "u-1",
@@ -142,6 +146,37 @@ describe("QuickActionsSection", () => {
     renderWithI18n(<QuickActionsSection issueId="i-1" />);
     expect(screen.queryByText("Quick actions")).not.toBeInTheDocument();
     expect(screen.queryByText("Code Review")).not.toBeInTheDocument();
+  });
+
+  it("hides actions scoped to a status the issue is not in", () => {
+    listData = [action({ status_keys: ["in_review"] })];
+    renderWithI18n(<QuickActionsSection issueId="i-1" issueStatus="todo" />);
+    expect(screen.queryByText("Quick actions")).not.toBeInTheDocument();
+    expect(screen.queryByText("Code Review")).not.toBeInTheDocument();
+  });
+
+  it("shows a scoped action once the issue reaches that status", () => {
+    listData = [
+      action({ id: "qa-1", name: "Code Review", status_keys: [] }),
+      action({ id: "qa-2", name: "Confirm acceptance", status_keys: ["in_review"] }),
+    ];
+    const view = renderWithI18n(<QuickActionsSection issueId="i-1" issueStatus="todo" />);
+    expect(screen.getByText("Code Review")).toBeVisible();
+    expect(screen.queryByText("Confirm acceptance")).not.toBeInTheDocument();
+
+    // The same component on an issue that moved on gains the button — no refetch,
+    // since the catalog is workspace-wide and the filter is local.
+    view.rerender(<QuickActionsSection issueId="i-1" issueStatus="in_review" />);
+    expect(screen.getByText("Code Review")).toBeVisible();
+    expect(screen.getByText("Confirm acceptance")).toBeVisible();
+  });
+
+  it("keeps offering everything while the issue's status is unknown", () => {
+    // A caller without the issue row (a list still loading its status) must not
+    // lose the affordance — hiding on unknown would read as a broken catalog.
+    listData = [action({ status_keys: ["in_review"] })];
+    renderWithI18n(<QuickActionsSection issueId="i-1" />);
+    expect(screen.getByText("Code Review")).toBeVisible();
   });
 
   it("runs immediately on click when the action takes no input", async () => {
@@ -287,6 +322,18 @@ describe("QuickActionsMenu", () => {
 
     await waitFor(() => expect(runMock).toHaveBeenCalledWith({ quickActionId: "qa-1" }));
     await waitFor(() => expect(toastCalls[0]?.kind).toBe("success"));
+  });
+
+  it("omits actions scoped to a status the issue is not in", async () => {
+    listData = [
+      action(),
+      action({ id: "qa-3", name: "Confirm acceptance", status_keys: ["in_review"] }),
+    ];
+    renderWithI18n(<QuickActionsMenu issueId="i-1" issueStatus="releasing" side="top" />);
+
+    fireEvent.click(screen.getByRole("button", { name: "Quick actions" }));
+    expect(await screen.findByRole("menuitem", { name: /Code Review/ })).toBeInTheDocument();
+    expect(screen.queryByRole("menuitem", { name: /Confirm acceptance/ })).not.toBeInTheDocument();
   });
 
   it("explains a refusal in a dialog, as the sidebar does", async () => {

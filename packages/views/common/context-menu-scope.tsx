@@ -134,7 +134,6 @@ export function MenuActionGroups({
           <P.Item
             key={item.key}
             variant={item.danger ? "destructive" : "default"}
-            disabled={item.disabled}
             onClick={item.onSelect}
           >
             {item.icon}

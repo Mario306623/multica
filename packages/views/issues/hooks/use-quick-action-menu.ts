@@ -11,7 +11,7 @@ import { canAssignAgentToIssue, useIsGuest } from "@multica/core/permissions";
 import { isDeletedComment } from "@multica/core/issues/comment-deletion";
 import { parseMentions } from "@multica/core/issues/comment-trigger-outcomes";
 import { issueDetailOptions, issueKeys } from "@multica/core/issues/queries";
-import { buildQuickActionBody, quickActionListOptions } from "@multica/core/quick-actions";
+import { applicableQuickActions, buildQuickActionBody, quickActionListOptions } from "@multica/core/quick-actions";
 import type { Agent, AgentSkillSummary, AgentTask, Issue, MemberWithUser, Squad, TimelineEntry } from "@multica/core/types";
 import {
   agentListOptions,
@@ -219,9 +219,12 @@ export function useQuickActionMenu(
     refetchOnMount: false,
   });
 
+  // The composer's issue is already loaded for skill routing, so the `/` menu
+  // narrows to the actions that apply to its status. No issue context means no
+  // status to compare against, which leaves the catalog as-is.
   const actions = useMemo(
-    () => (data ?? []).filter((a) => a.status === "active"),
-    [data],
+    () => applicableQuickActions((data ?? []).filter((a) => a.status === "active"), issue?.status),
+    [data, issue?.status],
   );
 
   const getQuickActions = useCallback(

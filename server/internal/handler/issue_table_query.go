@@ -37,28 +37,18 @@ func (h *Handler) beginIssueTableSnapshot(ctx context.Context) (*Handler, pgx.Tx
 	if h.TxStarter == nil {
 		return nil, nil, errors.New("transaction starter is unavailable")
 	}
-	tx, err := beginIssueTableReadTx(ctx, h.TxStarter)
+	tx, err := h.TxStarter.Begin(ctx)
 	if err != nil {
+		return nil, nil, err
+	}
+	if _, err := tx.Exec(ctx, "SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY"); err != nil {
+		_ = tx.Rollback(context.Background())
 		return nil, nil, err
 	}
 	snapshot := *h
 	snapshot.DB = tx
 	snapshot.Queries = db.New(tx)
 	return &snapshot, tx, nil
-}
-
-// beginIssueTableReadTx begins a read-only transaction whose statements share
-// one snapshot.
-func beginIssueTableReadTx(ctx context.Context, starter txStarter) (pgx.Tx, error) {
-	tx, err := starter.Begin(ctx)
-	if err != nil {
-		return nil, err
-	}
-	if _, err := tx.Exec(ctx, "SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY"); err != nil {
-		_ = tx.Rollback(context.Background())
-		return nil, err
-	}
-	return tx, nil
 }
 
 func writeIssueTableQueryFailure(w http.ResponseWriter, r *http.Request, message string) {

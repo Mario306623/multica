@@ -86,7 +86,6 @@ const { ApiError } = vi.hoisted(() => {
 
 vi.mock("../navigation/context", () => ({
   useNavigation: () => ({ push: vi.fn() }),
-  useOptionalNavigation: () => ({ push: vi.fn() }),
 }));
 
 vi.mock("@multica/core/paths", () => ({

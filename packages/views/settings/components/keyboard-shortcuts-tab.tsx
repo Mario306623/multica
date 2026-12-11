@@ -20,7 +20,6 @@ import {
   canStartShortcutSequence,
   findShortcutConflict,
   createShortcutChord,
-  isFixedShortcutConflictId,
   isReservedShortcut,
   isShortcutAllowedForAction,
   isShortcutModifierKey,
@@ -34,7 +33,6 @@ import {
   type ShortcutActionId,
   type ShortcutCategory,
   type ShortcutChord,
-  type ShortcutConflictId,
 } from "@multica/core/shortcuts";
 import { isImeComposing } from "@multica/core/utils";
 import { useT } from "../../i18n";
@@ -47,7 +45,7 @@ import {
 } from "./settings-layout";
 
 type CaptureError =
-  | { kind: "conflict"; conflictId: ShortcutConflictId }
+  | { kind: "conflict"; actionId: ShortcutActionId }
   | { kind: "reserved" }
   | { kind: "send" }
   | { kind: "unsafe" }
@@ -150,7 +148,7 @@ export function KeyboardShortcutsTab() {
     }
     const conflict = findShortcutConflict(actionId, shortcut, event);
     if (conflict) {
-      setCaptureError({ kind: "conflict", conflictId: conflict });
+      setCaptureError({ kind: "conflict", actionId: conflict });
       return;
     }
 
@@ -338,13 +336,9 @@ function ShortcutRow({
     : error?.kind === "unrecognized"
       ? t(($) => $.shortcuts.unrecognized_error)
     : error?.kind === "conflict"
-      ? (() => {
-          const { conflictId } = error;
-          const actionLabel = isFixedShortcutConflictId(conflictId)
-            ? t(($) => $.shortcuts.fixed_conflicts[conflictId])
-            : t(($) => $.shortcuts.actions[conflictId].label);
-          return t(($) => $.shortcuts.conflict_error, { action: actionLabel });
-        })()
+      ? t(($) => $.shortcuts.conflict_error, {
+          action: t(($) => $.shortcuts.actions[error.actionId].label),
+        })
       : null;
 
   return (
@@ -371,7 +365,7 @@ function ShortcutRow({
             onKeyDown={recording ? onCapture : undefined}
             onBlur={onCancelRecording}
             className={cn(
-              "inline-flex h-8 min-w-28 items-center justify-center rounded-md border bg-background px-2.5 font-mono text-caption font-medium shadow-surface outline-none transition-colors hover:bg-surface-hover focus-visible:ring-2 focus-visible:ring-ring",
+              "inline-flex h-8 min-w-28 items-center justify-center rounded-md border bg-background px-2.5 font-mono text-caption font-medium shadow-xs outline-none transition-colors hover:bg-surface-hover focus-visible:ring-2 focus-visible:ring-ring",
               recording && "border-brand bg-brand/5 text-brand ring-2 ring-brand/20",
               error && "border-destructive text-destructive ring-destructive/20",
             )}

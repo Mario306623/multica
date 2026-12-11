@@ -7,7 +7,17 @@ vi.mock("@multica/core/hooks", () => ({ useWorkspaceId: () => "ws-1" }));
 vi.mock("@multica/core/permissions", () => ({ useCurrentMember: () => ({ role: state.role }) }));
 vi.mock("@multica/core/quick-actions", () => ({ useCreateQuickAction: () => ({ mutateAsync: state.create }) }));
 vi.mock("../../autopilots/components/pickers/agent-picker", () => ({ AgentPicker: () => null }));
-import type { QuickAction } from "@multica/core/types";
+// The scope picker reads the workspace status catalog. Build the real catalog
+// shape so a chip's key is exactly what the form submits.
+vi.mock("@multica/core/issue-statuses/hooks", async () => {
+  const { buildIssueStatusCatalog } = await import("@multica/core/issue-statuses/queries");
+  const entries: IssueStatusEntry[] = [
+    { id: "s-1", workspace_id: "ws-1", key: "deploy_check", name: "Deploy check", description: "", category: "started", color: "#888888", is_system: false, position: 1, archived_at: null, created_at: "", updated_at: "" },
+  ];
+  const catalog = buildIssueStatusCatalog(entries);
+  return { useIssueStatuses: () => catalog };
+});
+import type { IssueStatusEntry, QuickAction } from "@multica/core/types";
 import { CreateQuickActionDialog, QuickActionDialog } from "./quick-action-dialog";
 
 describe("shared quick action creation", () => {
@@ -57,11 +67,23 @@ describe("shared quick action creation", () => {
     expect(save).toBeDisabled();
   });
 
+  it("scopes the action to the statuses the author picked", async () => {
+    renderWithI18n(<CreateQuickActionDialog onClose={vi.fn()} />);
+    fill();
+    // Unscoped by default: an action nobody scoped belongs on every issue.
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(state.create).toHaveBeenCalledWith(expect.objectContaining({ status_keys: [] })));
+    state.create.mockClear();
+    fireEvent.click(screen.getByRole("button", { name: "Deploy check" }));
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(state.create).toHaveBeenCalledWith(expect.objectContaining({ status_keys: ["deploy_check"] })));
+  });
+
   it("preserves saved visibility when editing and resets a reopened new draft", async () => {
     const existing: QuickAction = {
       id: "qa-1", workspace_id: "ws-1", name: "Existing action", description: "",
       assignee_type: "", assignee_id: "", prompt: "Existing prompt", visibility: "public",
-      status: "active", created_by_id: "user-1", created_at: "", updated_at: "",
+      status: "active", status_keys: [], created_by_id: "user-1", created_at: "", updated_at: "",
       last_used_at: null, use_count: 0, target_name: "", target_public: false, target_missing: false,
     };
     const submit = vi.fn().mockResolvedValue(undefined);

@@ -360,6 +360,9 @@ export function QuickActionsTab() {
               assignee_id: form.assigneeId,
               prompt: form.prompt,
               visibility: form.visibility,
+              // Always sent: an empty list is the author clearing the scope back
+              // to "any status", not leaving the field alone.
+              status_keys: form.statusKeys,
             });
           } else {
             await createMutation.mutateAsync({
@@ -369,6 +372,7 @@ export function QuickActionsTab() {
               assignee_id: form.assigneeId,
               prompt: form.prompt,
               visibility: form.visibility,
+              status_keys: form.statusKeys,
             });
           }
         }}

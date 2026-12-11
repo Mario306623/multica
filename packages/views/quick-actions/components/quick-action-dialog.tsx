@@ -4,6 +4,7 @@ import { useEffect, useMemo, useState } from "react";
 import { Globe, Info, Lock } from "@multica/ui/icons";
 import { toast } from "sonner";
 import { useWorkspaceId } from "@multica/core/hooks";
+import { useIssueStatuses } from "@multica/core/issue-statuses/hooks";
 import { useCurrentMember } from "@multica/core/permissions";
 import { useCreateQuickAction } from "@multica/core/quick-actions";
 import type { QuickAction, QuickActionAssigneeType, QuickActionVisibility } from "@multica/core/types";
@@ -15,6 +16,7 @@ import { Label as FieldLabel } from "@multica/ui/components/ui/label";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@multica/ui/components/ui/dialog";
 import { cn } from "@multica/ui/lib/utils";
 import { AgentPicker } from "../../autopilots/components/pickers/agent-picker";
+import { useStatusLabel } from "../../issues/utils/status-label";
 import { useT } from "../../i18n";
 
 interface FormState {
@@ -24,6 +26,8 @@ interface FormState {
   assigneeId: string;
   prompt: string;
   visibility: QuickActionVisibility;
+  /** Issue status keys the action applies to. Empty means every status. */
+  statusKeys: string[];
 }
 
 const EMPTY_FORM: FormState = {
@@ -33,6 +37,7 @@ const EMPTY_FORM: FormState = {
   assigneeId: "",
   prompt: "",
   visibility: "private",
+  statusKeys: [],
 };
 
 function toFormState(action: QuickAction): FormState {
@@ -43,6 +48,8 @@ function toFormState(action: QuickAction): FormState {
     assigneeId: action.assignee_id,
     prompt: action.prompt,
     visibility: action.visibility === "private" ? "private" : "public",
+    // Copied, so toggling a chip never mutates the row in the query cache.
+    statusKeys: [...(action.status_keys ?? [])],
   };
 }
 
@@ -58,8 +65,11 @@ export function QuickActionDialog({
   onSubmit: (form: FormState) => Promise<void>;
 }) {
   const { t } = useT("settings");
-  const { role } = useCurrentMember(useWorkspaceId());
+  const wsId = useWorkspaceId();
+  const { role } = useCurrentMember(wsId);
   const canPublish = role === "owner" || role === "admin";
+  const { activeStatuses } = useIssueStatuses(wsId);
+  const statusLabel = useStatusLabel(wsId);
   const [form, setForm] = useState<FormState>(EMPTY_FORM);
   const [saving, setSaving] = useState(false);
 
@@ -67,6 +77,23 @@ export function QuickActionDialog({
     if (!open) return;
     setForm(action ? toFormState(action) : EMPTY_FORM);
   }, [open, action]);
+
+  // A saved scope can name a status the picker no longer offers — archived, or
+  // deleted since. It still gets a chip: leaving it out of the UI would silently
+  // widen the scope the moment the row is saved again.
+  const statusOptions = useMemo(() => {
+    const keys = activeStatuses.map((entry) => entry.key);
+    for (const key of form.statusKeys) if (!keys.includes(key)) keys.push(key);
+    return keys;
+  }, [activeStatuses, form.statusKeys]);
+
+  const toggleStatusKey = (key: string) =>
+    setForm((f) => ({
+      ...f,
+      statusKeys: f.statusKeys.includes(key)
+        ? f.statusKeys.filter((existing) => existing !== key)
+        : [...f.statusKeys, key],
+    }));
 
   // Mirror the server's rejection inline so the author sees it while typing
   // instead of on submit. The server stays the authority; this is an
@@ -157,6 +184,47 @@ export function QuickActionDialog({
             </div>
           </div>
 
+          {/* Status scope sits with visibility: both answer "where does this
+              button show up", and unlike the target it cannot make the save
+              fail, so it needs no warning of its own. */}
+          {statusOptions.length > 0 ? (
+            <div className="space-y-1.5">
+              <FieldLabel id="qa-statuses-label">
+                {t(($) => $.quick_actions.field_statuses)}
+              </FieldLabel>
+              <div
+                className="flex flex-wrap gap-1.5"
+                role="group"
+                aria-labelledby="qa-statuses-label"
+              >
+                {statusOptions.map((key) => {
+                  const selected = form.statusKeys.includes(key);
+                  return (
+                    <button
+                      key={key}
+                      type="button"
+                      aria-pressed={selected}
+                      onClick={() => toggleStatusKey(key)}
+                      className={cn(
+                        "min-h-7 rounded-md border px-2.5 text-caption transition-colors",
+                        selected
+                          ? "border-primary bg-accent/50 font-medium"
+                          : "border-surface-border text-muted-foreground hover:bg-accent/30 hover:text-foreground",
+                      )}
+                    >
+                      {statusLabel(key)}
+                    </button>
+                  );
+                })}
+              </div>
+              <p className="text-caption text-muted-foreground">
+                {form.statusKeys.length === 0
+                  ? t(($) => $.quick_actions.statuses_hint_any)
+                  : t(($) => $.quick_actions.statuses_hint_scoped)}
+              </p>
+            </div>
+          ) : null}
+
           <div className="space-y-1.5">
             <FieldLabel id="qa-target-label" htmlFor="qa-target">
               {t(($) => $.quick_actions.field_target)}
@@ -231,6 +299,6 @@ export function QuickActionDialog({
 export function CreateQuickActionDialog({ onClose }: { onClose: () => void }) {
   const create = useCreateQuickAction();
   return <QuickActionDialog open action={null} onOpenChange={(open) => { if (!open) onClose(); }} onSubmit={async (form) => {
-    await create.mutateAsync({ name: form.name, description: form.description, assignee_type: form.assigneeId ? form.assigneeType : "", assignee_id: form.assigneeId, prompt: form.prompt, visibility: form.visibility });
+    await create.mutateAsync({ name: form.name, description: form.description, assignee_type: form.assigneeId ? form.assigneeType : "", assignee_id: form.assigneeId, prompt: form.prompt, visibility: form.visibility, status_keys: form.statusKeys });
   }} />;
 }

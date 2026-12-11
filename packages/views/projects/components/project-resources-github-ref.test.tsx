@@ -16,13 +16,15 @@ const PINNED = {
   project_id: "p1",
   workspace_id: "workspace-1",
   resource_type: "github_repo",
+  // The pipeline branches the {{work_branch}} / {{base_branch}} placeholders
+  // resolve against. The checkout ref (resource_ref.ref) is not edited in this
+  // panel any more — it stays available via the CLI — so the row's only chip
+  // is the work/base branch editor.
   resource_ref: {
     url: "https://github.com/multica-ai/multica",
-    ref: "release/2026-09",
+    work_branch: "release/2026-09",
+    base_branch: "main",
   },
-  // A custom name, which is what used to hide the ref: the row rendered
-  // `label || owner/repo @ ref`, so naming a repo erased the one signal that
-  // its tasks do not start from the default branch.
   label: "Release line",
   position: 0,
   created_at: "2026-09-19T00:00:00Z",
@@ -44,7 +46,8 @@ const PINNED_REPO = {
   description: "The main monorepo",
 };
 
-// The common case: no ref, so tasks use the repository's default branch.
+// The common case: a repository with no pipeline branches set yet, so its
+// workflow placeholders stay unresolved and its step cannot be dispatched.
 const PLAIN = {
   id: "res-2",
   project_id: "p1",
@@ -57,11 +60,18 @@ const PLAIN = {
   created_by: "u1",
 };
 
+// The project attaches at most one github_repo now, so the default fixture
+// keeps two rows only for the tests that need multiple rows to exist (they are
+// legacy data the UI still renders). Tests that open the Add-repository panel
+// reset the list to none first — a second repo cannot be added while one is
+// attached.
+const resourceState = vi.hoisted(() => ({ current: null as unknown[] | null }));
+
 vi.mock("@tanstack/react-query", async (importOriginal) => ({
   ...await importOriginal<typeof import("@tanstack/react-query")>(),
   useQuery: (options: { queryKey?: unknown[] }) => {
     const key = options?.queryKey?.[0];
-    if (key === "project-resources") return { data: [PINNED, PLAIN] };
+    if (key === "project-resources") return { data: resourceState.current ?? [] };
     return { data: [] };
   },
   queryOptions: (options: unknown) => options,
@@ -110,10 +120,17 @@ async function openRepoPanel() {
   await screen.findByLabelText(/paste a github url/i);
 }
 
-describe("ProjectResourcesSection — github_repo checkout ref", () => {
+/** Attaching is only offered when the project has no repository yet. */
+function renderWithNoRepo() {
+  resourceState.current = [];
+  renderWithI18n(<ProjectResourcesSection projectId="p1" />);
+}
+
+describe("ProjectResourcesSection — github_repo pipeline branches", () => {
   beforeEach(() => {
     updateMock.mockClear();
     createMock.mockClear();
+    resourceState.current = [PINNED, PLAIN];
     deleteHookMock.mockReset().mockReturnValue({ mutateAsync: vi.fn(), isPending: false });
   });
 
@@ -171,29 +188,41 @@ describe("ProjectResourcesSection — github_repo checkout ref", () => {
   it("lists the repositories read-only, with nothing to add, remove or change", () => {
     renderWithI18n(<ProjectResourcesSection projectId="p1" readOnly />);
     expect(screen.getByText("Release line")).toBeTruthy();
-    expect(screen.getByText("release/2026-09")).toBeTruthy();
+    // The branches stay visible as plain text but are not an editable button.
+    expect(screen.getByText(/release\/2026-09/)).toBeTruthy();
     expect(screen.queryByRole("button", { name: "Add" })).toBeNull();
     expect(screen.queryByRole("button", { name: /^actions for/i })).toBeNull();
     expect(screen.queryByRole("button", { name: /release\/2026-09/ })).toBeNull();
   });
 
-  it("shows the ref beside a repo that has a custom label", () => {
+  it("shows the pipeline branches beside a repo that has a custom label", () => {
     renderWithI18n(<ProjectResourcesSection projectId="p1" />);
     expect(screen.getByText("Release line")).toBeTruthy();
-    expect(screen.getByText("release/2026-09")).toBeTruthy();
+    // The chip carries the work → base pair the workflow resolves against.
+    expect(screen.getByRole("button", { name: /release\/2026-09/ })).toBeTruthy();
     expect(screen.queryByText(PINNED_REPO.description)).toBeNull();
   });
 
-  it("shows a live workspace repository description and keeps it out of the attached resource label", async () => {
+  it("shows a live workspace repository description and keeps it out of the attached resource label", () => {
     renderWithI18n(<ProjectResourcesSection projectId="p1" />);
+    // PLAIN has no label of its own, so it shows the short name plus the live
+    // workspace description — never copying that description into the label.
     expect(screen.getAllByText("multica-ai/api")).not.toHaveLength(0);
     expect(screen.getByText(AVAILABLE_REPO.description)).toBeTruthy();
+    expect(PLAIN.label).toBeNull();
+  });
 
+  it("picking a workspace repository fills the form, then attaches it", async () => {
+    renderWithNoRepo();
     await openRepoPanel();
     expect(screen.getByText(ATTACHABLE_REPO.description)).toBeTruthy();
+    // Selecting a result fills the attach form rather than saving immediately,
+    // so the pipeline branches can be set alongside the URL.
     fireEvent.click(
       screen.getByRole("button", { name: /multica-ai\/daemon/i }),
     );
+    expect(createMock).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: /^add multica-ai\//i }));
 
     await waitFor(() => expect(createMock).toHaveBeenCalledTimes(1));
     expect(createMock.mock.calls[0]?.[0]).toEqual({
@@ -202,12 +231,12 @@ describe("ProjectResourcesSection — github_repo checkout ref", () => {
     });
   });
 
-  it("saves a new ref while preserving the rest of the stored ref", async () => {
+  it("saves new branches while preserving the rest of the stored ref", async () => {
     renderWithI18n(<ProjectResourcesSection projectId="p1" />);
 
-    fireEvent.click(screen.getByRole("button", { name: "release/2026-09" }));
-    const input = screen.getByLabelText(/starting branch/i);
-    fireEvent.change(input, { target: { value: "release/2026-10" } });
+    fireEvent.click(screen.getByRole("button", { name: /release\/2026-09/ }));
+    const work = screen.getByLabelText(/work branch/i);
+    fireEvent.change(work, { target: { value: "release/2026-10" } });
     fireEvent.click(screen.getByRole("button", { name: /^save$/i }));
 
     await waitFor(() => expect(updateMock).toHaveBeenCalledTimes(1));
@@ -217,21 +246,21 @@ describe("ProjectResourcesSection — github_repo checkout ref", () => {
     };
     expect(payload.resourceId).toBe("res-1");
     // The URL must ride along: the server replaces the whole ref rather than
-    // deep-merging, so an edit that sends only `ref` is a 400 at best and
-    // drops the repository at worst.
+    // deep-merging, so an edit that sends only branches is a 400 at best and
+    // drops the repository at worst. The untouched base branch survives.
     expect(payload.data.resource_ref).toEqual({
       url: "https://github.com/multica-ai/multica",
-      ref: "release/2026-10",
+      work_branch: "release/2026-10",
+      base_branch: "main",
     });
   });
 
-  it("clearing the field drops the key so tasks fall back to the default branch", async () => {
+  it("clearing both branches drops their keys so the placeholders stay unresolved", async () => {
     renderWithI18n(<ProjectResourcesSection projectId="p1" />);
 
-    fireEvent.click(screen.getByRole("button", { name: "release/2026-09" }));
-    fireEvent.change(screen.getByLabelText(/starting branch/i), {
-      target: { value: "" },
-    });
+    fireEvent.click(screen.getByRole("button", { name: /release\/2026-09/ }));
+    fireEvent.change(screen.getByLabelText(/work branch/i), { target: { value: "" } });
+    fireEvent.change(screen.getByLabelText(/base branch/i), { target: { value: "" } });
     fireEvent.click(screen.getByRole("button", { name: /^save$/i }));
 
     await waitFor(() => expect(updateMock).toHaveBeenCalledTimes(1));
@@ -240,15 +269,16 @@ describe("ProjectResourcesSection — github_repo checkout ref", () => {
     };
     expect(payload.data.resource_ref).toEqual({
       url: "https://github.com/multica-ai/multica",
-      ref: undefined,
+      work_branch: undefined,
+      base_branch: undefined,
     });
   });
 
-  it("refuses to save a ref git could never resolve", async () => {
+  it("refuses to save a branch git could never resolve", async () => {
     renderWithI18n(<ProjectResourcesSection projectId="p1" />);
 
-    fireEvent.click(screen.getByRole("button", { name: "release/2026-09" }));
-    fireEvent.change(screen.getByLabelText(/starting branch/i), {
+    fireEvent.click(screen.getByRole("button", { name: /release\/2026-09/ }));
+    fireEvent.change(screen.getByLabelText(/work branch/i), {
       target: { value: "main..dev" },
     });
 
@@ -259,23 +289,21 @@ describe("ProjectResourcesSection — github_repo checkout ref", () => {
     expect(updateMock).not.toHaveBeenCalled();
   });
 
-  it("attaches a repo with the ref typed alongside its URL", async () => {
-    renderWithI18n(<ProjectResourcesSection projectId="p1" />);
-
+  it("attaches a repo with the work branch typed alongside its URL", async () => {
+    renderWithNoRepo();
     await openRepoPanel();
-    const urlInput = screen.getByLabelText(/paste a github url/i);
-    fireEvent.change(urlInput, {
+    fireEvent.change(screen.getByLabelText(/paste a github url/i), {
       target: { value: "https://github.com/multica-ai/other" },
     });
-    fireEvent.change(screen.getByLabelText(/starting branch/i), {
-      target: { value: "main" },
+    fireEvent.change(screen.getByLabelText(/work branch/i), {
+      target: { value: "develop" },
     });
     fireEvent.click(screen.getByRole("button", { name: /^add multica-ai\//i }));
 
     await waitFor(() => expect(createMock).toHaveBeenCalledTimes(1));
     expect(createMock.mock.calls[0]?.[0]).toEqual({
       resource_type: "github_repo",
-      resource_ref: { url: "https://github.com/multica-ai/other", ref: "main" },
+      resource_ref: { url: "https://github.com/multica-ai/other", work_branch: "develop" },
     });
   });
 
@@ -286,14 +314,12 @@ describe("ProjectResourcesSection — github_repo checkout ref", () => {
     ["an SSH host alias", "github-work:team/repo.git"],
     ["a user@host address on another server", "alice@git.example.com:team/repo.git"],
   ])("offers to add %s that is not in the workspace list", async (_label, address) => {
-    renderWithI18n(<ProjectResourcesSection projectId="p1" />);
-
+    renderWithNoRepo();
     await openRepoPanel();
     const input = screen.getByLabelText(/paste a github url/i);
     fireEvent.change(input, { target: { value: address } });
 
-    // The button names the repository path, not the whole address (#12182).
-    expect(screen.getByRole("button", { name: "Add team/repo" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: `Add ${address}` })).toBeTruthy();
     fireEvent.keyDown(input, { key: "Enter" });
 
     await waitFor(() => expect(createMock).toHaveBeenCalledTimes(1));
@@ -304,70 +330,68 @@ describe("ProjectResourcesSection — github_repo checkout ref", () => {
   });
 
   it.each(["multica", "agent sdk"])("keeps %j a search rather than an address", async (term) => {
-    renderWithI18n(<ProjectResourcesSection projectId="p1" />);
-
+    renderWithNoRepo();
     await openRepoPanel();
     const input = screen.getByLabelText(/paste a github url/i);
     fireEvent.change(input, { target: { value: term } });
 
     expect(screen.queryByRole("button", { name: `Add ${term}` })).toBeNull();
-    expect(screen.queryByLabelText(/starting branch/i)).toBeNull();
+    // A search term never turns the entry into an attach form, so no branch
+    // fields appear.
+    expect(screen.queryByLabelText(/work branch/i)).toBeNull();
     fireEvent.keyDown(input, { key: "Enter" });
     expect(createMock).not.toHaveBeenCalled();
   });
 
-  it("saves the decoded branch from a pasted GitHub URL without page parameters", async () => {
-    renderWithI18n(<ProjectResourcesSection projectId="p1" />);
-
+  it("stores the clone half of a pasted GitHub URL and leaves the branch out", async () => {
+    renderWithNoRepo();
     await openRepoPanel();
-    // What someone copies out of the address bar when they want a branch.
-    // Stored whole, this is a clone URL that does not exist.
+    // What someone copies out of the address bar when browsing a branch.
+    // Stored whole, this is a clone URL that does not exist; the trailing
+    // branch is not captured into a checkout ref any more — the pipeline
+    // branches are entered explicitly.
     fireEvent.change(screen.getByLabelText(/paste a github url/i), {
       target: { value: "https://github.com/multica-ai/other/tree/release%2F%E4%B8%AD%E6%96%87?tab=readme-ov-file#readme" },
     });
 
     const urlInput = screen.getByLabelText(/paste a github url/i) as HTMLInputElement;
-    const refInput = screen.getByLabelText(/starting branch/i) as HTMLInputElement;
     expect(urlInput.value).toBe("https://github.com/multica-ai/other");
-    expect(refInput.value).toBe("release/中文");
+    expect((screen.getByLabelText(/work branch/i) as HTMLInputElement).value).toBe("");
 
     fireEvent.click(screen.getByRole("button", { name: /^add multica-ai\//i }));
     await waitFor(() => expect(createMock).toHaveBeenCalledTimes(1));
     expect(createMock.mock.calls[0]?.[0]).toEqual({
       resource_type: "github_repo",
-      resource_ref: {
-        url: "https://github.com/multica-ai/other",
-        ref: "release/中文",
-      },
+      resource_ref: { url: "https://github.com/multica-ai/other" },
     });
   });
 
-  // Regression: the split was gated on the branch field being empty, so a
-  // SECOND pasted browse URL went in whole as the clone URL.
-  it("normalises a pasted browse URL even when a branch is already filled in", async () => {
-    renderWithI18n(<ProjectResourcesSection projectId="p1" />);
-
+  // Regression: the URL used to be normalised only while the branch field was
+  // empty, so a SECOND pasted browse URL went in whole as the clone URL. The
+  // pipeline branches are a separate field, so pasting never pollutes them.
+  it("normalises a pasted browse URL even when a work branch is already filled in", async () => {
+    renderWithNoRepo();
     await openRepoPanel();
     const urlInput = () => screen.getByLabelText(/paste a github url/i) as HTMLInputElement;
-    const refInput = () => screen.getByLabelText(/starting branch/i) as HTMLInputElement;
+    const workInput = () => screen.getByLabelText(/work branch/i) as HTMLInputElement;
 
     fireEvent.change(urlInput(), {
       target: { value: "https://github.com/multica-ai/one/tree/release/2026-09" },
     });
     expect(urlInput().value).toBe("https://github.com/multica-ai/one");
-    expect(refInput().value).toBe("release/2026-09");
+    fireEvent.change(workInput(), { target: { value: "beta" } });
 
     fireEvent.change(urlInput(), {
       target: { value: "https://github.com/multica-ai/two/tree/main" },
     });
     expect(urlInput().value).toBe("https://github.com/multica-ai/two");
-    expect(refInput().value).toBe("main");
+    expect(workInput().value).toBe("beta");
 
     fireEvent.click(screen.getByRole("button", { name: /^add multica-ai\//i }));
     await waitFor(() => expect(createMock).toHaveBeenCalledTimes(1));
     expect(createMock.mock.calls[0]?.[0]).toEqual({
       resource_type: "github_repo",
-      resource_ref: { url: "https://github.com/multica-ai/two", ref: "main" },
+      resource_ref: { url: "https://github.com/multica-ai/two", work_branch: "beta" },
     });
   });
 
@@ -375,18 +399,19 @@ describe("ProjectResourcesSection — github_repo checkout ref", () => {
     "https://github.com/multica-ai/one.git",
     "https://github.com/multica-ai/two",
     "git@github.com:multica-ai/two.git",
-  ])("clears the previous branch when replacing a browse URL with %s", async (url) => {
-    renderWithI18n(<ProjectResourcesSection projectId="p1" />);
-
+  ])("replaces a browse URL with the plain clone address %s", async (url) => {
+    renderWithNoRepo();
     await openRepoPanel();
     const input = screen.getByLabelText(/paste a github url/i);
     fireEvent.change(input, {
       target: { value: "https://github.com/multica-ai/one/tree/release/2026-09" },
     });
-    expect((screen.getByLabelText(/starting branch/i) as HTMLInputElement).value).toBe("release/2026-09");
+    expect((screen.getByLabelText(/paste a github url/i) as HTMLInputElement).value).toBe(
+      "https://github.com/multica-ai/one",
+    );
 
     fireEvent.change(input, { target: { value: url } });
-    expect((screen.getByLabelText(/starting branch/i) as HTMLInputElement).value).toBe("");
+    expect((screen.getByLabelText(/paste a github url/i) as HTMLInputElement).value).toBe(url);
     fireEvent.keyDown(input, { key: "Enter" });
 
     await waitFor(() => expect(createMock).toHaveBeenCalledTimes(1));
@@ -396,9 +421,8 @@ describe("ProjectResourcesSection — github_repo checkout ref", () => {
     });
   });
 
-  it("omits the ref key entirely when the field is left empty", async () => {
-    renderWithI18n(<ProjectResourcesSection projectId="p1" />);
-
+  it("omits the branch keys entirely when the fields are left empty", async () => {
+    renderWithNoRepo();
     await openRepoPanel();
     fireEvent.change(screen.getByLabelText(/paste a github url/i), {
       target: { value: "https://github.com/multica-ai/other" },
@@ -412,14 +436,13 @@ describe("ProjectResourcesSection — github_repo checkout ref", () => {
     });
   });
 
-  it("blocks attaching when the ref is invalid, without touching the URL field", async () => {
-    renderWithI18n(<ProjectResourcesSection projectId="p1" />);
-
+  it("blocks attaching when a branch is invalid, without touching the URL field", async () => {
+    renderWithNoRepo();
     await openRepoPanel();
     fireEvent.change(screen.getByLabelText(/paste a github url/i), {
       target: { value: "https://github.com/multica-ai/other" },
     });
-    fireEvent.change(screen.getByLabelText(/starting branch/i), {
+    fireEvent.change(screen.getByLabelText(/work branch/i), {
       target: { value: "bad ref" },
     });
 
@@ -429,63 +452,71 @@ describe("ProjectResourcesSection — github_repo checkout ref", () => {
     expect(createMock).not.toHaveBeenCalled();
   });
 
-  // Clearing a branch used to make the line vanish, which reads the same as
-  // the setting never having existed. An unpinned repo says so instead.
-  it("says 'Default branch' when nothing is pinned, rather than showing nothing", () => {
+  // An unpinned repository says so rather than showing nothing, which reads
+  // the same as the setting never having existed.
+  it("says 'Branches not set' when neither branch is configured, rather than showing nothing", () => {
     renderWithI18n(<ProjectResourcesSection projectId="p1" />);
 
     const pinnedRow = screen.getByText("Release line").closest("[data-resource-row]") as HTMLElement;
-    expect(within(pinnedRow).queryByText("release/2026-09")).toBeTruthy();
-    expect(within(pinnedRow).queryByText(/default branch/i)).toBeNull();
+    expect(within(pinnedRow).getByText(/release\/2026-09/)).toBeTruthy();
+    expect(within(pinnedRow).queryByText(/branches not set/i)).toBeNull();
 
     const plainRow = screen.getAllByText("multica-ai/api")[0]?.closest("[data-resource-row]") as HTMLElement;
-    expect(within(plainRow).queryByText(/default branch/i)).toBeTruthy();
-    expect(within(plainRow).queryByText("release/2026-09")).toBeNull();
+    expect(within(plainRow).getByText(/branches not set/i)).toBeTruthy();
+    expect(within(plainRow).queryByText(/release\/2026-09/)).toBeNull();
   });
 
-  // The field asks for a branch because a pinned start is also the PR target,
-  // and a commit has nothing to merge back into. Only a full-length object id
-  // is refused — `v1.2.3` is a legal branch name, so the rest cannot be told
-  // apart without asking the remote, which the product does not do.
-  it("declines a pasted commit id and points at the per-task escape hatch", () => {
-    renderWithI18n(<ProjectResourcesSection projectId="p1" />);
-
-    fireEvent.click(screen.getByRole("button", { name: "release/2026-09" }));
-    fireEvent.change(screen.getByLabelText(/starting branch/i), {
+  // The field asks for a branch because a pinned work branch is also where
+  // changes land, and a bare commit has nothing to merge back into. Only a
+  // full-length object id is refused — `v1.2.3` is a legal branch name, so the
+  // rest cannot be told apart without asking the remote.
+  it("declines a pasted commit id and points at the per-task escape hatch", async () => {
+    renderWithNoRepo();
+    await openRepoPanel();
+    fireEvent.change(screen.getByLabelText(/paste a github url/i), {
+      target: { value: "https://github.com/multica-ai/other" },
+    });
+    fireEvent.change(screen.getByLabelText(/work branch/i), {
       target: { value: "5e0b1cfa0a7d6a1a0f4b3f2e1d0c9b8a7f6e5d4c" },
     });
 
-    const save = screen.getByRole("button", { name: /^save$/i }) as HTMLButtonElement;
-    expect(save.disabled).toBe(true);
+    const add = screen.getByRole("button", { name: /^add multica-ai\//i }) as HTMLButtonElement;
+    expect(add.disabled).toBe(true);
     expect(screen.getByText(/commit, not a branch/i)).toBeTruthy();
     expect(screen.getByText(/--ref/)).toBeTruthy();
-    expect(updateMock).not.toHaveBeenCalled();
+    expect(createMock).not.toHaveBeenCalled();
   });
 
   it("still accepts a tag-shaped name — it could be a branch, and only the remote knows", async () => {
-    renderWithI18n(<ProjectResourcesSection projectId="p1" />);
-
-    fireEvent.click(screen.getByRole("button", { name: "release/2026-09" }));
-    fireEvent.change(screen.getByLabelText(/starting branch/i), {
+    renderWithNoRepo();
+    await openRepoPanel();
+    fireEvent.change(screen.getByLabelText(/paste a github url/i), {
+      target: { value: "https://github.com/multica-ai/other" },
+    });
+    fireEvent.change(screen.getByLabelText(/work branch/i), {
       target: { value: "v1.4.0" },
     });
-    fireEvent.click(screen.getByRole("button", { name: /^save$/i }));
+    fireEvent.click(screen.getByRole("button", { name: /^add multica-ai\//i }));
 
-    await waitFor(() => expect(updateMock).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(createMock).toHaveBeenCalledTimes(1));
+    expect(createMock.mock.calls[0]?.[0]).toEqual({
+      resource_type: "github_repo",
+      resource_ref: { url: "https://github.com/multica-ai/other", work_branch: "v1.4.0" },
+    });
   });
 
   it("keeps the branch editor open with the server's reason when a save is rejected", async () => {
-    updateMock.mockRejectedValueOnce(new Error("ref is not reachable"));
+    updateMock.mockRejectedValueOnce(new Error("branch is not reachable"));
     renderWithI18n(<ProjectResourcesSection projectId="p1" />);
 
-    fireEvent.click(screen.getByRole("button", { name: "release/2026-09" }));
-    fireEvent.change(screen.getByLabelText(/starting branch/i), {
+    fireEvent.click(screen.getByRole("button", { name: /release\/2026-09/ }));
+    fireEvent.change(screen.getByLabelText(/work branch/i), {
       target: { value: "release/2026-10" },
     });
     fireEvent.click(screen.getByRole("button", { name: /^save$/i }));
 
-    expect(await screen.findByText("ref is not reachable")).toBeTruthy();
-    expect((screen.getByLabelText(/starting branch/i) as HTMLInputElement).value).toBe(
+    expect(await screen.findByText("branch is not reachable")).toBeTruthy();
+    expect((screen.getByLabelText(/work branch/i) as HTMLInputElement).value).toBe(
       "release/2026-10",
     );
   });
@@ -493,8 +524,7 @@ describe("ProjectResourcesSection — github_repo checkout ref", () => {
   // One field serves both search and paste; only a URL turns it into an
   // attach form, so a search term never offers to attach itself.
   it("filters workspace repositories for a search term without offering to attach it", async () => {
-    renderWithI18n(<ProjectResourcesSection projectId="p1" />);
-
+    renderWithNoRepo();
     await openRepoPanel();
     fireEvent.change(screen.getByLabelText(/paste a github url/i), {
       target: { value: "daemon" },
@@ -502,7 +532,7 @@ describe("ProjectResourcesSection — github_repo checkout ref", () => {
 
     expect(screen.getByRole("button", { name: /multica-ai\/daemon/i })).toBeTruthy();
     expect(screen.queryByRole("button", { name: /^multica-ai\/api/i })).toBeNull();
-    expect(screen.queryByLabelText(/starting branch/i)).toBeNull();
+    expect(screen.queryByLabelText(/work branch/i)).toBeNull();
   });
 
   it("copies a repository's URL from its row menu", async () => {
@@ -511,6 +541,17 @@ describe("ProjectResourcesSection — github_repo checkout ref", () => {
     fireEvent.click(screen.getByRole("button", { name: "Actions for Release line" }));
     fireEvent.click(await screen.findByRole("menuitem", { name: "Copy URL" }));
     await waitFor(() => expect(clipboard.copyText).toHaveBeenCalledWith("https://github.com/multica-ai/multica"));
+  });
+
+  // A project carries a single repository, so a second add is blocked the same
+  // way the one-folder-per-machine rule blocks a second folder — replace means
+  // remove, then add.
+  it("blocks adding a second repository when one is already attached", async () => {
+    renderWithI18n(<ProjectResourcesSection projectId="p1" />);
+    fireEvent.click(screen.getByRole("button", { name: "Add" }));
+    const item = await screen.findByRole("menuitem", { name: /^GitHub repository/ });
+    expect(item.getAttribute("aria-disabled")).toBe("true");
+    expect(item.textContent).toContain("One repository per project");
   });
 
   // Picking a folder needs this machine's daemon, so web keeps the entry and

@@ -35,17 +35,11 @@ export function isZhLocale(locale: Locale): boolean {
 }
 
 // Long-form page copy. Paragraphs and bullets may embed `[label](href)`
-// links, rendered by InlineLinks. `closing` paragraphs follow the bullets.
-export type DocumentBlocks = {
+// links, rendered by InlineLinks.
+export type DocumentSection = {
+  heading: string;
   paragraphs?: string[];
   bullets?: string[];
-  closing?: string[];
-};
-
-export type DocumentSection = DocumentBlocks & {
-  heading: string;
-  /** Rendered after this section's own text, one heading level down. */
-  subsections?: DocumentSection[];
 };
 
 export type ContactSalesOption = { value: string; label: string };
@@ -75,7 +69,6 @@ export type SiteDict = {
     security: string;
     licensing: string;
     privacy: string;
-    terms: string;
   };
   header: {
     home: string;
@@ -150,12 +143,10 @@ export type DemoDict = {
       tested: string;
       approved: string;
     };
-    checks: DemoWorkflow<"scheduled" | "investigate" | "fix" | "review" | "merged"> & {
-      /** The autopilot that files the nightly check issue. */
-      autopilot: string;
-      scan: { comment: string; title: string; aside: string; bars: string[] };
-      fixed: { comment: string; pr: string };
-      approved: string;
+    launch: DemoWorkflow<"brief" | "research" | "draft" | "edit" | "published"> & {
+      research: { comment: string; title: string; aside: string; bars: string[] };
+      draft: { comment: string; meta: string };
+      edited: string;
     };
     triage: DemoWorkflow<"inbox" | "repro" | "fix" | "reply" | "resolved"> & {
       /** The autopilot that files the issue. */
@@ -215,12 +206,14 @@ export type DemoDict = {
 /** A page's title, search description, and the card shown when its link is shared. */
 export type PageMeta = { title: string; description: string; ogTitle: string; ogDescription: string };
 
-export type MetaPage = "home" | "about" | "changelog" | "contactSales" | "download" | "licensing" | "privacy" | "terms";
+export type MetaPage = "home" | "about" | "changelog" | "contactSales" | "download" | "licensing" | "privacy";
 
 /** Copy for the home page. */
 export type HomeDict = {
   hero: {
-    headline: string;
+    /** The headline reads `{headlinePrefix}{agent}{headlineSuffix}`. */
+    headlinePrefix: string;
+    headlineSuffix: string;
     lead: string;
     download: string;
     /** `{os}` is macOS, Windows or Linux. */
@@ -229,7 +222,7 @@ export type HomeDict = {
     alsoFor: string;
     bookDemo: string;
     workflowGroup: string;
-    workflows: { ship: HeroWorkflow; triage: HeroWorkflow; checks: HeroWorkflow };
+    workflows: { ship: HeroWorkflow; launch: HeroWorkflow; triage: HeroWorkflow };
   };
   logoWall: { title: string };
   features: {

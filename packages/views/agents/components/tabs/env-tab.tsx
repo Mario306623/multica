@@ -354,7 +354,7 @@ export function EnvTab({
             className="shrink-0"
           >
             {revealing ? (
-              <Loader2 className="h-3.5 w-3.5 animate-spin motion-reduce:animate-none" />
+              <Loader2 className="h-3.5 w-3.5 animate-spin" />
             ) : (
               <Eye className="h-3.5 w-3.5" />
             )}
@@ -515,7 +515,7 @@ export function EnvTab({
           size="sm"
         >
           {saving ? (
-            <Loader2 className="h-3.5 w-3.5 animate-spin motion-reduce:animate-none" />
+            <Loader2 className="h-3.5 w-3.5 animate-spin" />
           ) : (
             <Save className="h-3.5 w-3.5" />
           )}

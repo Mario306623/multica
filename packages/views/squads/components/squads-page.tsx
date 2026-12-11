@@ -206,7 +206,7 @@ function ArchiveSquadDialog({
           >
             {archive.isPending ? (
               <>
-                <Loader2 className="mr-1 size-3.5 animate-spin motion-reduce:animate-none" />
+                <Loader2 className="mr-1 size-3.5 animate-spin" />
                 {t(($) => $.archive_dialog.archiving)}
               </>
             ) : (

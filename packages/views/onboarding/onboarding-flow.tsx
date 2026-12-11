@@ -29,7 +29,8 @@ import { StepPlatformFork } from "./steps/step-platform-fork";
 import { OnboardingLogoutButton } from "./components/onboarding-logout-button";
 import {
   getMikaOnboarding,
-  getInstallRuntimeIssue,
+  INSTALL_RUNTIME_ISSUE_BODY,
+  INSTALL_RUNTIME_ISSUE_TITLE,
   pickContentLang,
 } from "./templates";
 import { useT } from "../i18n";
@@ -305,10 +306,12 @@ export function OnboardingFlow({
           ? guideIssueRef.current.issueRef
           : null;
       if (!issueRef) {
+        const contentLang = pickContentLang(i18n.language);
         try {
           const issue = await api.createIssue(
             {
-              ...getInstallRuntimeIssue(i18n.language),
+              title: INSTALL_RUNTIME_ISSUE_TITLE[contentLang],
+              description: INSTALL_RUNTIME_ISSUE_BODY[contentLang],
               status: "in_progress",
               priority: "high",
               assignee_type: "member",

@@ -37,6 +37,17 @@ export interface QuickAction {
   prompt: string;
   visibility: QuickActionVisibility | string;
   status: QuickActionStatus | string;
+  /**
+   * Issue status keys this action applies to. Empty means every status, which is
+   * what every action predating the feature holds. Keys, not ids: `issue.status`
+   * stores the key and keys are immutable. A key whose status has since been
+   * removed never matches anything, so the action stays hidden instead of
+   * reappearing on every issue.
+   *
+   * Use `applicableQuickActions` to filter rather than reading this directly —
+   * the server enforces the same rule on run, so a filter here is display only.
+   */
+  status_keys: string[];
   last_used_at: string | null;
   use_count: number;
   created_by_id: string;
@@ -61,6 +72,8 @@ export interface CreateQuickActionRequest {
   assignee_id?: string;
   prompt: string;
   visibility?: QuickActionVisibility;
+  /** Omit (or `[]`) to apply to every status. */
+  status_keys?: string[];
 }
 
 export interface UpdateQuickActionRequest {
@@ -71,6 +84,8 @@ export interface UpdateQuickActionRequest {
   prompt?: string;
   visibility?: QuickActionVisibility;
   status?: QuickActionStatus;
+  /** Absent keeps the current scope; `[]` clears it back to every status. */
+  status_keys?: string[];
 }
 
 export interface ListQuickActionsResponse {

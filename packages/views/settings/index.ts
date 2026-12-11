@@ -6,7 +6,6 @@ export {
   SettingsSaveState,
   SettingsSection,
   SettingsTab,
-  SettingsViewTabs,
 } from "./components/settings-layout";
 export type {
   SettingsSaveStatus,

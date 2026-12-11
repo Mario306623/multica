@@ -26,7 +26,7 @@ func (q *Queries) CountActiveQuickActions(ctx context.Context, workspaceID pgtyp
 const createQuickAction = `-- name: CreateQuickAction :one
 INSERT INTO quick_action (
     workspace_id, name, description, assignee_type, assignee_id, prompt,
-    visibility, created_by_type, created_by_id
+    visibility, status_keys, created_by_type, created_by_id
 ) VALUES (
     $1::uuid,
     $2::text,
@@ -35,10 +35,11 @@ INSERT INTO quick_action (
     $5::uuid,
     $6::text,
     $7::text,
-    $8::text,
-    $9::uuid
+    $8::text[],
+    $9::text,
+    $10::uuid
 )
-RETURNING id, workspace_id, name, description, assignee_type, assignee_id, prompt, visibility, status, last_used_at, use_count, created_by_type, created_by_id, created_at, updated_at
+RETURNING id, workspace_id, name, description, assignee_type, assignee_id, prompt, visibility, status, last_used_at, use_count, created_by_type, created_by_id, created_at, updated_at, status_keys
 `
 
 type CreateQuickActionParams struct {
@@ -49,6 +50,7 @@ type CreateQuickActionParams struct {
 	AssigneeID    pgtype.UUID `json:"assignee_id"`
 	Prompt        string      `json:"prompt"`
 	Visibility    string      `json:"visibility"`
+	StatusKeys    []string    `json:"status_keys"`
 	CreatedByType string      `json:"created_by_type"`
 	CreatedByID   pgtype.UUID `json:"created_by_id"`
 }
@@ -62,6 +64,7 @@ func (q *Queries) CreateQuickAction(ctx context.Context, arg CreateQuickActionPa
 		arg.AssigneeID,
 		arg.Prompt,
 		arg.Visibility,
+		arg.StatusKeys,
 		arg.CreatedByType,
 		arg.CreatedByID,
 	)
@@ -82,6 +85,7 @@ func (q *Queries) CreateQuickAction(ctx context.Context, arg CreateQuickActionPa
 		&i.CreatedByID,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.StatusKeys,
 	)
 	return i, err
 }
@@ -122,7 +126,7 @@ func (q *Queries) DeleteQuickAction(ctx context.Context, arg DeleteQuickActionPa
 }
 
 const getQuickAction = `-- name: GetQuickAction :one
-SELECT id, workspace_id, name, description, assignee_type, assignee_id, prompt, visibility, status, last_used_at, use_count, created_by_type, created_by_id, created_at, updated_at FROM quick_action
+SELECT id, workspace_id, name, description, assignee_type, assignee_id, prompt, visibility, status, last_used_at, use_count, created_by_type, created_by_id, created_at, updated_at, status_keys FROM quick_action
 WHERE id = $1 AND workspace_id = $2
 `
 
@@ -150,12 +154,13 @@ func (q *Queries) GetQuickAction(ctx context.Context, arg GetQuickActionParams) 
 		&i.CreatedByID,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.StatusKeys,
 	)
 	return i, err
 }
 
 const listQuickActions = `-- name: ListQuickActions :many
-SELECT id, workspace_id, name, description, assignee_type, assignee_id, prompt, visibility, status, last_used_at, use_count, created_by_type, created_by_id, created_at, updated_at FROM quick_action
+SELECT id, workspace_id, name, description, assignee_type, assignee_id, prompt, visibility, status, last_used_at, use_count, created_by_type, created_by_id, created_at, updated_at, status_keys FROM quick_action
 WHERE workspace_id = $1::uuid
   AND ($2::bool OR status = 'active')
   AND (visibility = 'public' OR created_by_id = $3::uuid)
@@ -172,6 +177,11 @@ type ListQuickActionsParams struct {
 // they are filtered here rather than in the handler; nothing else is hidden.
 // Permission to actually RUN an action is decided only at run time, so this
 // query does no permission work at all.
+//
+// `status_keys` is NOT filtered here: this endpoint has no issue to compare
+// against. Clients drop the actions that do not apply to the issue in front of
+// them (applicableQuickActions in packages/core/quick-actions), and the run
+// endpoint refuses them, so a stale catalog cannot act on the wrong stage.
 //
 // Ordering is use_count DESC everywhere — the list's job is to answer "what
 // does this workspace actually use". LOWER(name) breaks ties so equal counts
@@ -201,6 +211,7 @@ func (q *Queries) ListQuickActions(ctx context.Context, arg ListQuickActionsPara
 			&i.CreatedByID,
 			&i.CreatedAt,
 			&i.UpdatedAt,
+			&i.StatusKeys,
 		); err != nil {
 			return nil, err
 		}
@@ -242,9 +253,10 @@ UPDATE quick_action SET
     prompt = COALESCE($7, prompt),
     visibility = COALESCE($8, visibility),
     status = COALESCE($9, status),
+    status_keys = COALESCE($10::text[], status_keys),
     updated_at = now()
 WHERE id = $1 AND workspace_id = $2
-RETURNING id, workspace_id, name, description, assignee_type, assignee_id, prompt, visibility, status, last_used_at, use_count, created_by_type, created_by_id, created_at, updated_at
+RETURNING id, workspace_id, name, description, assignee_type, assignee_id, prompt, visibility, status, last_used_at, use_count, created_by_type, created_by_id, created_at, updated_at, status_keys
 `
 
 type UpdateQuickActionParams struct {
@@ -257,6 +269,7 @@ type UpdateQuickActionParams struct {
 	Prompt       pgtype.Text `json:"prompt"`
 	Visibility   pgtype.Text `json:"visibility"`
 	Status       pgtype.Text `json:"status"`
+	StatusKeys   []string    `json:"status_keys"`
 }
 
 // COALESCE-on-narg partial update: an omitted field keeps its stored value.
@@ -273,6 +286,7 @@ func (q *Queries) UpdateQuickAction(ctx context.Context, arg UpdateQuickActionPa
 		arg.Prompt,
 		arg.Visibility,
 		arg.Status,
+		arg.StatusKeys,
 	)
 	var i QuickAction
 	err := row.Scan(
@@ -291,6 +305,7 @@ func (q *Queries) UpdateQuickAction(ctx context.Context, arg UpdateQuickActionPa
 		&i.CreatedByID,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.StatusKeys,
 	)
 	return i, err
 }

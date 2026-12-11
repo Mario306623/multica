@@ -187,7 +187,7 @@ export function UpdatesSettingsTab() {
           >
             {state.status === "checking" ? (
               <>
-                <Loader2 className="size-3.5 animate-spin motion-reduce:animate-none" />
+                <Loader2 className="size-3.5 animate-spin" />
                 {t(($) => $.desktop.updates.checking)}
               </>
             ) : (

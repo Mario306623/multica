@@ -30,10 +30,6 @@ export interface ConnectionContext {
   epoch?: string;
   /** When the last ticket this connection showed expires, in ms. */
   expiresAt: number;
-  /** When the ticket this connection last showed was minted, in ms. A
-   *  revocation that closes for good applies to tickets minted before it,
-   *  including the one of a connection still joining when it arrived. */
-  issuedAt: number;
   /** Set once the connection is asked for a fresh ticket: when it is closed
    *  unless one arrives. */
   dueBy?: number;
@@ -96,11 +92,6 @@ export interface RevalidateRequest {
    *  minted before it no longer prove access, including one a client is
    *  about to join with. */
   not_before?: number;
-  /** Close the matching connections now instead of asking for a fresh
-   *  ticket: the access is gone for good (a deleted account), so no ticket
-   *  could keep them, and the grace period would only let them keep
-   *  editing. */
-  close?: boolean;
 }
 
 interface Revocation {
@@ -165,16 +156,6 @@ export function createCollabServer(
     pruneRevocations(now);
     return revocations.some(
       (r) => ticket.issuedAt < r.notBefore && affects(r.req, ticket.workspaceId, ticket.actor, name),
-    );
-  }
-
-  /** Whether a revocation that closes for good covers this connection. It
-   *  is checked again once a join finishes and on every message, because
-   *  revalidate only reaches connections that are already open. */
-  function closedForGood(context: ConnectionContext, name: string, now = Date.now()): boolean {
-    pruneRevocations(now);
-    return revocations.some(
-      (r) => r.req.close === true && context.issuedAt < r.notBefore && affects(r.req, context.workspaceId, context.actor, name),
     );
   }
 
@@ -249,16 +230,11 @@ export function createCollabServer(
         connectionId,
         epoch,
         expiresAt: verified.expiresAt * 1000,
-        issuedAt: verified.issuedAt,
       };
     },
 
-    async connected({ context, connection, documentName }) {
+    async connected({ context }) {
       if (context?.connectionId) joining.delete(context.connectionId);
-      // Revoked for good while its document was loading.
-      if (context && closedForGood(context, documentName)) {
-        connection.close({ code: REAUTHENTICATE_CLOSE_CODE, reason: REAUTHENTICATE_REASON });
-      }
     },
 
     // A fresh ticket the client sent when asked (see checkAccess). Thrown
@@ -282,7 +258,6 @@ export function createCollabServer(
       if (revoked(verified, documentName)) throw reauthenticate("ticket predates a revocation");
       if (verified.readOnly) connection.readOnly = true;
       context.expiresAt = verified.expiresAt * 1000;
-      context.issuedAt = verified.issuedAt;
       context.dueBy = undefined;
     },
 
@@ -296,8 +271,7 @@ export function createCollabServer(
       }
     },
 
-    async beforeHandleMessage({ context, document, documentName }) {
-      if (context && closedForGood(context, documentName)) throw reauthenticate("access revoked");
+    async beforeHandleMessage({ context, document }) {
       if (context.epoch && context.epoch !== documentEpoch(document)) {
         throw Object.assign(new Error("document was rebuilt"), {
           code: RESET_CLOSE_CODE,
@@ -420,11 +394,7 @@ export function createCollabServer(
     for (const [name, connection] of connections()) {
       const context = connection.context;
       if (!context?.expiresAt || !affects(req, context.workspaceId, context.actor, name)) continue;
-      if (req.close) {
-        connection.close({ code: REAUTHENTICATE_CLOSE_CODE, reason: REAUTHENTICATE_REASON });
-      } else {
-        requestTicket(connection, dueBy);
-      }
+      requestTicket(connection, dueBy);
       asked++;
     }
     return asked;
@@ -456,9 +426,6 @@ export function createCollabServer(
       }
       if (body.not_before !== undefined && !Number.isFinite(body.not_before)) {
         return send(response, 400, { error: "not_before must be a number" });
-      }
-      if (body.close !== undefined && typeof body.close !== "boolean") {
-        return send(response, 400, { error: "close must be a boolean" });
       }
       const asked = revalidate(body);
       log.info("revalidating connections", { ...body, asked });

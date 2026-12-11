@@ -35,9 +35,8 @@ type EmailService struct {
 	smtpTLSImplicit bool
 	smtpEHLOName    string
 
-	codeSenderMu  sync.RWMutex
-	codeSender    func(to, code string) error
-	accountSender func(OutboundEmail) error
+	codeSenderMu sync.RWMutex
+	codeSender   func(to, code string) error
 }
 
 // SetVerificationCodeSender installs an optional override for verification code

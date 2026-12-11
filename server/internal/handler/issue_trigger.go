@@ -157,6 +157,12 @@ func (h *Handler) resolveIssueRun(r *http.Request, issue db.Issue, trigger servi
 	if reason == ReasonInvocationNotAllowed && !suppressRun {
 		h.noteTriggerFailure(r.Context(), issue, issueRunInvocationDeniedNotice, pgtype.UUID{})
 	}
+	// The status change landed; only the run is missing, and it is missing for a
+	// reason the project settings can fix — leave the receipt (mirrors the
+	// create-path notice, which gates the same placeholders).
+	if trigger.DeclineReason == ReasonProjectRepoMissing && !suppressRun {
+		h.noteTriggerFailure(r.Context(), issue, service.ProjectRepoMissingNotice, pgtype.UUID{})
+	}
 	if !h.callerCanInvokeIssueAssignee(r, issue, actorType, actorID, workspaceID) {
 		status, reason = DispatchBlocked, ReasonInvocationNotAllowed
 	}
@@ -377,19 +383,23 @@ func (h *Handler) PreviewIssueTrigger(w http.ResponseWriter, r *http.Request) {
 		}
 		// Mirror CreateIssue's workflow handling: the starting column's
 		// handoff when no assignee was picked. (MUL-7420)
+		var createHandoffInstructions string
 		if req.ProjectID != nil && *req.ProjectID != "" {
 			if projectUUID, err := util.ParseUUID(*req.ProjectID); err == nil && hidden.CanSeeProject(projectUUID) {
 				if def, project, err := issueworkflow.ForProject(r.Context(), h.Queries, wsUUID, projectUUID); err == nil && def != nil {
-					if step, ok := def.Step(candidate.Status); ok && step.HandsOff() && !hasNewAssignee {
-						if t, id, ok := issueworkflow.ResolveHandler(step, project, actorType, parseUUID(actorID)); ok {
-							candidate.AssigneeType = pgtype.Text{String: t, Valid: true}
-							candidate.AssigneeID = id
+					if step, ok := def.Step(candidate.Status); ok && step.HandsOff() {
+						createHandoffInstructions = step.Instructions
+						if !hasNewAssignee {
+							if t, id, ok := issueworkflow.ResolveHandler(step, project, actorType, parseUUID(actorID)); ok {
+								candidate.AssigneeType = pgtype.Text{String: t, Valid: true}
+								candidate.AssigneeID = id
+							}
 						}
 					}
 				}
 			}
 		}
-		appendTrigger(candidate, service.IssueTriggerInput{Issue: candidate, IsCreate: true})
+		appendTrigger(candidate, service.IssueTriggerInput{Issue: candidate, IsCreate: true, HandoffInstructions: createHandoffInstructions})
 		resp.TotalCount = len(resp.Triggers)
 		writeJSON(w, http.StatusOK, resp)
 		return
@@ -433,6 +443,7 @@ func (h *Handler) PreviewIssueTrigger(w http.ResponseWriter, r *http.Request) {
 					post.AssigneeID = params.AssigneeID
 					in.AssigneeChanged = true
 					in.EnteredHandoffStep = true
+					in.HandoffInstructions = handoffStepInstructions(hand)
 				}
 			}
 		}

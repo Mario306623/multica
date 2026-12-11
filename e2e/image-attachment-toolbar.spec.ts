@@ -28,9 +28,7 @@ test.describe("image attachment toolbar", () => {
   });
 
   test("can open a tall editor image when neither side has room", async ({ page }) => {
-    // The image is capped at 400px tall, so the viewport must be shorter than
-    // that for the toolbar to have no room above or below it.
-    await page.setViewportSize({ width: 1280, height: 360 });
+    await page.setViewportSize({ width: 1280, height: 640 });
     const description = await imageMarkdown(page, "Tall editor image", 420, 1800);
     const issue = await api.createIssue("Tall image toolbar", { description });
     await page.goto(`/${workspaceSlug}/issues/${issue.identifier}`);
@@ -44,7 +42,7 @@ test.describe("image attachment toolbar", () => {
     });
     const bounds = (await image.boundingBox())!;
     expect(bounds.y).toBeLessThan(0);
-    expect(bounds.y + bounds.height).toBeGreaterThan(360);
+    expect(bounds.y + bounds.height).toBeGreaterThan(640);
 
     await image.hover({ position: { x: 24, y: 220 } });
     const view = image.locator("..").getByRole("button", { name: "View image" });

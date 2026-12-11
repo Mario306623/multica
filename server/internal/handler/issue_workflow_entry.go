@@ -40,6 +40,16 @@ type workflowHandoff struct {
 	project db.Project
 }
 
+// handoffStepInstructions is the entered step's instructions text, fed to the
+// dispatch predicate so a step naming the project repo placeholders is declined
+// while the project resolves none.
+func handoffStepInstructions(hand *workflowHandoff) string {
+	if hand == nil {
+		return ""
+	}
+	return hand.step.Instructions
+}
+
 // applyIssueWorkflow enforces prev's (possibly new) project workflow on one
 // prospective update and may rewrite params: the status of an issue moving
 // into the project, and the assignee when the write enters a handoff step.
@@ -293,6 +303,7 @@ func (h *Handler) workflowBriefInput(ctx context.Context, issue db.Issue, def is
 		ProjectName:     project.Title,
 		StatusKey:       issue.Status,
 		IssueIdentifier: h.getIssuePrefix(ctx, issue.WorkspaceID) + "-" + strconv.Itoa(int(issue.Number)),
+		Repo:            h.projectRepoForBrief(ctx, project.ID),
 		StatusName: func(key string) string {
 			return resolver.Name(ctx, h.Queries, key)
 		},
@@ -312,6 +323,28 @@ func (h *Handler) workflowBriefInput(ctx context.Context, issue db.Issue, def is
 			return h.stepHandlerName(ctx, issue, project, step)
 		},
 	}
+}
+
+// projectRepoForBrief reads the project's single github_repo resource so brief
+// rendering can resolve the {{repo_url}} / {{work_branch}} / {{base_branch}}
+// placeholders in step instructions. A read failure renders the brief with the
+// placeholders verbatim: the dispatch gate has its own look at the same rows,
+// so a transient error here cannot smuggle an unresolved run past it.
+func (h *Handler) projectRepoForBrief(ctx context.Context, projectID pgtype.UUID) *issueworkflow.ProjectRepo {
+	if !projectID.Valid {
+		return nil
+	}
+	rows, err := h.Queries.ListProjectResources(ctx, projectID)
+	if err != nil {
+		slog.Warn("workflow brief: list project resources failed", "project_id", uuidToString(projectID), "error", err)
+		return nil
+	}
+	for _, row := range rows {
+		if repo, ok := issueworkflow.RepoFromResourceRef(row.ResourceType, row.ResourceRef); ok {
+			return repo
+		}
+	}
+	return nil
 }
 
 // actorDisplayName names an agent, squad or member for a brief. It falls back

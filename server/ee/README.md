@@ -1,10 +1,7 @@
 ## server/ee
 
-Server features that a later release may put behind a license key. Files here
-are covered by [LICENSE](./LICENSE), not by the Multica License. Under the
-current terms they are free to use and modify, including in self-hosted
-deployments, and hosting or embedding them for others needs a commercial
-license, as for the rest of Multica.
+Commercial server features. Files here are covered
+by [LICENSE](./LICENSE), not by the Multica License.
 
 - **Dependency direction.** Code here may import open-source packages. Open-source
   code never imports `server/ee`; `internal/extension` checks this in
@@ -19,4 +16,4 @@ license, as for the rest of Multica.
 
 | Package | Feature |
 | --- | --- |
-| `projectfolder` | Project folders |
+| `projectfolder` | Project folders (MUL-9390) |

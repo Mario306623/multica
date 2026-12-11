@@ -154,6 +154,7 @@
     "add": "Добавить",
     "add_repo": "Репозиторий GitHub",
     "add_repo_hint": "Используется запусками на любом компьютере",
+    "add_repo_single": "Один репозиторий на проект — удалите текущий, чтобы сменить",
     "add_local": "Локальная папка...",
     "add_local_hint": "Используется только запусками на этом компьютере",
     "add_local_desktop_only": "Только в настольном приложении",
@@ -219,7 +220,16 @@
     "toast_ref_update_failed": "Не удалось обновить ветку",
     "ref_error_commit": "Это коммит, а не ветка. Для конкретной ревизии используйте --ref в multica repo checkout.",
     "ref_default_label": "Ветка по умолчанию",
-    "ref_running_note": "Уже выполняющиеся запуски не затрагиваются."
+    "ref_running_note": "Уже выполняющиеся запуски не затрагиваются.",
+    "work_branch_label": "Рабочая ветка",
+    "work_branch_placeholder": "напр. develop",
+    "base_branch_label": "Целевая ветка",
+    "base_branch_placeholder": "напр. main",
+    "branches_hint": "Агенты делают коммиты в рабочую ветку; merge request направляются в целевую. Оставьте пустым, если поток их не использует.",
+    "branches_unconfigured": "Ветки не заданы",
+    "branches_edit_tooltip": "Изменить рабочую и целевую ветки",
+    "toast_branches_updated": "Ветки обновлены",
+    "toast_branches_update_failed": "Не удалось обновить ветки"
   },
   "delete_dialog": {
     "title": "Удалить проект",

@@ -208,6 +208,10 @@ export function isCallStep(row: TraceRow): row is TraceCallStep {
   return row.kind === "call";
 }
 
+export function isMessageStep(row: TraceRow): row is TraceMessageStep {
+  return row.kind === "text" || row.kind === "thinking" || row.kind === "error";
+}
+
 /** Every call inside a row, so a group and a lone call read the same way. */
 export function rowCalls(row: TraceRow): TraceCallStep[] {
   if (row.kind === "group") return row.steps;

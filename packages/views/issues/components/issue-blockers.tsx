@@ -3,7 +3,6 @@
 import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { CircleEqual, Flag, Milestone, Plus, X } from "@multica/ui/icons";
-import { cn } from "@multica/ui/lib/utils";
 import { Button } from "@multica/ui/components/ui/button";
 import {
   DropdownMenu,
@@ -43,16 +42,7 @@ const stopPress = (e: React.SyntheticEvent) => e.stopPropagation();
  * nothing about what it counts, so hovering opens a card naming the blockers
  * and what happens once they end — the sidebar's Waiting section, in brief.
  */
-export function IssueBlockedMarker({
-  issue,
-  className,
-  delay,
-}: {
-  issue: Issue;
-  className?: string;
-  /** Tests only. */
-  delay?: number;
-}) {
+export function IssueBlockedMarker({ issue, delay }: { issue: Issue; /** Tests only. */ delay?: number }) {
   const { t } = useT("issues");
   if (!isIssueWaiting(issue)) return null;
   const count = issue.blocked_count ?? 0;
@@ -60,7 +50,7 @@ export function IssueBlockedMarker({
   return <HoverCard>
     {/* A span, not the trigger's default anchor: rows and cards are links. */}
     <HoverCardTrigger delay={delay} render={<span />} aria-label={label}
-      className={cn("inline-flex shrink-0 cursor-default items-center gap-1 text-destructive text-caption", className)}>
+      className="inline-flex shrink-0 cursor-default items-center gap-1 text-destructive text-caption">
       <Flag className="size-3.5" aria-hidden="true" />{count}
     </HoverCardTrigger>
     <HoverCardContent align="start" className="w-80 max-w-[calc(100vw-1rem)] p-0">

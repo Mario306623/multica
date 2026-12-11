@@ -127,7 +127,7 @@ func (h *Handler) proxyCloudAutopilotAddonPurchase(
 			h.recordAutopilotAddonPaid(r, workspaceID)
 		}
 	}
-	writeCloudUserResponse(w, r, resp)
+	writeCloudResponse(w, resp)
 }
 
 // recordAutopilotAddonPaid refreshes this instance's cached policy so the

@@ -56,7 +56,7 @@ function makeIssue(
   };
 }
 
-const updateIssueMutateAsync = vi.hoisted(() => vi.fn().mockResolvedValue({}));
+const updateIssueMutate = vi.hoisted(() => vi.fn());
 const batchUpdateMutateAsync = vi.hoisted(() => vi.fn());
 const batchDeleteMutateAsync = vi.hoisted(() => vi.fn());
 const openModal = vi.hoisted(() => vi.fn());
@@ -71,11 +71,7 @@ vi.mock("@multica/core/auth", () => ({
 }));
 
 vi.mock("@multica/core/issues/mutations", () => ({
-  useUpdateIssue: () => ({
-    mutate: updateIssueMutateAsync,
-    mutateAsync: updateIssueMutateAsync,
-    isPending: false,
-  }),
+  useUpdateIssue: () => ({ mutate: updateIssueMutate, isPending: false }),
   useBatchUpdateIssues: () => ({
     mutateAsync: batchUpdateMutateAsync,
     isPending: false,
@@ -218,8 +214,7 @@ describe("useIssueSurfaceController", () => {
       listSubscribedIssueIds,
     } as unknown as ApiClient);
     pruneIssueSurfaceViewStates([]);
-    updateIssueMutateAsync.mockClear();
-    updateIssueMutateAsync.mockResolvedValue({});
+    updateIssueMutate.mockClear();
     openModal.mockClear();
     batchUpdateMutateAsync.mockResolvedValue(undefined);
     batchDeleteMutateAsync.mockResolvedValue(undefined);
@@ -631,7 +626,7 @@ describe("useIssueSurfaceController", () => {
       );
     });
 
-    expect(updateIssueMutateAsync).toHaveBeenCalledWith(
+    expect(updateIssueMutate).toHaveBeenCalledWith(
       {
         id: "issue-1",
         status: "in_progress",
@@ -643,11 +638,12 @@ describe("useIssueSurfaceController", () => {
         },
       },
       expect.objectContaining({
+        onError: expect.any(Function),
         onSettled: expect.any(Function),
       }),
     );
 
-    const options = updateIssueMutateAsync.mock.calls[0]?.[1] as
+    const options = updateIssueMutate.mock.calls[0]?.[1] as
       | { onSettled?: () => void }
       | undefined;
     options?.onSettled?.();

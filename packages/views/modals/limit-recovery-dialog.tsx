@@ -201,7 +201,7 @@ export function LimitRecoveryDialog() {
               disabled={openingPortal}
               onClick={recovery.action.onClick}
             >
-              {openingPortal && <Loader2 className="animate-spin motion-reduce:animate-none" />}
+              {openingPortal && <Loader2 className="animate-spin" />}
               {recovery.action.label}
             </Button>
           )}

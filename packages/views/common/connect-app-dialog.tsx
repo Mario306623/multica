@@ -69,11 +69,10 @@ export function ConnectAppDialog({
     setPending(true);
     try {
       const target = returnTo ?? currentPath({ ...navigation, hash: "" });
-      const desktop = isDesktopShell();
-      const { redirect_url } = await api.connectApp(scope, slug, target, desktop ? { desktop: true } : undefined);
+      const { redirect_url } = await api.connectApp(scope, slug, target);
       openExternal(redirect_url, { webTarget: "same-tab" });
       // Desktop finishes the flow in the system browser and stays here.
-      if (desktop) {
+      if (isDesktopShell()) {
         setPending(false);
         onOpenChange(false);
       }
@@ -141,7 +140,7 @@ export function ConnectAppDialog({
             {t(($) => $.connected_apps.disclosure.cancel)}
           </Button>
           <Button disabled={pending} onClick={start}>
-            {pending ? <Loader2 className="animate-spin motion-reduce:animate-none" /> : <ArrowUpRight />}
+            {pending ? <Loader2 className="animate-spin" /> : <ArrowUpRight />}
             {t(($) => $.connected_apps.disclosure.continue)}
           </Button>
         </DialogFooter>

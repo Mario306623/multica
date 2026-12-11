@@ -148,10 +148,7 @@
     "agent": "エージェント",
     "autopilot": "オートパイロット",
     "squad": "スクワッド",
-    "member": "メンバー",
-    "doc": "ドキュメント",
-    "chat": "チャット",
-    "view": "ビュー"
+    "member": "メンバー"
   },
   "footer": {
     "navigate": "選択",

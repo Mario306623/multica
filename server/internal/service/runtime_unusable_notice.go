@@ -6,7 +6,6 @@ import (
 
 	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/multica-ai/multica/server/internal/events"
-	"github.com/multica-ai/multica/server/internal/fieldlimit"
 	"github.com/multica-ai/multica/server/internal/util"
 	db "github.com/multica-ai/multica/server/pkg/db/generated"
 	"github.com/multica-ai/multica/server/pkg/dbid"
@@ -28,8 +27,6 @@ func (s *IssueService) noteRuntimeUnusable(ctx context.Context, issue db.Issue, 
 	if agent, err := s.Queries.GetAgent(ctx, issue.AssigneeID); err == nil {
 		name = agent.Name
 	}
-	// The agent name and repair command come from outside, so the notice is
-	// cut to the comment limit rather than lost.
 	// author_type='system', author_id=zero UUID. The zero UUID is a valid 16
 	// byte value and the column is NOT NULL; clients branch on author_type.
 	created, err := s.Queries.CreateComment(ctx, db.CreateCommentParams{
@@ -38,7 +35,7 @@ func (s *IssueService) noteRuntimeUnusable(ctx context.Context, issue db.Issue, 
 		WorkspaceID: issue.WorkspaceID,
 		AuthorType:  "system",
 		AuthorID:    pgtype.UUID{Valid: true},
-		Content:     fieldlimit.TruncateCommentContent(RuntimeUnusableNotice(name, verdict)),
+		Content:     RuntimeUnusableNotice(name, verdict),
 		Type:        "system",
 		ParentID:    pgtype.UUID{Valid: false},
 	})

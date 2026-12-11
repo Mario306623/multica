@@ -108,7 +108,6 @@ const EXISTING_ROUTES = [
   "/download",
   "/licensing",
   "/privacy",
-  "/terms",
   "/usecases",
 ] as const;
 
@@ -214,7 +213,6 @@ export function buildFooterGroups(docsHref: string, nav: NavLabels, isLive: IsLi
           { label: nav.security, href: "/security" },
           { label: nav.licensing, href: "/licensing" },
           { label: nav.privacy, href: "/privacy" },
-          { label: nav.terms, href: "/terms" },
         ],
       },
     ],

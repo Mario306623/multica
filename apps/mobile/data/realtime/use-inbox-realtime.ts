@@ -28,7 +28,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { useWSSubscriptions } from "@/lib/use-ws-subscriptions";
 import {
   dropInboxItemsByIssue,
-  patchInboxIssueProjection,
+  patchInboxIssueStatus,
   refreshInboxList,
   refreshInboxUnreadSummary,
 } from "./inbox-ws-updaters";
@@ -66,12 +66,11 @@ export function useInboxRealtime() {
 
         // Cross-cutting: issue events that need to patch inbox state.
         ws.on("issue:updated", (payload) => {
-          patchInboxIssueProjection(
+          patchInboxIssueStatus(
             qc,
             wsId,
             payload.issue.id,
             payload.issue.status,
-            payload.issue.title,
           );
         }),
         ws.on("issue:deleted", (payload) => {

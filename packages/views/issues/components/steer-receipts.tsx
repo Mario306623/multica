@@ -3,7 +3,6 @@
 import { useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { AlertCircle, Check, CornerDownRight, Loader2, RotateCcw } from "@multica/ui/icons";
-import { Spinner } from "@multica/ui/components/ui/spinner";
 import { toast } from "sonner";
 import { useCreateComment, useRetryTaskSupplement } from "@multica/core/issues/mutations";
 import { api } from "@multica/core/api";
@@ -130,7 +129,7 @@ function SteerReceipt({ issueId, entry, receipt }: {
   if (inFlight && !terminal) {
     return (
       <p role="status" className="flex items-center gap-1.5 text-caption text-muted-foreground">
-        <Spinner aria-hidden className="size-3.5 motion-reduce:animate-none" />
+        <Loader2 aria-hidden className="size-3.5 shrink-0 motion-safe:animate-spin" />
         <span>{t(($) => $.inline_run.steer_waiting, { name })}</span>
       </p>
     );
@@ -168,14 +167,14 @@ function SteerReceipt({ issueId, entry, receipt }: {
           onClick={() => retry.mutate({ taskId: receipt.task_id, commentId: entry.id }, {
             onError: () => toast.error(t(($) => $.inline_run.supplement_retry_failed)),
           })}>
-          {retry.isPending ? <Loader2 className="size-3 motion-safe:animate-spin motion-reduce:animate-none" /> : <RotateCcw className="size-3" />}
+          {retry.isPending ? <Loader2 className="size-3 motion-safe:animate-spin" /> : <RotateCcw className="size-3" />}
           {t(($) => $.inline_run.supplement_retry)}
         </Button>
       )}
       {!resent && (
         <Button type="button" size="xs" variant="outline" className="text-foreground" disabled={resending || resend.isPending}
           onClick={() => void resendToAgent()}>
-          {resending || resend.isPending ? <Loader2 className="size-3 motion-safe:animate-spin motion-reduce:animate-none" /> : <CornerDownRight className="size-3" />}
+          {resending || resend.isPending ? <Loader2 className="size-3 motion-safe:animate-spin" /> : <CornerDownRight className="size-3" />}
           {t(($) => $.inline_run.steer_resend)}
         </Button>
       )}

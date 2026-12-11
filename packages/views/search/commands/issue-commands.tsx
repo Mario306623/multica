@@ -37,7 +37,7 @@ import { useRetryIssueRun, useToggleIssueSubscriber } from "@multica/core/issues
 import { useIssueDeletion } from "@multica/core/issues/use-issue-deletion";
 import { useCommentCollapseStore, useResolvedExpandStore } from "@multica/core/issues/stores";
 import { useIsGuest } from "@multica/core/permissions";
-import { quickActionListOptions } from "@multica/core/quick-actions";
+import { applicableQuickActions, quickActionListOptions } from "@multica/core/quick-actions";
 import { useShortcut } from "@multica/core/shortcuts";
 import type { AgentTask, Issue } from "@multica/core/types";
 import { copyText } from "@multica/ui/lib/clipboard";
@@ -92,8 +92,8 @@ export function useIssueCommandGroup(
     enabled: !!single && !guest,
   });
   const activeQuickActions = useMemo(
-    () => quickActions.filter((action) => action.status === "active"),
-    [quickActions],
+    () => applicableQuickActions(quickActions.filter((action) => action.status === "active"), single?.status),
+    [quickActions, single?.status],
   );
   const { data: tasks = [] } = useQuery({ ...issueTasksOptions(singleId), enabled: !!single && !guest });
   const { data: subscribers = [] } = useQuery({
@@ -111,8 +111,6 @@ export function useIssueCommandGroup(
   const dueDateShortcut = useShortcut("setIssueDueDate");
   const projectShortcut = useShortcut("moveIssueToProject");
   const quickActionShortcut = useShortcut("runIssueQuickAction");
-  const copyLinkShortcut = useShortcut("copyIssueLink");
-  const copyIdShortcut = useShortcut("copyIssueId");
 
   return useMemo(() => {
     if (!target) return null;
@@ -173,7 +171,6 @@ export function useIssueCommandGroup(
         label: t(($) => $.commands.copy_issue_link),
         icon: Link2,
         keywords: ["copy", "link", "share", "url", single.identifier.toLowerCase()],
-        shortcut: copyLinkShortcut,
         run: () => void actions.copyLink(),
         primary: true,
       });
@@ -302,7 +299,6 @@ export function useIssueCommandGroup(
           label: t(($) => $.commands.copy_identifier, { identifier: single.identifier }),
           icon: Copy,
           keywords: ["copy", "id", "identifier", single.identifier.toLowerCase()],
-          shortcut: copyIdShortcut,
           run: () => {
             void copyText(single.identifier).then((ok) => {
               if (ok) {
@@ -404,8 +400,6 @@ export function useIssueCommandGroup(
     actions,
     activeQuickActions.length,
     assigneeShortcut,
-    copyIdShortcut,
-    copyLinkShortcut,
     deletable,
     dueDateShortcut,
     labelsShortcut,

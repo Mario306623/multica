@@ -7,7 +7,7 @@ import { IssueChip, useChipIssue } from "./issue-chip";
 import { IssueHoverCard } from "./issue-hover-card";
 import { useT } from "../../i18n";
 import { useCurrentIssueRenderContext } from "../current-issue-render-context";
-import { useIsIssuePeeked, useIssuePeekActions } from "../surface/peek-context";
+import { useIssuePeekActions } from "../surface/peek-context";
 import {
   IssueContextMenuProvider,
   useOpenIssueContextMenu,
@@ -50,15 +50,12 @@ function CurrentIssueChipContent({ identifier }: { identifier: string }) {
  * AppLink owns the click semantics: plain click navigates in place, modifier
  * and middle clicks open tabs. There is deliberately no per-surface or
  * per-preference override. The one exception is Shift+Click inside a peek
- * host (an issue list surface, the issue page, the inbox detail, the chat
- * page): it opens
- * the mentioned issue in the side peek, the same gesture board cards and list
- * rows use; the peek grows out of the chip. Outside a host, Shift+Click keeps
- * AppLink's behavior. While its issue is the peeked one, the chip is marked,
- * so a conversation shows which of its mentions is open beside it.
+ * host (an issue list surface, the issue page, the inbox detail): it opens
+ * the mentioned issue in the floating side peek, the same gesture board cards
+ * and list rows use. Outside a host, Shift+Click keeps AppLink's behavior.
  *
  * Hovering opens IssueHoverCard, which shows the detail the chip has no room
- * for; inside a peek host it also offers Preview, the same as Shift+Click. No `delay` is passed, so it opens on Base UI's default dwell. The same
+ * for. No `delay` is passed, so it opens on Base UI's default dwell. The same
  * `fallbackLabel` the chip degrades to names the card when the detail fetch
  * fails.
  *
@@ -80,7 +77,6 @@ function IssueMentionLink({ issueId, fallbackLabel }: IssueMentionCardProps) {
   const p = useWorkspacePaths();
   const currentIssue = useCurrentIssueRenderContext();
   const peek = useIssuePeekActions();
-  const peeked = useIsIssuePeeked(issueId);
   const issue = useChipIssue(issueId);
   const openMenu = useOpenIssueContextMenu();
   const currentIdentifier =
@@ -92,7 +88,6 @@ function IssueMentionLink({ issueId, fallbackLabel }: IssueMentionCardProps) {
       href={p.issueDetail(issueRouteRef({ id: issueId, identifier: issue?.identifier }))}
       newTabTitle={fallbackLabel}
       className="issue-mention align-middle"
-      data-peeked={peeked ? "" : undefined}
       onContextMenu={
         issue
           ? (event) => {
@@ -117,7 +112,7 @@ function IssueMentionLink({ issueId, fallbackLabel }: IssueMentionCardProps) {
           ? (event) => {
               if (!isPeekClick(event)) return;
               event.preventDefault();
-              peek.toggle(issueId, { origin: event.currentTarget.getBoundingClientRect() });
+              peek.toggle(issueId);
             }
           : undefined
       }
@@ -125,11 +120,7 @@ function IssueMentionLink({ issueId, fallbackLabel }: IssueMentionCardProps) {
       <IssueChip
         issueId={issueId}
         fallbackLabel={fallbackLabel}
-        className={
-          peeked
-            ? "cursor-pointer border-brand/45 bg-brand/8 ring-3 ring-brand/12 transition-colors"
-            : "cursor-pointer hover:bg-accent transition-colors"
-        }
+        className="cursor-pointer hover:bg-accent transition-colors"
       >
         {currentIdentifier ? (
           <CurrentIssueChipContent identifier={currentIdentifier} />

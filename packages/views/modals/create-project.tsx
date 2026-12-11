@@ -1,7 +1,7 @@
 "use client";
 
 import { useState, useRef } from "react";
-import { CalendarClock, CalendarDays, Check, ChevronRight, FolderOpen, GitBranch, Maximize2, Minimize2, MoreHorizontal, Pencil, Search, X as XIcon, User, UserMinus } from "@multica/ui/icons";
+import { CalendarClock, CalendarDays, ChevronRight, FolderOpen, GitBranch, Maximize2, Minimize2, MoreHorizontal, Pencil, Search, X as XIcon, User, UserMinus } from "@multica/ui/icons";
 
 /**
  * GitHub mark — lucide-react v1 dropped brand icons, so we inline the
@@ -66,7 +66,7 @@ import { ProjectAccessDraftPicker } from "../projects/components/project-access"
 import { usePaidFeatureErrorMessage } from "../billing";
 import { PillButton } from "../common/pill-button";
 import { WorkflowPill } from "../workflows/workflow-pill";
-import { repoShortLabel } from "../common/github-url";
+import { githubShortLabel } from "../common/github-url";
 import {
   GithubRefField,
   githubRefHasError,
@@ -129,7 +129,7 @@ function RepoUrlText({
       <TooltipTrigger
         render={
           <span className={cn("min-w-0 flex-1 text-left", className)}>
-            <span className="block truncate">{repoShortLabel(url)}</span>
+            <span className="block truncate">{githubShortLabel(url)}</span>
             {label && (
               <span className="block truncate text-micro text-muted-foreground">
                 {label}
@@ -171,18 +171,11 @@ export function CreateProjectModal({
   const projectStatusLabels = useProjectStatusLabels();
   const projectPriorityLabels = useProjectPriorityLabels();
 
-  // Read once, not subscribed: the draft only seeds this form's local state
-  // and the editors' initial text. A subscription re-rendered the whole form
-  // on every title input event (IME composition updates included), which made
-  // typing lag on slower machines (MUL-10485).
-  const [draft] = useState(() => useProjectDraftStore.getState().draft);
+  const draft = useProjectDraftStore((s) => s.draft);
   const setDraft = useProjectDraftStore((s) => s.setDraft);
   const clearDraft = useProjectDraftStore((s) => s.clearDraft);
 
-  // The title editor owns its text. The form keeps the latest value in a ref
-  // and re-renders only when the title flips between empty and non-empty.
-  const titleRef = useRef(draft.title);
-  const [hasTitle, setHasTitle] = useState(() => draft.title.trim() !== "");
+  const [title, setTitle] = useState(draft.title);
   const descEditorRef = useRef<ContentEditorRef>(null);
   const [status, setStatus] = useState<ProjectStatus>(draft.status);
   const [priority, setPriority] = useState<ProjectPriority>(draft.priority);
@@ -202,6 +195,8 @@ export function CreateProjectModal({
   // Repos selected to attach as github_repo resources after the project is
   // created. Stored as URLs (not full ProjectResource rows) — they're not
   // persisted until handleSubmit fires the createProjectResource calls.
+  // A project carries a single repository (the placeholders resolve against one
+  // repo or none), so selecting a new one replaces the current pick.
   const [selectedRepos, setSelectedRepos] = useState<string[]>([]);
   // Checkout ref per selected repo URL, absent when the repo starts from its
   // default branch. Keyed by URL rather than folded into selectedRepos so
@@ -343,11 +338,7 @@ export function CreateProjectModal({
   );
 
   // Sync field changes to draft store
-  const updateTitle = (v: string) => {
-    titleRef.current = v;
-    setHasTitle(v.trim() !== "");
-    setDraft({ title: v });
-  };
+  const updateTitle = (v: string) => { setTitle(v); setDraft({ title: v }); };
   const updateStatus = (v: ProjectStatus) => { setStatus(v); setDraft({ status: v }); };
   const updatePriority = (v: ProjectPriority) => { setPriority(v); setDraft({ priority: v }); };
   const updateLead = (type?: "member" | "agent", id?: string) => {
@@ -387,7 +378,7 @@ export function CreateProjectModal({
   const handleSubmit = async () => {
     // Checked here as well as on the button: TitleEditor's onSubmit calls this
     // directly, so a disabled button alone leaves the keyboard path open.
-    if (!titleRef.current.trim() || submitting) return;
+    if (!title.trim() || submitting) return;
     if (sourceMode === "repos" && hasRejectedRepoRef) return;
     // `sourceMode` decides which side's stash gets persisted — the other
     // side is silently dropped, so repos picked then abandoned for local
@@ -425,7 +416,7 @@ export function CreateProjectModal({
     setSubmitting(true);
     try {
       const project = await createProject.mutateAsync({
-        title: titleRef.current.trim(),
+        title: title.trim(),
         description: descEditorRef.current?.getMarkdown()?.trim() || undefined,
         icon,
         status,
@@ -459,16 +450,14 @@ export function CreateProjectModal({
   };
 
   const toggleRepo = (url: string) => {
-    setSelectedRepos((prev) =>
-      prev.includes(url) ? prev.filter((u) => u !== url) : [...prev, url],
-    );
+    setSelectedRepos((prev) => (prev.includes(url) ? [] : [url]));
   };
 
   const addCustomRepo = () => {
     const url = customRepoUrl.trim();
     const ref = customRepoRef.trim();
     if (!url || githubRefHasError(ref)) return;
-    setSelectedRepos((prev) => (prev.includes(url) ? prev : [...prev, url]));
+    setSelectedRepos(() => [url]);
     setRepoRefs((prev) => {
       if (!ref) {
         const { [url]: _dropped, ...rest } = prev;
@@ -840,7 +829,7 @@ export function CreateProjectModal({
                     className={cn(
                       "rounded-xs px-2 py-1 text-caption transition-colors",
                       sourceMode === "repos"
-                        ? "bg-background shadow-surface font-medium"
+                        ? "bg-background shadow-sm font-medium"
                         : "text-muted-foreground hover:text-foreground",
                     )}
                   >
@@ -852,7 +841,7 @@ export function CreateProjectModal({
                     className={cn(
                       "rounded-xs px-2 py-1 text-caption transition-colors",
                       sourceMode === "local"
-                        ? "bg-background shadow-surface font-medium"
+                        ? "bg-background shadow-sm font-medium"
                         : "text-muted-foreground hover:text-foreground",
                     )}
                   >
@@ -897,17 +886,12 @@ export function CreateProjectModal({
                                 checked && "bg-accent",
                               )}
                             >
-                              <span
-                                aria-hidden
-                                className={cn(
-                                  "flex size-3.5 shrink-0 items-center justify-center rounded-xs border transition-colors",
-                                  checked
-                                    ? "border-primary bg-primary text-primary-foreground"
-                                    : "border-input dark:bg-input/30",
-                                )}
-                              >
-                                {checked && <Check className="size-3" />}
-                              </span>
+                              <input
+                                type="checkbox"
+                                checked={checked}
+                                readOnly
+                                className="size-3.5"
+                              />
                               <GithubIcon className="size-3.5" />
                               <RepoUrlText url={repo.url} description={repo.description} />
                             </button>
@@ -1001,7 +985,7 @@ export function CreateProjectModal({
                               }}
                               className="shrink-0 text-muted-foreground hover:text-foreground"
                               aria-label={t(($) => $.create_project.repos_remove_aria, {
-                                repo: repoShortLabel(url),
+                                repo: githubShortLabel(url),
                               })}
                             >
                               <XIcon className="size-3" />
@@ -1038,7 +1022,7 @@ export function CreateProjectModal({
                       })}
                     </p>
                   ) : (
-                    <p className="text-micro text-warning">
+                    <p className="text-micro text-amber-600 dark:text-amber-400">
                       {t(($) => $.create_project.local_daemon_offline)}
                     </p>
                   )}
@@ -1195,7 +1179,7 @@ export function CreateProjectModal({
             size="sm"
             onClick={handleSubmit}
             disabled={
-              !hasTitle ||
+              !title.trim() ||
               submitting ||
               (sourceMode === "repos" && hasRejectedRepoRef)
             }

@@ -12,7 +12,6 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/multica-ai/multica/server/internal/channelmedia"
-	"github.com/multica-ai/multica/server/internal/fieldlimit"
 	db "github.com/multica-ai/multica/server/pkg/db/generated"
 )
 
@@ -309,8 +308,7 @@ func TestDescriptionUpdateLockSerializesLaterChannelMediaAppend(t *testing.T) {
 	const attachmentID = "44444444-4444-4444-8444-444444444444"
 	block := channelmedia.Block(attachmentID, "diagram.png", true)
 	if _, err := db.New(testPool).WithTx(bindTx).MaterializeIssueChannelMediaMarkdown(ctx, db.MaterializeIssueChannelMediaMarkdownParams{
-		ID: issueID, WorkspaceID: workspaceID, Markdown: block,
-		MaxChars: fieldlimit.IssueDescriptionMaxChars,
+		ID: issueID, WorkspaceID: workspaceID, Markdown: pgtype.Text{String: block, Valid: true},
 	}); err != nil {
 		t.Fatalf("append channel media after description commit: %v", err)
 	}

@@ -212,3 +212,8 @@ export function validateProfileForm(
   if (!values.commandLine.trim()) errors.push("commandLine");
   return errors;
 }
+
+// Returns true when the entry should be treated as a built-in (read-only).
+export function isBuiltinEntry(entry: RuntimeCatalogEntry): boolean {
+  return entry.kind === "builtin";
+}

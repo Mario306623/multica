@@ -22,23 +22,27 @@ import (
 //   - management writes (create/update/archive/restore/delete) require a human member.
 
 type quickActionDTO struct {
-	ID            string  `json:"id"`
-	WorkspaceID   string  `json:"workspace_id"`
-	Name          string  `json:"name"`
-	Description   string  `json:"description"`
-	AssigneeType  string  `json:"assignee_type"`
-	AssigneeID    string  `json:"assignee_id"`
-	Prompt        string  `json:"prompt"`
-	Visibility    string  `json:"visibility"`
-	Status        string  `json:"status"`
-	LastUsedAt    *string `json:"last_used_at"`
-	UseCount      int64   `json:"use_count"`
-	CreatedByID   string  `json:"created_by_id"`
-	CreatedAt     string  `json:"created_at"`
-	UpdatedAt     string  `json:"updated_at"`
-	TargetName    string  `json:"target_name,omitempty"`
-	TargetPublic  bool    `json:"target_public"`
-	TargetMissing bool    `json:"target_missing"`
+	ID           string `json:"id"`
+	WorkspaceID  string `json:"workspace_id"`
+	Name         string `json:"name"`
+	Description  string `json:"description"`
+	AssigneeType string `json:"assignee_type"`
+	AssigneeID   string `json:"assignee_id"`
+	Prompt       string `json:"prompt"`
+	Visibility   string `json:"visibility"`
+	Status       string `json:"status"`
+	// StatusKeys scopes the action to specific issue statuses. Empty = any
+	// status, and a status key that no longer exists simply never matches, so the
+	// action stays hidden rather than appearing everywhere.
+	StatusKeys    []string `json:"status_keys"`
+	LastUsedAt    *string  `json:"last_used_at"`
+	UseCount      int64    `json:"use_count"`
+	CreatedByID   string   `json:"created_by_id"`
+	CreatedAt     string   `json:"created_at"`
+	UpdatedAt     string   `json:"updated_at"`
+	TargetName    string   `json:"target_name,omitempty"`
+	TargetPublic  bool     `json:"target_public"`
+	TargetMissing bool     `json:"target_missing"`
 }
 
 // Agents often read a leaf's --help without its group's, so the addressing and
@@ -92,6 +96,10 @@ Omit --agent and --squad to create a targetless action that posts the prompt
 without @mentioning anyone. Visibility defaults to private; pass --visibility public
 to share with the workspace (requires owner/admin and a publicly-invocable target).
 
+By default the action shows up on every issue. Pass --status-keys to scope it to
+the statuses where it makes sense (for example --status-keys in_review,releasing);
+an action scoped to a status the issue is not in is hidden and refuses to run.
+
 ` + quickActionHumanOnlyNote,
 	Args: exactArgs(0),
 	RunE: runQuickActionCreate,
@@ -106,6 +114,8 @@ current values.
   multica quick-action update "Review" --squad JSquad
   multica quick-action update "Review" --clear-target
   multica quick-action update "Review" --prompt-file ./review.md
+  multica quick-action update "Review" --status-keys in_review
+  multica quick-action update "Review" --status-keys ""
 
 ` + quickActionRefNote + "\n\n" + quickActionHumanOnlyNote,
 	Args: exactArgs(1),
@@ -176,6 +186,7 @@ func init() {
 	quickActionCreateCmd.Flags().String("agent", "", "Target agent name or UUID (mutually exclusive with --squad)")
 	quickActionCreateCmd.Flags().String("squad", "", "Target squad name or UUID (mutually exclusive with --agent)")
 	quickActionCreateCmd.Flags().String("visibility", "private", "Visibility: private or public")
+	quickActionCreateCmd.Flags().StringSlice("status-keys", nil, "Comma-separated issue status keys this action applies to (for example in_review,releasing); omit for any status")
 
 	quickActionUpdateCmd.Flags().String("output", "table", "Output format: table or json")
 	quickActionUpdateCmd.Flags().String("name", "", "New name")
@@ -189,6 +200,7 @@ func init() {
 	quickActionUpdateCmd.Flags().Bool("clear-target", false, "Remove the configured target (make the action targetless)")
 	quickActionUpdateCmd.Flags().String("visibility", "", "New visibility: private or public")
 	quickActionUpdateCmd.Flags().String("status", "", "New status: active or archived")
+	quickActionUpdateCmd.Flags().StringSlice("status-keys", nil, "New comma-separated issue status keys; pass \"\" to apply to any status")
 
 	quickActionArchiveCmd.Flags().String("output", "table", "Output format: table or json")
 	quickActionRestoreCmd.Flags().String("output", "table", "Output format: table or json")
@@ -316,6 +328,11 @@ func printQuickActionDetail(a quickActionDTO) {
 	fmt.Fprintf(os.Stdout, "Target:      %s\n", formatQuickActionTarget(a, true))
 	fmt.Fprintf(os.Stdout, "Visibility:  %s\n", a.Visibility)
 	fmt.Fprintf(os.Stdout, "Status:      %s\n", a.Status)
+	statuses := "(any)"
+	if len(a.StatusKeys) > 0 {
+		statuses = strings.Join(a.StatusKeys, ", ")
+	}
+	fmt.Fprintf(os.Stdout, "Statuses:    %s\n", statuses)
 	fmt.Fprintf(os.Stdout, "Uses:        %d\n", a.UseCount)
 	if a.LastUsedAt != nil && *a.LastUsedAt != "" {
 		fmt.Fprintf(os.Stdout, "Last Used:   %s\n", *a.LastUsedAt)
@@ -329,6 +346,37 @@ func validateQuickActionVisibilityFlag(v string) (string, error) {
 		return "", fmt.Errorf("invalid --visibility %q; valid values: private, public", v)
 	}
 	return normalized, nil
+}
+
+// resolveQuickActionStatusKeys reads --status-keys.
+//
+// changed=false means the flag was absent, which update must not send so the
+// existing scope survives. A present flag always yields a non-nil slice, so
+// `--status-keys ""` reaches the API as an empty array and clears the scope.
+//
+// Values are lowercased, trimmed, and de-duplicated here because the useful
+// feedback is at the command line, but the key SHAPE is the server's rule to
+// enforce: duplicating that regex in the CLI would give two places to keep in
+// step for no extra safety.
+func resolveQuickActionStatusKeys(cmd *cobra.Command) (keys []string, changed bool) {
+	if !cmd.Flags().Changed("status-keys") {
+		return nil, false
+	}
+	raw, _ := cmd.Flags().GetStringSlice("status-keys")
+	seen := make(map[string]struct{}, len(raw))
+	keys = []string{}
+	for _, item := range raw {
+		key := strings.ToLower(strings.TrimSpace(item))
+		if key == "" {
+			continue
+		}
+		if _, dup := seen[key]; dup {
+			continue
+		}
+		seen[key] = struct{}{}
+		keys = append(keys, key)
+	}
+	return keys, true
 }
 
 func resolveQuickActionTargetFlags(
@@ -497,6 +545,9 @@ func runQuickActionCreate(cmd *cobra.Command, _ []string) error {
 		body["assignee_type"] = assigneeType
 		body["assignee_id"] = assigneeID
 	}
+	if keys, scoped := resolveQuickActionStatusKeys(cmd); scoped {
+		body["status_keys"] = keys
+	}
 
 	var created quickActionDTO
 	if err := client.PostJSON(ctx, "/api/quick-actions", body, &created); err != nil {
@@ -553,6 +604,9 @@ func runQuickActionUpdate(cmd *cobra.Command, args []string) error {
 		}
 		body["status"] = v
 	}
+	if keys, scoped := resolveQuickActionStatusKeys(cmd); scoped {
+		body["status_keys"] = keys
+	}
 
 	client, err := newAPIClient(cmd)
 	if err != nil {
@@ -571,7 +625,7 @@ func runQuickActionUpdate(cmd *cobra.Command, args []string) error {
 	}
 
 	if len(body) == 0 {
-		return fmt.Errorf("no fields to update; use flags like --name, --description, --prompt, --agent, --squad, --clear-target, --visibility, or --status")
+		return fmt.Errorf("no fields to update; use flags like --name, --description, --prompt, --agent, --squad, --clear-target, --visibility, --status, or --status-keys")
 	}
 
 	actions, err := fetchQuickActions(ctx, client, true)

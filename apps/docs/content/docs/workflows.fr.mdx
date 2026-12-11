@@ -78,6 +78,8 @@ Si le responsable précédent est un agent dont l’exécution est encore en cou
 
 **Une fois terminé, passer à** et **En cas de rejet, renvoyer à** indiquent à l’agent où déplacer la tâche ensuite. La fin d’une exécution ne fait pas avancer la tâche à elle seule : c’est le membre ou l’agent responsable de l’étape qui met à jour son statut. Quand un agent fait entrer la tâche dans l’étape suivante, le passage de relais de cette étape se déclenche de la même façon.
 
+Lorsqu'une tâche attend une personne à une étape **sans passage de relais**, la barre latérale de la tâche et le menu de la carte proposent **Accepter** et **Refuser** : un clic déplace la tâche vers le statut indiqué par l'étape (*Une fois terminé, passer à* / *En cas de rejet, renvoyer à*), et l'entrée dans une étape d'agent déclenche le passage de relais comme un glisser-déposer. La notification propose **Annuler**, qui ramène le statut en arrière et arrête l'exécution lancée par ce clic.
+
 Le passage de relais et ses consignes restent dans l’historique de la tâche. Le menu du workflow sur le tableau du projet permet d’afficher le parcours complet.
 
 ## Ajuster un workflow

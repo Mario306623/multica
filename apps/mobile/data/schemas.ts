@@ -6,7 +6,8 @@
  * array doesn't take the page down).
  *
  * If web/desktop later need these same schemas, promote them to core; until
- * then they live here so mobile validates responses instead of casting for these endpoints.
+ * then they live here so mobile satisfies its "Parse, don't cast" rule
+ * (root CLAUDE.md "API Response Compatibility") for these endpoints.
  */
 import { z } from "zod";
 import type {
@@ -117,7 +118,8 @@ export const EMPTY_COMMENT: Comment = {
  *  Loose() so future group additions on the backend don't break parsing.
  *  Value type is z.string() (not z.enum) so a future server-side value like
  *  "snoozed" downgrades gracefully (read sites treat unknown as enabled)
- *  instead of failing schema parse and dropping the entire preferences map. */
+ *  instead of failing schema parse and dropping the entire preferences map.
+ *  Per CLAUDE.md "Enum drift downgrades, not crashes". */
 export const NotificationPreferenceResponseSchema = z.object({
   workspace_id: z.string().default(""),
   preferences: z.record(z.string(), z.string()).default({}),
@@ -144,6 +146,14 @@ export const ListLabelsResponseSchema = z.object({
 export const EMPTY_LIST_LABELS_RESPONSE: ListLabelsResponse = {
   labels: [],
   total: 0,
+};
+
+export const IssueLabelsResponseSchema = z.object({
+  labels: z.array(LabelSchema).default([]),
+}).loose();
+
+export const EMPTY_ISSUE_LABELS_RESPONSE: IssueLabelsResponse = {
+  labels: [],
 };
 
 export const ProjectSchema = z.object({
@@ -241,7 +251,8 @@ export const ChatSessionSchema: z.ZodType<ChatSession> = z.object({
   agent_id: z.string().default(""),
   creator_id: z.string().default(""),
   title: z.string().default(""),
-  // Enum drift defense: unknown server values fall back to "active" so the row still renders.
+  // Enum drift defense (root CLAUDE.md "Enum drift downgrades, not crashes"):
+  // unknown server values fall back to "active" so the row still renders.
   status: z.enum(["active", "archived"]).catch("active"),
   has_unread: z.boolean().default(false),
   // Unread assistant messages after the read cursor. Optional (not defaulted)
@@ -339,7 +350,7 @@ export const TaskMessagePayloadSchema: z.ZodType<TaskMessagePayload> = z.object(
   seq: z.number().default(0).catch(0),
   // Enum drift defense: unknown server-side types fall back to "text" so
   // the row still renders (as a plain markdown chunk) instead of crashing
-  // the timeline.
+  // the timeline. Matches root CLAUDE.md "Enum drift downgrades, not crashes".
   type: z
     .enum(["text", "thinking", "tool_use", "tool_result", "error"])
     .catch("text"),
@@ -364,8 +375,8 @@ export const EMPTY_TASK_MESSAGE_LIST: TaskMessagePayload[] = [];
 // the schemas live mobile-side. Promote to core when web adopts the same
 // defense.
 //
-// match_source is the server's hint of which field matched. Enum-drift defense:
-// unknown values fall
+// match_source is the server's hint of which field matched. Enum-drift defense
+// (root CLAUDE.md "Enum drift downgrades, not crashes"): unknown values fall
 // back to "title" so the row still renders without a snippet line.
 
 const SearchIssueResultSchema = IssueSchema.safeExtend({
@@ -400,7 +411,7 @@ export const EMPTY_SEARCH_PROJECTS_RESPONSE: SearchProjectsResponse = {
 //   GET  /api/issues/{id}/task-runs   → AgentTask[]
 // Lenient on every field — status / kind use `.catch()` so a future
 // server-side enum value renders a generic fallback rather than crashing the
-// row. failure_reason is
+// row (root CLAUDE.md "Enum drift downgrades, not crashes"). failure_reason is
 // an open string instead: its taxonomy grows on the backend's cadence, so a
 // value this build has never seen must survive parsing and degrade at render.
 
@@ -795,4 +806,4 @@ export const EMPTY_ISSUE_FALLBACK: import("@multica/core/types").Issue = {
 };
 
 // Helpers re-exported for ergonomic single-import at the call site.
-export type { Project };
+export type { Label, Project, ProjectResource };

@@ -6,7 +6,7 @@ import { Loader2, Zap } from "@multica/ui/icons";
 import { toast } from "sonner";
 import { dispatchReasonCode } from "@multica/core/api";
 import { useCurrentWorkspace } from "@multica/core/paths";
-import { quickActionListOptions, useRunQuickAction } from "@multica/core/quick-actions";
+import { applicableQuickActions, quickActionListOptions, useRunQuickAction } from "@multica/core/quick-actions";
 import type { Comment, CommentTriggerOutcome, QuickAction } from "@multica/core/types";
 import { QUICK_ACTION_SIDEBAR_LIMIT } from "@multica/core/types";
 import {
@@ -46,13 +46,18 @@ import { useT } from "../../i18n";
 // which covers "same action, one detail different" more flexibly than a single
 // fixed field could, so a second UI for it was removed.
 //
+// Actions ARE narrowed by the issue's status (`status_keys`), which is a
+// different decision from the permission rule above and not an exception to it:
+// a status belongs to the issue, so every viewer of one issue still sees the
+// same list. The run endpoint refuses a mismatch, so this is presentation.
+//
 // The result toast is deliberately outcome-specific rather than a generic
 // "done". A second click against an agent that already has a pending task on
 // this issue does NOT start a second run — the DB permits one pending task per
 // (issue, agent) and the comment is merged into the existing one. Reporting
 // that as success would be a lie the user later has to debug.
 
-export function QuickActionsSection({ issueId }: { issueId: string }) {
+export function QuickActionsSection({ issueId, issueStatus }: { issueId: string; issueStatus?: string }) {
   const { t } = useT("issues");
   // Nullable read, not useWorkspaceId(): this section is an enhancement on the
   // sidebar and must degrade to "not rendered" outside a workspace route
@@ -66,7 +71,10 @@ export function QuickActionsSection({ issueId }: { issueId: string }) {
     ...quickActionListOptions(wsId),
     enabled: wsId !== "",
   });
-  const actions = useMemo(() => data.filter((a) => a.status === "active"), [data]);
+  const actions = useMemo(
+    () => applicableQuickActions(data.filter((a) => a.status === "active"), issueStatus),
+    [data, issueStatus],
+  );
 
   // Quick actions are a workspace-level catalog managed in Settings; the
   // sidebar only runs them. Nothing configured renders nothing at all — an
@@ -226,7 +234,7 @@ function QuickActionRow({
         )}
       >
         {running ? (
-          <Loader2 className="size-3.5 shrink-0 animate-spin motion-reduce:animate-none text-muted-foreground" />
+          <Loader2 className="size-3.5 shrink-0 animate-spin text-muted-foreground" />
         ) : (
           <Zap className="size-3.5 shrink-0 text-muted-foreground" />
         )}
@@ -268,10 +276,13 @@ function QuickActionRow({
  */
 export function QuickActionsMenu({
   issueId,
+  issueStatus,
   onRun,
   side,
 }: {
   issueId: string;
+  /** The issue's status key; actions scoped to other statuses are hidden. */
+  issueStatus?: string;
   /** Called as an action starts, with whether its comment was posted. */
   onRun?: (action: QuickAction, ran: Promise<boolean>) => void;
   /** Where the menu and its tooltip open: up from the Inbox's floating group, down from the header. */
@@ -285,7 +296,10 @@ export function QuickActionsMenu({
     ...quickActionListOptions(wsId),
     enabled: wsId !== "",
   });
-  const actions = useMemo(() => data.filter((a) => a.status === "active"), [data]);
+  const actions = useMemo(
+    () => applicableQuickActions(data.filter((a) => a.status === "active"), issueStatus),
+    [data, issueStatus],
+  );
   if (actions.length === 0) return null;
 
   const label = t(($) => $.detail.section_quick_actions);
@@ -296,7 +310,7 @@ export function QuickActionsMenu({
           <DropdownMenuTrigger
             render={<Button variant="ghost" size="icon-sm" aria-label={label} className="shrink-0" disabled={running} />}
           >
-            {running ? <Loader2 className="animate-spin motion-reduce:animate-none text-muted-foreground" /> : <Zap className="text-muted-foreground" />}
+            {running ? <Loader2 className="animate-spin text-muted-foreground" /> : <Zap className="text-muted-foreground" />}
           </DropdownMenuTrigger>
         </TooltipHint>
         <DropdownMenuContent side={side} align="start" className="w-auto min-w-56 max-w-80">

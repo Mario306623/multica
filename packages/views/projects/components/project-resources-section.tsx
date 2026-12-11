@@ -7,6 +7,7 @@ import {
   FolderGit,
   FolderOpen,
   GitBranch,
+  GitMerge,
   Laptop,
   Link2,
   Monitor,
@@ -89,7 +90,7 @@ import {
   type RuntimeMachine,
 } from "../../runtimes/components/runtime-machines";
 import { useT } from "../../i18n";
-import { repoShortLabel } from "../../common/github-url";
+import { githubShortLabel } from "../../common/github-url";
 import {
   ObjectSection,
   ObjectSectionAction,
@@ -236,6 +237,7 @@ export function ProjectResourcesSection({
             wsId={wsId}
             projectId={projectId}
             attachedUrls={new Set(repos.map((r) => r.resource_ref.url))}
+            hasRepo={repos.length > 0}
             workspaceRepos={workspace?.repos ?? []}
             canAddFolder={canAddFolder}
             hasCurrentFolder={hasCurrentFolder}
@@ -310,6 +312,7 @@ function AddResourceMenu({
   wsId,
   projectId,
   attachedUrls,
+  hasRepo,
   workspaceRepos,
   canAddFolder,
   hasCurrentFolder,
@@ -320,6 +323,7 @@ function AddResourceMenu({
   wsId: string;
   projectId: string;
   attachedUrls: Set<string>;
+  hasRepo: boolean;
   workspaceRepos: { url: string; description?: string | null }[];
   canAddFolder: boolean;
   hasCurrentFolder: boolean;
@@ -342,7 +346,10 @@ function AddResourceMenu({
   const daemonReady = daemonStatus.running && daemonId !== null;
 
   // The server allows one folder per computer, so the entry explains why it
-  // is unavailable rather than disappearing.
+  // is unavailable rather than disappearing. A project attaches a single Git
+  // repository — the placeholders resolve against one repo or none — so the
+  // second attachment is blocked the same way, replace = remove then add.
+  const repoBlocker = hasRepo ? t(($) => $.resources.add_repo_single) : null;
   const folderBlocker = !canAddFolder
     ? t(($) => $.resources.add_local_desktop_only)
     : !daemonReady
@@ -351,13 +358,22 @@ function AddResourceMenu({
         ? t(($) => $.resources.add_local_exists)
         : null;
 
-  const attachRepo = async (url: string, ref?: string) => {
+  const attachRepo = async (
+    url: string,
+    opts?: { ref?: string; workBranch?: string; baseBranch?: string },
+  ) => {
     try {
       await createResource.mutateAsync({
         resource_type: "github_repo",
-        // Omit the key entirely when empty rather than sending "": an absent
-        // ref is what "use the default branch" looks like on the wire.
-        resource_ref: ref ? { url, ref } : { url },
+        // Omit a key entirely when empty rather than sending "": an absent
+        // ref is what "use the default branch" looks like on the wire, and an
+        // absent branch is what leaves its placeholder unresolved.
+        resource_ref: {
+          url,
+          ...(opts?.ref ? { ref: opts.ref } : {}),
+          ...(opts?.workBranch ? { work_branch: opts.workBranch } : {}),
+          ...(opts?.baseBranch ? { base_branch: opts.baseBranch } : {}),
+        },
       });
       toast.success(t(($) => $.resources.toast_attached));
       setRepoOpen(false);
@@ -461,7 +477,8 @@ function AddResourceMenu({
           <AddMenuItem
             icon={<FolderGit />}
             title={t(($) => $.resources.add_repo)}
-            hint={t(($) => $.resources.add_repo_hint)}
+            hint={repoBlocker ?? t(($) => $.resources.add_repo_hint)}
+            disabled={repoBlocker !== null}
             onClick={() => {
               openingRepo.current = true;
               setRepoOpen(true);
@@ -687,7 +704,7 @@ function GithubRepoRow({
 }) {
   const { t } = useT("projects");
   const ref = resource.resource_ref;
-  const display = resource.label || repoShortLabel(ref.url);
+  const display = resource.label || githubShortLabel(ref.url);
   // Workspace repository descriptions are source-of-truth metadata. They stay
   // live here rather than being copied into the resource label, while an
   // explicit resource label remains the user's preferred primary text.
@@ -713,7 +730,7 @@ function GithubRepoRow({
           <TooltipContent side="top">{ref.url}</TooltipContent>
         </Tooltip>
       }
-      chip={<GithubRefChip resource={resource} readOnly={readOnly} />}
+      chip={<GithubBranchChip resource={resource} readOnly={readOnly} />}
       aside={liveDescription ? <span className="truncate">{liveDescription}</span> : undefined}
       menu={
         readOnly ? undefined : (
@@ -862,9 +879,11 @@ function useRemoveResource(resource: ProjectResource) {
 }
 
 /**
- * One field for both ways of adding a repository: typing filters the
- * workspace's repositories, and a pasted clone URL turns the panel into an
- * attach form for that URL.
+ * How to pick the project's one repository and the branches its pipeline
+ * works between: typing or picking fills the attach form, which carries the
+ * work/base branches the {{work_branch}} / {{base_branch}} placeholders
+ * resolve against. The checkout ref (resource_ref.ref) is not edited here —
+ * it stays available via the CLI for workflows that pin a starting branch.
  */
 function AddRepositoryPanel({
   workspaceRepos,
@@ -875,28 +894,31 @@ function AddRepositoryPanel({
   workspaceRepos: { url: string; description?: string | null }[];
   attachedUrls: Set<string>;
   busy: boolean;
-  onAttach: (url: string, ref?: string) => Promise<void>;
+  onAttach: (
+    url: string,
+    opts?: { ref?: string; workBranch?: string; baseBranch?: string },
+  ) => Promise<void>;
 }) {
   const { t } = useT("projects");
   const [query, setQuery] = useState("");
-  const [ref, setRef] = useState("");
+  const [workBranch, setWorkBranch] = useState("");
+  const [baseBranch, setBaseBranch] = useState("");
   const [submitting, setSubmitting] = useState(false);
   const isUrl = looksLikeRepoUrl(query);
-  const refInvalid = isUrl && githubRefHasError(ref);
+  const refInvalid =
+    isUrl && (githubRefHasError(workBranch) || githubRefHasError(baseBranch));
 
   // Someone who wants a branch copies it out of the address bar, so a pasted
-  // .../tree/<branch> URL is split into its two halves rather than stored
-  // whole as a clone URL that does not exist. Changing the URL also replaces
-  // the branch field, so a plain clone URL cannot inherit the previous ref.
+  // .../tree/<branch> URL is stored as its clone half rather than whole as a
+  // URL that cannot be cloned. The trailing branch is not kept as a checkout
+  // ref here — the work/base branches below are what the workflow placeholders
+  // resolve against.
   const handleQueryChange = (next: string) => {
     if (!looksLikeRepoUrl(next)) {
       setQuery(next);
-      setRef("");
       return;
     }
-    const split = splitGithubUrlRef(next);
-    setQuery(split.url);
-    setRef(split.ref ?? "");
+    setQuery(splitGithubUrlRef(next).url);
   };
 
   const submitUrl = async () => {
@@ -904,7 +926,10 @@ function AddRepositoryPanel({
     if (!url || refInvalid || submitting) return;
     setSubmitting(true);
     try {
-      await onAttach(url, ref.trim() || undefined);
+      await onAttach(url, {
+        workBranch: workBranch.trim() || undefined,
+        baseBranch: baseBranch.trim() || undefined,
+      });
     } finally {
       setSubmitting(false);
     }
@@ -939,14 +964,25 @@ function AddRepositoryPanel({
       </div>
       {isUrl ? (
         <div className="space-y-2">
-          {/* The default branch is the right answer often enough that this
-              must not read as a second required step — it is prefilled from
-              a /tree/ URL and otherwise left empty. */}
+          {/* The pipeline branches stay empty until the workflow actually
+              names them — they are optional, not required steps. The checkout
+              ref is left out of this form (still settable via the CLI). */}
           <GithubRefField
-            id="attach-repo-ref"
-            value={ref}
-            onChange={setRef}
+            id="attach-repo-work-branch"
+            value={workBranch}
+            onChange={setWorkBranch}
             onSubmit={() => void submitUrl()}
+            label={t(($) => $.resources.work_branch_label)}
+            hint={t(($) => $.resources.branches_hint)}
+            placeholder={t(($) => $.resources.work_branch_placeholder)}
+          />
+          <GithubRefField
+            id="attach-repo-base-branch"
+            value={baseBranch}
+            onChange={setBaseBranch}
+            onSubmit={() => void submitUrl()}
+            label={t(($) => $.resources.base_branch_label)}
+            placeholder={t(($) => $.resources.base_branch_placeholder)}
           />
           <Button
             size="sm"
@@ -957,7 +993,7 @@ function AddRepositoryPanel({
             <Plus />
             <span className="truncate">
               {t(($) => $.resources.repos_add_url, {
-                repo: repoShortLabel(query.trim()),
+                repo: githubShortLabel(query.trim()),
               })}
             </span>
           </Button>
@@ -976,14 +1012,16 @@ function AddRepositoryPanel({
               return (
                 // aria-disabled instead of `disabled` so hover still reaches
                 // the tooltip trigger on attached rows (browsers suppress
-                // pointer events on disabled form controls).
+                // pointer events on disabled form controls). Picking a
+                // repository fills the attach form instead of saving right
+                // away — the pipeline branches are chosen with it.
                 <button
                   key={repo.url}
                   type="button"
                   aria-disabled={isDisabled}
                   onClick={() => {
                     if (isDisabled) return;
-                    void onAttach(repo.url);
+                    handleQueryChange(repo.url);
                   }}
                   className="flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-caption text-left hover:bg-accent transition-colors aria-disabled:opacity-50 aria-disabled:cursor-not-allowed aria-disabled:hover:bg-transparent"
                 >
@@ -993,7 +1031,7 @@ function AddRepositoryPanel({
                       <TooltipTrigger
                         render={
                           <span className="block truncate">
-                            {repoShortLabel(repo.url)}
+                            {githubShortLabel(repo.url)}
                           </span>
                         }
                       />
@@ -1020,41 +1058,43 @@ function AddRepositoryPanel({
   );
 }
 
-
 /**
- * The branch a repository's tasks start from, editable in place.
- *
- * Always rendered, showing "Default branch" when nothing is pinned: without
- * it, clearing a branch makes the line vanish, which reads the same as the
- * setting never having existed.
+ * The project's pipeline branches — where agent runs commit and what merge
+ * requests target — shown whenever either is set or editable. Workflow step
+ * and agent instructions resolve {{work_branch}} / {{base_branch}} from here;
+ * a step naming a branch the project lacks never starts its run.
  */
-function GithubRefChip({ resource, readOnly }: { resource: GithubResource; readOnly: boolean }) {
+function GithubBranchChip({ resource, readOnly }: { resource: GithubResource; readOnly: boolean }) {
   const { t } = useT("projects");
   const updateResource = useUpdateProjectResource(
     resource.workspace_id,
     resource.project_id,
   );
   const ref = resource.resource_ref;
-  const current = ref.ref ?? "";
+  const currentWork = ref.work_branch ?? "";
+  const currentBase = ref.base_branch ?? "";
   const [open, setOpen] = useState(false);
-  const [draft, setDraft] = useState(current);
+  const [workDraft, setWorkDraft] = useState(currentWork);
+  const [baseDraft, setBaseDraft] = useState(currentBase);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const invalid = githubRefHasError(draft);
+  const invalid = githubRefHasError(workDraft) || githubRefHasError(baseDraft);
 
   const handleOpenChange = (next: boolean) => {
     if (saving) return;
     setOpen(next);
     if (next) {
-      setDraft(current);
+      setWorkDraft(currentWork);
+      setBaseDraft(currentBase);
       setError(null);
     }
   };
 
   const save = async () => {
     if (saving || invalid) return;
-    const next = draft.trim();
-    if (next === current) {
+    const nextWork = workDraft.trim();
+    const nextBase = baseDraft.trim();
+    if (nextWork === currentWork && nextBase === currentBase) {
       setOpen(false);
       return;
     }
@@ -1063,64 +1103,82 @@ function GithubRefChip({ resource, readOnly }: { resource: GithubResource; readO
     try {
       await updateResource.mutateAsync({
         resourceId: resource.id,
+        // Spread first so the url and the checkout ref survive the edit —
+        // the server replaces the whole ref, it does not deep-merge. An empty
+        // branch drops its key, which leaves its placeholder unresolved.
         data: {
-          // Spread first so the url and any other ref field survive the edit —
-          // the server replaces the whole ref, it does not deep-merge. Clearing
-          // drops the key, which is how the default branch is restored.
-          resource_ref: next ? { ...ref, ref: next } : { ...ref, ref: undefined },
+          resource_ref: {
+            ...ref,
+            work_branch: nextWork || undefined,
+            base_branch: nextBase || undefined,
+          },
         },
       });
-      toast.success(
-        next
-          ? t(($) => $.resources.toast_ref_updated)
-          : t(($) => $.resources.toast_ref_cleared),
-      );
+      toast.success(t(($) => $.resources.toast_branches_updated));
       setOpen(false);
     } catch (err) {
       // Stay open so the rejected value is still there to fix.
-      setError(errorMessage(err, t(($) => $.resources.toast_ref_update_failed)));
+      setError(
+        errorMessage(err, t(($) => $.resources.toast_branches_update_failed)),
+      );
     } finally {
       setSaving(false);
     }
   };
 
-  if (readOnly) {
-    return (
-      <span className={cn(readOnlyChipClassName, current && "text-foreground")}>
-        <GitBranch className="size-3 shrink-0" />
-        <span className={cn("max-w-32 truncate", current && "font-mono")}>
-          {current || t(($) => $.resources.ref_default_label)}
-        </span>
+  const label =
+    currentWork || currentBase
+      ? [currentWork, currentBase].filter(Boolean).join(" \u2192 ")
+      : t(($) => $.resources.branches_unconfigured);
+  const chipBody = (
+    <>
+      <GitMerge className="size-3 shrink-0" />
+      <span className={cn("max-w-40 truncate", (currentWork || currentBase) && "font-mono")}>
+        {label}
       </span>
-    );
+    </>
+  );
+
+  if (readOnly) {
+    if (!currentWork && !currentBase) return null;
+    return <span className={cn(readOnlyChipClassName, "text-foreground")}>{chipBody}</span>;
   }
 
   return (
     <Popover open={open} onOpenChange={handleOpenChange}>
-      <TooltipHint label={t(($) => $.resources.ref_edit_tooltip)}>
+      <TooltipHint label={t(($) => $.resources.branches_edit_tooltip)}>
         <PopoverTrigger
           render={
             <button
               type="button"
-              className={cn(chipClassName, current && "text-foreground")}
+              className={cn(chipClassName, (currentWork || currentBase) && "text-foreground")}
             >
-              <GitBranch className="size-3 shrink-0" />
-              <span className={cn("max-w-32 truncate", current && "font-mono")}>
-                {current || t(($) => $.resources.ref_default_label)}
-              </span>
+              {chipBody}
             </button>
           }
         />
       </TooltipHint>
-      <PopoverContent align="start" className="w-72 gap-3 p-3">
+      <PopoverContent align="start" className="w-80 gap-3 p-3">
         <GithubRefField
-          value={draft}
-          onChange={setDraft}
+          id="edit-repo-work-branch"
+          value={workDraft}
+          onChange={setWorkDraft}
           onSubmit={() => void save()}
           autoFocus
+          label={t(($) => $.resources.work_branch_label)}
+          hint={t(($) => $.resources.branches_hint)}
+          placeholder={t(($) => $.resources.work_branch_placeholder)}
         />
-        {/* The ref is read when a task is claimed, so this is the one thing
-            the change does NOT do — and the first thing people worry about. */}
+        <GithubRefField
+          id="edit-repo-base-branch"
+          value={baseDraft}
+          onChange={setBaseDraft}
+          onSubmit={() => void save()}
+          label={t(($) => $.resources.base_branch_label)}
+          placeholder={t(($) => $.resources.base_branch_placeholder)}
+        />
+        {/* Like the checkout ref, the branches are read when a task is
+            claimed and when its brief is rendered — never mid-run. */}
         <p className="text-micro text-muted-foreground">
           {t(($) => $.resources.ref_running_note)}
         </p>

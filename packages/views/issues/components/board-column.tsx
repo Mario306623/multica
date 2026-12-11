@@ -19,7 +19,6 @@ import {
   DropdownMenuContent,
   DropdownMenuItem,
 } from "@multica/ui/components/ui/dropdown-menu";
-import { NumberFlow } from "@multica/ui/components/ui/number-flow";
 import { TruncatedTooltip } from "@multica/ui/components/common/truncated-tooltip";
 import { UI_EASE_IN, UI_EASE_OUT, UI_MOTION_DURATION } from "@multica/ui/lib/motion";
 import { useWorkspaceId } from "@multica/core/hooks";
@@ -239,7 +238,7 @@ export const BoardColumn = memo(function BoardColumn({
             }}
             className="pointer-events-none absolute inset-0 z-20 flex items-center justify-center rounded-xl bg-background/60 bg-[repeating-linear-gradient(135deg,transparent_0_8px,var(--color-border)_8px_9px)]"
           >
-            <span className="flex items-center gap-1.5 rounded-md border border-surface-border bg-card px-2.5 py-1 text-caption text-muted-foreground shadow-surface">
+            <span className="flex items-center gap-1.5 rounded-md border border-surface-border bg-card px-2.5 py-1 text-caption text-muted-foreground shadow-sm">
               <Ban className="size-3" />
               {blockedReason}
             </span>
@@ -350,7 +349,7 @@ export const BoardColumn = memo(function BoardColumn({
                   ease: UI_EASE_IN,
                 },
               }}
-              className="pointer-events-none absolute inset-x-1 bottom-1 z-10 flex items-center justify-center gap-1.5 rounded-lg border border-dashed border-brand/50 bg-card px-3 py-3 text-caption text-muted-foreground shadow-surface"
+              className="pointer-events-none absolute inset-x-1 bottom-1 z-10 flex items-center justify-center gap-1.5 rounded-lg border border-dashed border-brand/50 bg-card px-3 py-3 text-caption text-muted-foreground shadow-sm"
             >
               {hint.actor && <ActorAvatar actorType={hint.actor.type} actorId={hint.actor.id} size="xs" profileLink={false} />}
               <span className="truncate">
@@ -382,7 +381,7 @@ export const BoardColumn = memo(function BoardColumn({
               }}
               className="pointer-events-none absolute inset-0 z-10 flex items-center justify-center rounded-lg bg-background/40"
             >
-              <span className="rounded-md bg-popover px-2.5 py-1 text-caption font-medium text-popover-foreground shadow-surface border border-border">
+              <span className="rounded-md bg-popover px-2.5 py-1 text-caption font-medium text-popover-foreground shadow-sm border border-border">
                 {sortLabel}
               </span>
             </motion.div>
@@ -494,7 +493,7 @@ function BoardGroupHeading({
           </span>
         </TruncatedTooltip>
         <span className="shrink-0 rounded-full bg-background px-1.5 py-0.5 text-micro font-medium tabular-nums text-muted-foreground">
-          <NumberFlow value={count} format={{ maximumFractionDigits: 0 }} />
+          {count}
         </span>
       </div>
     );
@@ -516,7 +515,7 @@ function BoardGroupHeading({
           </span>
         </TruncatedTooltip>
         <span className="shrink-0 rounded-full bg-background px-1.5 py-0.5 text-micro font-medium tabular-nums text-muted-foreground">
-          <NumberFlow value={count} format={{ maximumFractionDigits: 0 }} />
+          {count}
         </span>
       </div>
     );
@@ -545,7 +544,7 @@ function BoardGroupHeading({
         </span>
       </TruncatedTooltip>
       <span className="shrink-0 rounded-full bg-background px-1.5 py-0.5 text-micro font-medium tabular-nums text-muted-foreground">
-        <NumberFlow value={count} format={{ maximumFractionDigits: 0 }} />
+        {count}
       </span>
     </div>
   );

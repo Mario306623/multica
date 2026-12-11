@@ -114,7 +114,7 @@ export function IssueBarActions({
           )
         }
       />
-      <QuickActionsMenu issueId={issue.id} side={side} onRun={onQuickActionRun} />
+      <QuickActionsMenu issueId={issue.id} issueStatus={issue.status} side={side} onRun={onQuickActionRun} />
     </>
   );
 }

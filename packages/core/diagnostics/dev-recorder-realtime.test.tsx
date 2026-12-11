@@ -8,7 +8,6 @@ import { activeSyncCauses, getRealtimeObserver, holdSyncCauses, runWithSyncCause
 import { WSClient } from "../api/ws-client";
 import { chatKeys } from "../chat/queries";
 import { issueKeys } from "../issues/queries";
-import { COALESCED_REFRESH_WINDOW_MS } from "../realtime/coalesced-refresh";
 import { useRealtimeSync, type RealtimeSyncStores } from "../realtime/use-realtime-sync";
 import type { WSMessage } from "../types/events";
 import { workspaceKeys } from "../workspace/queries";
@@ -46,11 +45,7 @@ class FakeSocket {
   constructor() {
     FakeSocket.last = this;
   }
-  send(frame?: string) {
-    if (frame && JSON.parse(frame).type === "ping") {
-      this.onmessage?.({ data: JSON.stringify({ type: "pong" }) });
-    }
-  }
+  send() {}
   close() {
     this.onclose?.();
   }
@@ -218,11 +213,10 @@ describe("dev recorder: realtime events", () => {
     await vi.advanceTimersByTimeAsync(0);
     const created = { issue: { id: "i1", workspace_id: "ws-1", status: "todo", status_category: "unstarted" } };
     emit({ type: "issue:created", payload: created });
-    // Table refreshes from realtime events go through the coalesced window.
-    await vi.advanceTimersByTimeAsync(COALESCED_REFRESH_WINDOW_MS);
+    await vi.advanceTimersByTimeAsync(0);
 
     expect(replayDevEvent(getDevRecording().events[0]!.id)).toBeNull();
-    await vi.advanceTimersByTimeAsync(COALESCED_REFRESH_WINDOW_MS);
+    await vi.advanceTimersByTimeAsync(0);
     const state = qc.getQueryState(key);
     unsubscribe();
     expect(state).toMatchObject({ status: "success", error: null });

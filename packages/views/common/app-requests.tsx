@@ -504,7 +504,7 @@ function AppRequestCard({
             {addsApp ? (
               hasAccount ? (
                 <Button size="xs" disabled={decide.isPending} onClick={approve}>
-                  {decide.isPending && <Loader2 className="animate-spin motion-reduce:animate-none" />}
+                  {decide.isPending && <Loader2 className="animate-spin" />}
                   {ta(($) => $.app_requests.add_to_agent, { app, agent })}
                 </Button>
               ) : (
@@ -526,7 +526,7 @@ function AppRequestCard({
             ) : (
               !rejecting && (
                 <Button size="xs" disabled={decide.isPending} onClick={approve}>
-                  {decide.isPending && <Loader2 className="animate-spin motion-reduce:animate-none" />}
+                  {decide.isPending && <Loader2 className="animate-spin" />}
                   {t(($) => $.connected_apps.request.approve)}
                 </Button>
               )

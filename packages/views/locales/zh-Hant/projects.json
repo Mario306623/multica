@@ -142,6 +142,7 @@
     "add": "新增",
     "add_repo": "GitHub 倉庫",
     "add_repo_hint": "任何電腦上的執行都會檢出它",
+    "add_repo_single": "每個項目僅一個倉庫，移除目前倉庫後才能更換",
     "add_local": "本地資料夾...",
     "add_local_hint": "僅本機上的執行使用",
     "add_local_desktop_only": "僅桌面端可用",
@@ -207,7 +208,16 @@
     "toast_ref_update_failed": "分支更新失敗",
     "ref_error_commit": "這是 commit，不是分支。需要指定某個版本時，請用 multica repo checkout --ref。",
     "ref_default_label": "預設分支",
-    "ref_running_note": "已在進行中的執行不受影響。"
+    "ref_running_note": "已在進行中的執行不受影響。",
+    "work_branch_label": "工作分支",
+    "work_branch_placeholder": "例如 develop",
+    "base_branch_label": "目標分支",
+    "base_branch_placeholder": "例如 main",
+    "branches_hint": "智能體在工作分支提交，合併請求以目標分支為準。流程未用到時可留空。",
+    "branches_unconfigured": "未設定分支",
+    "branches_edit_tooltip": "修改工作與目標分支",
+    "toast_branches_updated": "分支已更新",
+    "toast_branches_update_failed": "分支更新失敗"
   },
   "delete_dialog": {
     "offline_error": "目前處於離線狀態，請連線後重試刪除。",

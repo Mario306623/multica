@@ -32,7 +32,6 @@ import {
 import { THEME } from "@/lib/theme";
 import { useLocalePreference, useT, type LocalePreference } from "@/lib/i18n";
 import { cn } from "@/lib/utils";
-import { resolveAttachmentUrl } from "@/lib/attachment-url";
 
 const THEME_OPTIONS: ThemePreference[] = ["light", "dark", "system"];
 const LANGUAGE_OPTIONS: LocalePreference[] = [
@@ -68,7 +67,6 @@ export default function SettingsPage() {
   const { t } = useT("settings");
   const { t: tCommon } = useT();
   const mutedFg = THEME[colorScheme].mutedForeground;
-  const avatarUrl = resolveAttachmentUrl(user?.avatar_url);
   const localeLabels = {
     system: t("language.system"),
     en: t("language.english"),
@@ -115,8 +113,8 @@ export default function SettingsPage() {
           chevronColor={mutedFg}
           leading={
             <Avatar alt={user?.name ?? t("profile.name")} className="size-10">
-              {avatarUrl ? (
-                <AvatarImage source={{ uri: avatarUrl }} />
+              {user?.avatar_url ? (
+                <AvatarImage source={{ uri: user.avatar_url }} />
               ) : null}
               <AvatarFallback>
                 <Text className="text-sm font-semibold text-muted-foreground">

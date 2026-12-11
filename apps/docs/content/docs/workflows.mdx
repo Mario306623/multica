@@ -78,6 +78,8 @@ When the previous assignee is an agent with a run underway or waiting to start, 
 
 **When done, move to** and **If rejected, send back to** tell the agent where to move the issue next. A run finishing does not move the issue by itself: the member or agent handling the step updates its status. When an agent moves the issue into the next step, that step's handoff runs just as it would for a member.
 
+When an issue is parked on a **No handoff** step waiting on a person, the issue's sidebar and the card's actions menu offer **Accept** and **Reject**: one click moves the issue to that step's *When done, move to* or *If rejected, send back to* status, and entering an agent step hands off just like a drag. The toast offers **Undo**, which moves the status back and cancels any run the click started.
+
 You can see the handoff and its instructions in the issue's timeline. Open the workflow menu on the project board to view the full flow.
 
 ## Adjust a workflow

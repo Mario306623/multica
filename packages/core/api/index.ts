@@ -9,7 +9,6 @@ export {
   isAccessNotAllowedError,
   PreviewTooLargeError,
   PreviewUnsupportedError,
-  WORKSPACE_SUBSCRIPTION_ACTIVE_CODE,
 } from "./client";
 export type {
   ApiClientOptions,
@@ -19,7 +18,7 @@ export type {
 } from "./client";
 export { parseWithFallback, setSchemaLogger } from "./schema";
 export type { ParseOptions } from "./schema";
-export { DuplicateIssueErrorBodySchema, parseAccountDeletionBlockers, parseAccountDeletionChanged } from "./schemas";
+export { DuplicateIssueErrorBodySchema } from "./schemas";
 export type { DuplicateIssueErrorBody } from "./schemas";
 export { WSClient } from "./ws-client";
 export { setApiRequestObserver } from "./request-observer";

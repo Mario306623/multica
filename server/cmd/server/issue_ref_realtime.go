@@ -14,7 +14,6 @@ import (
 	"github.com/multica-ai/multica/server/internal/projectaccess"
 	"github.com/multica-ai/multica/server/internal/realtime"
 	"github.com/multica-ai/multica/server/internal/util"
-	db "github.com/multica-ai/multica/server/pkg/db/generated"
 	"github.com/multica-ai/multica/server/pkg/protocol"
 )
 
@@ -45,32 +44,12 @@ var duplicateMarkKeys = []string{"duplicate_of_issue_id", "prev_duplicate_of_iss
 // becomes null, its original null (or, with omitOriginal, absent, which
 // clients merging the issue into their cache read as unchanged), and an
 // activity's details lose the id and identifier.
-// projectRefPrefix namespaces project reference keys inside IssueRefReaders so
-// issue and project UUIDs never collide in the same visibility map.
-const projectRefPrefix = "project:"
-
 func visitIssueRefs(eventType string, top map[string]json.RawMessage, omitOriginal bool, strip func(id string) bool) {
 	if eventType == protocol.EventActivityCreated {
 		entry := jsonObject(top["entry"])
 		action := jsonString(entry["action"])
-		changed := false
-		if _, named := handler.ActivityIssueRefs(action, entry["details"]); named {
-			next := handler.StripActivityIssueRefs(action, entry["details"], strip)
-			if string(next) != string(entry["details"]) {
-				entry["details"] = next
-				changed = true
-			}
-		}
-		if _, named := handler.ActivityProjectRefs(action, entry["details"]); named {
-			next := handler.StripActivityProjectRefs(action, entry["details"], func(id string) bool {
-				return strip(projectRefPrefix + id)
-			})
-			if string(next) != string(entry["details"]) {
-				entry["details"] = next
-				changed = true
-			}
-		}
-		if changed {
+		if id, named := handler.ActivityIssueRef(action, entry["details"]); named && strip(util.UUIDToString(id)) {
+			entry["details"] = handler.StripActivityIssueRef(action, entry["details"])
 			top["entry"], _ = json.Marshal(entry)
 		}
 		return
@@ -155,25 +134,41 @@ func (a *dbPrivateProjectAudience) IssueRefReaders(ctx context.Context, e events
 	if !issueRefEvents[e.Type] || e.WorkspaceID == "" {
 		return nil, nil
 	}
-	var issueRefs []string
-	var projectRefs []string
+	var refs []string
 	visitIssueRefs(e.Type, jsonObject(e.Payload), false, func(id string) bool {
-		if strings.HasPrefix(id, projectRefPrefix) {
-			projectRefs = append(projectRefs, id)
-		} else {
-			issueRefs = append(issueRefs, id)
-		}
+		refs = append(refs, id)
 		return false
 	})
-	if len(issueRefs) == 0 && len(projectRefs) == 0 {
+	if len(refs) == 0 {
 		return nil, nil
 	}
 	ws, err := a.workspace(ctx, e.WorkspaceID)
 	if err != nil {
 		return nil, err
 	}
+	var ids []pgtype.UUID
+	for _, ref := range refs {
+		if id, err := util.ParseUUID(ref); err == nil {
+			ids = append(ids, id)
+		}
+	}
+	projects := map[string]string{}
+	if len(ids) > 0 {
+		rows, err := a.q.ListIssueProjectIDs(ctx, ids)
+		if err != nil {
+			return nil, err
+		}
+		for _, row := range rows {
+			projects[util.UUIDToString(row.ID)] = util.UUIDToString(row.ProjectID)
+		}
+	}
 	var out map[string]map[string]bool
-	addRestricted := func(key string, members []string) {
+	for _, ref := range refs {
+		projectID, found := projects[ref]
+		members, private := ws.projects[projectID]
+		if found && !private {
+			continue
+		}
 		set := make(map[string]bool, len(members))
 		for _, userID := range members {
 			set[userID] = true
@@ -181,56 +176,7 @@ func (a *dbPrivateProjectAudience) IssueRefReaders(ctx context.Context, e events
 		if out == nil {
 			out = map[string]map[string]bool{}
 		}
-		out[key] = set
-	}
-	if len(issueRefs) > 0 {
-		var ids []pgtype.UUID
-		for _, ref := range issueRefs {
-			if id, err := util.ParseUUID(ref); err == nil {
-				ids = append(ids, id)
-			}
-		}
-		projects := map[string]string{}
-		if len(ids) > 0 {
-			rows, err := a.q.ListIssueProjectIDs(ctx, ids)
-			if err != nil {
-				return nil, err
-			}
-			for _, row := range rows {
-				projects[util.UUIDToString(row.ID)] = util.UUIDToString(row.ProjectID)
-			}
-		}
-		for _, ref := range issueRefs {
-			projectID, found := projects[ref]
-			members, private := ws.projects[projectID]
-			if found && !private {
-				continue
-			}
-			addRestricted(ref, members)
-		}
-	}
-	if len(projectRefs) > 0 {
-		existing := map[string]bool{}
-		if wsUUID, err := util.ParseUUID(e.WorkspaceID); err == nil {
-			rows, err := a.q.ListProjects(ctx, db.ListProjectsParams{
-				WorkspaceID:     wsUUID,
-				IncludeArchived: true,
-			})
-			if err != nil {
-				return nil, err
-			}
-			for _, row := range rows {
-				existing[util.UUIDToString(row.ID)] = true
-			}
-		}
-		for _, key := range projectRefs {
-			projectID := strings.TrimPrefix(key, projectRefPrefix)
-			members, private := ws.projects[projectID]
-			if existing[projectID] && !private {
-				continue
-			}
-			addRestricted(key, members)
-		}
+		out[ref] = set
 	}
 	return out, nil
 }

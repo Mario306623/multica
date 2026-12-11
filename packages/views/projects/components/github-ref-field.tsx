@@ -36,6 +36,9 @@ export function GithubRefField({
   onSubmit,
   autoFocus,
   id: providedId,
+  label,
+  hint,
+  placeholder,
 }: {
   value: string;
   onChange: (next: string) => void;
@@ -44,6 +47,11 @@ export function GithubRefField({
   autoFocus?: boolean;
   /** Optional stable id; one is generated when omitted. */
   id?: string;
+  /** Override the label/hint/placeholder for sibling branch fields (work/base
+   *  branches) that share this input's validation and styling. */
+  label?: string;
+  hint?: string;
+  placeholder?: string;
 }) {
   const { t } = useT("projects");
   // Generated rather than required, because a caller that renders one field
@@ -57,7 +65,7 @@ export function GithubRefField({
   return (
     <div className="space-y-1">
       <label htmlFor={id} className="text-caption font-medium">
-        {t(($) => $.resources.ref_label)}
+        {label ?? t(($) => $.resources.ref_label)}
       </label>
       <input
         id={id}
@@ -74,7 +82,7 @@ export function GithubRefField({
         spellCheck={false}
         autoCapitalize="none"
         autoCorrect="off"
-        placeholder={t(($) => $.resources.ref_placeholder)}
+        placeholder={placeholder ?? t(($) => $.resources.ref_placeholder)}
         aria-invalid={error !== null}
         aria-describedby={`${id}-hint`}
         className="h-8 w-full rounded-md border bg-transparent px-2 font-mono text-caption outline-none placeholder:font-sans placeholder:text-muted-foreground focus-visible:ring-1 focus-visible:ring-ring aria-invalid:border-destructive"
@@ -83,7 +91,7 @@ export function GithubRefField({
         id={`${id}-hint`}
         className={`text-micro ${error ? "text-destructive" : "text-muted-foreground"}`}
       >
-        {error ?? t(($) => $.resources.ref_hint)}
+        {error ?? hint ?? t(($) => $.resources.ref_hint)}
       </p>
     </div>
   );

@@ -146,6 +146,7 @@
     "add": "Ajouter",
     "add_repo": "Dépôt GitHub",
     "add_repo_hint": "Utilisé par les exécutions sur n'importe quel ordinateur",
+    "add_repo_single": "Un seul dépôt par projet — supprimez le dépôt actuel pour en changer",
     "add_local": "Dossier local...",
     "add_local_hint": "Utilisé uniquement par les exécutions sur cet ordinateur",
     "add_local_desktop_only": "Uniquement dans l'app de bureau",
@@ -211,7 +212,16 @@
     "toast_ref_update_failed": "Impossible de mettre à jour la branche",
     "ref_error_commit": "Ceci est un commit, pas une branche. Pour une révision précise, utilisez multica repo checkout --ref.",
     "ref_default_label": "Branche par défaut",
-    "ref_running_note": "Les exécutions déjà en cours ne sont pas affectées."
+    "ref_running_note": "Les exécutions déjà en cours ne sont pas affectées.",
+    "work_branch_label": "Branche de travail",
+    "work_branch_placeholder": "ex. develop",
+    "base_branch_label": "Branche de base",
+    "base_branch_placeholder": "ex. main",
+    "branches_hint": "Les agents committent sur la branche de travail ; les demandes de fusion ciblent la branche de base. Laissez vide si votre flux de travail ne les utilise pas.",
+    "branches_unconfigured": "Branches non définies",
+    "branches_edit_tooltip": "Modifier les branches de travail et de base",
+    "toast_branches_updated": "Branches mises à jour",
+    "toast_branches_update_failed": "Impossible de mettre à jour les branches"
   },
   "delete_dialog": {
     "offline_error": "Vous êtes hors ligne. Reconnectez-vous, puis réessayez la suppression.",

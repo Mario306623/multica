@@ -50,10 +50,10 @@ func statusMapBrief(in BriefInput) string {
 		writeObserverIntro(&b, in)
 	case terminal && !terminalMoves:
 		writeTerminalIntro(&b, in)
-		writeStepInstructions(&b, step)
+		writeStepInstructions(&b, in, step)
 	case step.HandsOff():
 		fmt.Fprintf(&b, "You are handling the %q step of %s.\n", in.statusName(in.StatusKey), in.IssueIdentifier)
-		writeStepInstructions(&b, step)
+		writeStepInstructions(&b, in, step)
 	}
 	// A status without a handler needs no introduction: the runtime rules
 	// say its work stays with the assignee (MUL-8231).

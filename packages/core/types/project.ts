@@ -214,7 +214,8 @@ export interface ListProjectsResponse {
 // validateAndNormalizeResourceRef on the server and a renderer in the UI.
 //
 // Known types (UI must default-case unknown server-side additions):
-//   - github_repo: cloud-side git checkout, ref = { url, ref?, default_branch_hint?, sparse_paths? }
+//   - github_repo: cloud-side git checkout, ref = { url, ref?, default_branch_hint?,
+//     work_branch?, base_branch? }
 //   - local_directory: agent execution on a specific daemon,
 //     ref = { local_path, daemon_id, label?, execution_mode? }
 export type ProjectResourceType = "github_repo" | "local_directory";
@@ -223,7 +224,13 @@ export interface GithubRepoResourceRef {
   url: string;
   ref?: string;
   default_branch_hint?: string;
-  sparse_paths?: string[];
+  // Branches the project pipeline works between, resolving the
+  // {{work_branch}} / {{base_branch}} placeholders in workflow step and agent
+  // instructions: work_branch is where agents commit, base_branch is what
+  // merge requests target. A step naming a placeholder the project does not
+  // carry never starts its run, so the server leaves a notice on the issue.
+  work_branch?: string;
+  base_branch?: string;
 }
 
 /**

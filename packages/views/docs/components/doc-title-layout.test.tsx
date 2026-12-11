@@ -120,8 +120,6 @@ const doc: Doc = {
   content: "Body text",
   revision: 1,
   versionCount: 1,
-  visibility: "workspace",
-  ownerId: null,
   createdByType: "member",
   createdById: "me",
   updatedByType: "member",

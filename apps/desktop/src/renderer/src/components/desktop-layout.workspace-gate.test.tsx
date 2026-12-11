@@ -81,8 +81,6 @@ vi.mock("@multica/views/platform", () => ({
 vi.mock("@multica/views/layout", () => ({
   AppBottomBar: () => <div data-testid="app-bottom-bar" />,
   AppRail: () => <div data-testid="app-rail" />,
-  AppShellCanvasSkeleton: () => <div data-testid="app-shell-canvas-skeleton" />,
-  RAIL_ICON_BUTTON_CLASS: "",
   AppShellProvider: ({ children }: { children: ReactNode }) => <>{children}</>,
   CompactNavSheet: () => null,
   GlobalShortcuts: () => <div data-testid="global-shortcuts" />,
@@ -113,7 +111,7 @@ vi.mock("@multica/views/search", () => ({
   },
 }));
 
-vi.mock("@multica/views/chat/floating-chat", () => ({
+vi.mock("@multica/views/chat", () => ({
   FloatingChat: () => <div data-testid="floating-chat" />,
 }));
 vi.mock("@multica/views/star-prompt", () => ({

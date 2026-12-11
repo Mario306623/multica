@@ -33,8 +33,6 @@ const ZOOM_MAX = 4.5;
  */
 export type ShortcutResult =
   | boolean
-  | "new-tab"
-  | "reopen-closed-tab"
   | "close-tab"
   | "open-settings"
   | "new-window"
@@ -117,13 +115,6 @@ export function handleAppShortcut(
   if (input.key.toLowerCase() === "n" && input.shift) {
     if (input.isAutoRepeat) return true;
     return "new-window";
-  }
-
-  // Cmd/Ctrl + T → open a new tab in the active workspace.
-  // Cmd/Ctrl + Shift + T → reopen the most recently closed tab.
-  if (input.key.toLowerCase() === "t") {
-    if (input.isAutoRepeat) return true;
-    return input.shift ? "reopen-closed-tab" : "new-tab";
   }
 
   // Cmd/Ctrl + W → close active tab (or window if last tab).

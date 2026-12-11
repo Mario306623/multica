@@ -14,7 +14,7 @@ import (
 	"github.com/go-chi/chi/v5"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgtype"
-	"github.com/multica-ai/multica/server/internal/util"
+	"github.com/multica-ai/multica/server/internal/issueworkflow"
 	agentpkg "github.com/multica-ai/multica/server/pkg/agent"
 	db "github.com/multica-ai/multica/server/pkg/db/generated"
 	"github.com/multica-ai/multica/server/pkg/protocol"
@@ -87,10 +87,16 @@ func validateAndNormalizeResourceRef(resourceType string, ref json.RawMessage) (
 }
 
 type githubRepoRef struct {
-	URL               string   `json:"url"`
-	DefaultBranchHint string   `json:"default_branch_hint,omitempty"`
-	Ref               string   `json:"ref,omitempty"`
-	SparsePaths       []string `json:"sparse_paths,omitempty"`
+	URL               string `json:"url"`
+	DefaultBranchHint string `json:"default_branch_hint,omitempty"`
+	Ref               string `json:"ref,omitempty"`
+	// WorkBranch / BaseBranch back the {{work_branch}} / {{base_branch}}
+	// placeholders in workflow step and agent instructions: the branch agents
+	// commit on, and the branch merge requests target. Optional — an unset
+	// branch leaves its placeholder unresolved, which blocks dispatching runs
+	// that name it.
+	WorkBranch string `json:"work_branch,omitempty"`
+	BaseBranch string `json:"base_branch,omitempty"`
 }
 
 func validateGithubRepoRef(ref json.RawMessage) (json.RawMessage, error) {
@@ -110,11 +116,14 @@ func validateGithubRepoRef(ref json.RawMessage) (json.RawMessage, error) {
 	if err := validateGitRef(payload.Ref); err != nil {
 		return nil, fmt.Errorf("github_repo: %w", err)
 	}
-	sparsePaths, err := util.NormalizeSparsePaths(payload.SparsePaths)
-	if err != nil {
-		return nil, fmt.Errorf("github_repo: %w", err)
+	payload.WorkBranch = strings.TrimSpace(payload.WorkBranch)
+	if err := validateGitRef(payload.WorkBranch); err != nil {
+		return nil, fmt.Errorf("github_repo: work_branch: %w", err)
 	}
-	payload.SparsePaths = sparsePaths
+	payload.BaseBranch = strings.TrimSpace(payload.BaseBranch)
+	if err := validateGitRef(payload.BaseBranch); err != nil {
+		return nil, fmt.Errorf("github_repo: base_branch: %w", err)
+	}
 	out, err := json.Marshal(payload)
 	if err != nil {
 		return nil, err
@@ -248,16 +257,10 @@ func daemonAdvertisesWorktree(runtimes []db.AgentRuntime, daemonID string) bool 
 	return runtimeHasCapability(newest.Metadata, protocol.DaemonCapabilityLocalWorktreeV1)
 }
 
-// runtimeSeenAfter orders two rows of the same daemon: an online row wins over
-// an offline one, then the later last_seen_at wins. Status comes first because
-// last_seen_at is not a heartbeat clock for online rows (MUL-10946): an online
-// row is by definition served by the binary running on the machine now. A row
+// runtimeSeenAfter orders two rows of the same daemon by last_seen_at. A row
 // that never reported (NULL) sorts oldest, so a live row always wins over one
 // that never checked in.
 func runtimeSeenAfter(candidate, current *db.AgentRuntime) bool {
-	if candidateOnline, currentOnline := candidate.Status == "online", current.Status == "online"; candidateOnline != currentOnline {
-		return candidateOnline
-	}
 	if !candidate.LastSeenAt.Valid {
 		return false
 	}
@@ -274,9 +277,8 @@ func runtimeSeenAfter(candidate, current *db.AgentRuntime) bool {
 // row reflects the binary currently running there.
 func latestDaemonCLIVersion(runtimes []db.AgentRuntime, daemonID string) string {
 	current := ""
-	var currentRow *db.AgentRuntime
-	for i := range runtimes {
-		rt := &runtimes[i]
+	var currentSeen pgtype.Timestamptz
+	for _, rt := range runtimes {
 		if !rt.DaemonID.Valid || rt.DaemonID.String != daemonID {
 			continue
 		}
@@ -284,9 +286,9 @@ func latestDaemonCLIVersion(runtimes []db.AgentRuntime, daemonID string) string 
 		if v == "" {
 			continue
 		}
-		if currentRow == nil || runtimeSeenAfter(rt, currentRow) {
+		if current == "" || (rt.LastSeenAt.Valid && rt.LastSeenAt.Time.After(currentSeen.Time)) {
 			current = v
-			currentRow = rt
+			currentSeen = rt.LastSeenAt
 		}
 	}
 	return current
@@ -598,6 +600,18 @@ func (h *Handler) CreateProjectResource(w http.ResponseWriter, r *http.Request) 
 		return
 	} else if conflict {
 		writeError(w, http.StatusConflict, "this daemon already has a local_directory attached to the project; remove it before adding another")
+		return
+	}
+
+	// One git repository per project: workflow instructions resolve the
+	// {{repo_url}} / {{work_branch}} / {{base_branch}} placeholders from a
+	// single attached repo, so a second one would make "the project's repo"
+	// ambiguous. Replace = delete the current one, then add.
+	if conflict, err := findGithubRepoConflict(r.Context(), h.Queries, project.ID, req.ResourceType, pgtype.UUID{}); err != nil {
+		writeError(w, http.StatusInternalServerError, "failed to check existing resources")
+		return
+	} else if conflict {
+		writeError(w, http.StatusConflict, "this project already has a Git repository attached; remove it before adding another")
 		return
 	}
 
@@ -974,6 +988,32 @@ func parseUUIDLoose(s string) (pgtype.UUID, error) {
 	return u, nil
 }
 
+// findGithubRepoConflict enforces "at most one github_repo resource per
+// project". The repository a workflow's placeholders resolve against must be
+// unambiguous, and the claim-side repo narrowing (projectResourcesForClaim)
+// treats the project's github_repo set as the authoritative checkout list — two
+// rows would make "the project repo" in step instructions whichever comes
+// first. `excludeID` lets the update path ignore the row being edited.
+func findGithubRepoConflict(ctx context.Context, q *db.Queries, projectID pgtype.UUID, resourceType string, excludeID pgtype.UUID) (bool, error) {
+	if resourceType != "github_repo" {
+		return false, nil
+	}
+	rows, err := q.ListProjectResources(ctx, projectID)
+	if err != nil {
+		return false, err
+	}
+	for _, row := range rows {
+		if row.ResourceType != "github_repo" {
+			continue
+		}
+		if excludeID.Valid && uuidToString(row.ID) == uuidToString(excludeID) {
+			continue
+		}
+		return true, nil
+	}
+	return false, nil
+}
+
 // claimProjectContext is the project-scoped context a daemon claim exposes to
 // the agent: the project identity the prompt names, the resource manifest
 // execenv materializes into .multica/project/resources.json, and the repo list
@@ -985,11 +1025,18 @@ type claimProjectContext struct {
 	Archived    bool
 	Resources   []ProjectResourceData
 	Repos       []RepoData
+	// Repo is the project's single github_repo resource resolved for
+	// placeholder substitution in claimed agent instructions. Not a wire
+	// field — applyTo deliberately skips it.
+	Repo *issueworkflow.ProjectRepo
 }
 
 // applyTo copies the resolved context onto a claim response. Callers assign the
 // whole context or none of it, so a claim can never carry a project's title
-// without its resources.
+// without its resources. As the single point where a claim's project context
+// lands on the response, it also resolves the project-repo placeholders in the
+// agent instructions the daemon will inject — every claim path (issue, chat,
+// autopilot, quick-create) hands the agent its repo through the project.
 func (c claimProjectContext) applyTo(resp *AgentTaskResponse) {
 	resp.ProjectID = c.ProjectID
 	resp.ProjectTitle = c.Title
@@ -999,6 +1046,9 @@ func (c claimProjectContext) applyTo(resp *AgentTaskResponse) {
 		resp.ProjectResources = c.Resources
 	}
 	resp.Repos = c.Repos
+	if resp.Agent != nil && c.Repo != nil {
+		resp.Agent.Instructions = issueworkflow.ResolveRepoPlaceholders(resp.Agent.Instructions, c.Repo)
+	}
 }
 
 // resolveClaimProjectContext loads the project context for one daemon claim.
@@ -1046,7 +1096,7 @@ func (h *Handler) resolveClaimProjectContext(ctx context.Context, projectID, wor
 			if resErr != nil {
 				return claimProjectContext{}, fmt.Errorf("list project resources: %w", resErr)
 			}
-			out.Resources, out.Repos = projectResourcesForClaim(rows)
+			out.Resources, out.Repos, out.Repo = projectResourcesForClaim(rows)
 		case errors.Is(err, pgx.ErrNoRows):
 			// Stale/deleted/foreign reference: degrade to workspace context.
 		default:
@@ -1078,14 +1128,16 @@ func (h *Handler) resolveClaimProjectContext(ctx context.Context, projectID, wor
 }
 
 // projectResourcesForClaim maps resource rows onto the claim wire shape and
-// lifts github_repo resources into the repo list so `multica repo checkout` and
-// the meta-skill render them as the task's repos.
-func projectResourcesForClaim(rows []db.ProjectResource) ([]ProjectResourceData, []RepoData) {
+// lifts github_repo resources into the repo list so `multica repo checkout`
+// and the meta-skill render them as the task's repos. It also resolves the
+// placeholder source (the project's single repo, URL plus work/base branches).
+func projectResourcesForClaim(rows []db.ProjectResource) ([]ProjectResourceData, []RepoData, *issueworkflow.ProjectRepo) {
 	if len(rows) == 0 {
-		return nil, nil
+		return nil, nil, nil
 	}
 	resources := make([]ProjectResourceData, 0, len(rows))
 	var repos []RepoData
+	var repo *issueworkflow.ProjectRepo
 	for _, row := range rows {
 		label := ""
 		if row.Label.Valid {
@@ -1102,20 +1154,16 @@ func projectResourcesForClaim(rows []db.ProjectResource) ([]ProjectResourceData,
 			Label:        label,
 		})
 		if row.ResourceType == "github_repo" {
-			var payload struct {
-				URL         string   `json:"url"`
-				Ref         string   `json:"ref,omitempty"`
-				SparsePaths []string `json:"sparse_paths,omitempty"`
-			}
+			var payload githubRepoRef
 			if json.Unmarshal(row.ResourceRef, &payload) == nil && payload.URL != "" {
-				sparsePaths, _ := util.NormalizeSparsePaths(payload.SparsePaths)
-				repos = append(repos, RepoData{
-					URL:         payload.URL,
-					Ref:         strings.TrimSpace(payload.Ref),
-					SparsePaths: sparsePaths,
-				})
+				repos = append(repos, RepoData{URL: payload.URL, Ref: strings.TrimSpace(payload.Ref)})
+				if repo == nil {
+					if parsed, ok := issueworkflow.RepoFromResourceRef(row.ResourceType, row.ResourceRef); ok {
+						repo = parsed
+					}
+				}
 			}
 		}
 	}
-	return resources, repos
+	return resources, repos, repo
 }

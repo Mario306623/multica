@@ -16,7 +16,6 @@ import type { Agent, AgentTask, InboxItem, Issue, SnoozedInboxIssue } from "@mul
 import { renderWithI18n } from "../../../test/i18n";
 import { NavigationProvider, type NavigationAdapter } from "../../../navigation";
 import { takeInboxUndo } from "../../../inbox/components/inbox-undo-toast";
-import { InboxBarVisibility } from "../../../inbox/components/inbox-bar";
 import { IssueInboxBar } from "../issue-inbox-actions";
 
 const state = vi.hoisted(() => ({
@@ -87,7 +86,6 @@ function setup({
   snoozed = [],
   theirs = false,
   issueActions,
-  hidden = false,
 }: {
   rows?: InboxItem[];
   issueId?: string;
@@ -95,8 +93,6 @@ function setup({
   /** The viewer follows the issue, and someone else owns it. */
   theirs?: boolean;
   issueActions?: ReactNode;
-  /** Turned off in Settings. */
-  hidden?: boolean;
 } = {}) {
   const nav: NavigationAdapter = {
     push: vi.fn(),
@@ -140,13 +136,7 @@ function setup({
   const page = (id: string | null) => (
     <QueryClientProvider client={qc}>
       <NavigationProvider value={nav}>
-        {id ? (
-          <InboxBarVisibility hidden={hidden}>
-            <IssueInboxBar issueId={id} issueActions={issueActions} />
-          </InboxBarVisibility>
-        ) : (
-          <span>Next issue</span>
-        )}
+        {id ? <IssueInboxBar issueId={id} issueActions={issueActions} /> : <span>Next issue</span>}
       </NavigationProvider>
     </QueryClientProvider>
   );
@@ -646,44 +636,6 @@ describe("IssueInboxBar", () => {
     expect(await screen.findByText("Change time")).toBeInTheDocument();
     fireEvent.click(screen.getByRole("menuitem", { name: /^Bring back now/ }));
     expect(state.unsnooze).toHaveBeenCalledWith({ id: "n-1" });
-  });
-});
-
-describe("IssueInboxBar turned off in Settings", () => {
-  it("stays out of sight", () => {
-    setup({ hidden: true });
-    expect(document.querySelector("[data-inbox-bar]")!.closest(".invisible")).not.toBeNull();
-  });
-
-  it("still archives with E and moves on", async () => {
-    const nav = setup({ hidden: true });
-    fireEvent.keyDown(document, { key: "e", code: "KeyE" });
-    await waitFor(() => expect(state.archiveInbox).toHaveBeenCalledWith("n-1"));
-    expect(nav.push).toHaveBeenCalledWith("/acme/inbox?issue=issue-2");
-  });
-
-  it("still snoozes with H", async () => {
-    const nav = setup({ hidden: true });
-    fireEvent.keyDown(document, { key: "h", code: "KeyH" });
-    fireEvent.click(await screen.findByRole("menuitem", { name: /^1 hour/ }));
-    expect(state.snooze).toHaveBeenCalledWith({ id: "n-1", until: expect.any(Date) });
-    expect(nav.push).toHaveBeenCalledWith("/acme/inbox?issue=issue-2");
-  });
-
-  it("still unsubscribes with Shift+E on someone else's issue", async () => {
-    const nav = setup({ hidden: true, theirs: true });
-    // Until the child list is known it asks for the scope instead.
-    await waitFor(() => expect(nav.qc.isFetching()).toBe(0));
-    fireEvent.keyDown(document, { key: "E", code: "KeyE", shiftKey: true });
-    expect(state.unsubscribeArchive).toHaveBeenCalledWith({ id: "n-1", issueId: "issue-1", scope: "issue" });
-  });
-
-  it("still undoes a settled archive with Z", async () => {
-    const nav = setup({ hidden: true });
-    act(() => nav.qc.setQueryData(inboxListOptions("ws").queryKey, [ROWS[1]!]));
-    await screen.findByText("Archived");
-    await act(async () => fireEvent.keyDown(document, { key: "z", code: "KeyZ" }));
-    expect(state.unarchiveInbox).toHaveBeenCalledWith("n-1");
   });
 });
 

@@ -146,6 +146,7 @@
     "add": "Añadir",
     "add_repo": "Repositorio de GitHub",
     "add_repo_hint": "Lo usan las ejecuciones en cualquier ordenador",
+    "add_repo_single": "Un solo repositorio por proyecto; elimina el actual para cambiarlo",
     "add_local": "Carpeta local...",
     "add_local_hint": "Solo la usan las ejecuciones en este ordenador",
     "add_local_desktop_only": "Solo en la app de escritorio",
@@ -211,7 +212,16 @@
     "toast_ref_update_failed": "No se ha podido actualizar la rama",
     "ref_error_commit": "Eso es un commit, no una rama. Para una revisión concreta, usa --ref con multica repo checkout.",
     "ref_default_label": "Rama por defecto",
-    "ref_running_note": "Las ejecuciones ya en curso no se ven afectadas."
+    "ref_running_note": "Las ejecuciones ya en curso no se ven afectadas.",
+    "work_branch_label": "Rama de trabajo",
+    "work_branch_placeholder": "ej. develop",
+    "base_branch_label": "Rama base",
+    "base_branch_placeholder": "ej. main",
+    "branches_hint": "Los agentes confirman en la rama de trabajo; las solicitudes de combinación usan la rama base. Déjalo vacío si tu flujo no las utiliza.",
+    "branches_unconfigured": "Ramas sin configurar",
+    "branches_edit_tooltip": "Editar ramas de trabajo y base",
+    "toast_branches_updated": "Ramas actualizadas",
+    "toast_branches_update_failed": "No se pudieron actualizar las ramas"
   },
   "delete_dialog": {
     "offline_error": "Estás sin conexión. Vuelve a conectarte e intenta eliminar de nuevo.",

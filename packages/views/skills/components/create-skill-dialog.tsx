@@ -189,7 +189,7 @@ function ManualForm({
         >
           {loading ? (
             <>
-              <Loader2 className="h-3 w-3 animate-spin motion-reduce:animate-none" />
+              <Loader2 className="h-3 w-3 animate-spin" />
               {t(($) => $.create.manual.submitting)}
             </>
           ) : (
@@ -370,7 +370,7 @@ function UrlForm({
         >
           {loading ? (
             <>
-              <Loader2 className="h-3 w-3 animate-spin motion-reduce:animate-none" />
+              <Loader2 className="h-3 w-3 animate-spin" />
               {submittingLabel}
             </>
           ) : (
@@ -790,7 +790,7 @@ function LocalForm({
         >
           {loading ? (
             <>
-              <Loader2 className="h-3 w-3 animate-spin motion-reduce:animate-none" />
+              <Loader2 className="h-3 w-3 animate-spin" />
               {t(($) => $.create.local.importing)}
             </>
           ) : bulk ? (

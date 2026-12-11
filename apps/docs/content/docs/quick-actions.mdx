@@ -31,6 +31,8 @@ Using a quick action does not change the issue's assignee or status. Follow the 
 
 An action with **No target** posts the saved message without @mentioning anyone. Use it for a checklist or a response you often write.
 
+An action can be limited to certain issue statuses under **Show on statuses**. A scoped action appears only on issues that are in one of those statuses, so a stage-bound request — "confirm the customer accepted this" — does not offer itself on an issue that was just created. Unscoped actions appear everywhere.
+
 ## Create a quick action
 
 <Steps>
@@ -47,6 +49,11 @@ Give it a short name that describes the request, such as **Code Review** or **Su
 <Step>
 
 Choose **Just me** for your own use, or **Team** to share it with the workspace. Creating and managing Team actions requires `owner` or `admin` permissions; members should choose **Just me**.
+
+</Step>
+<Step>
+
+Under **Show on statuses**, pick the statuses the request belongs to. Leave none picked to offer it on every issue.
 
 </Step>
 <Step>
@@ -69,7 +76,7 @@ Team actions that call an agent must use one everyone in the workspace can run. 
 
 In **Settings → Quick Actions** you can edit an action, archive it, or restore an archived one. Archive an action you don't need now but may want later. Deleting it removes the saved action; past comments and run records stay.
 
-When there are no personal or Team actions you can see, the issue sidebar does not show a Quick Actions section. The sidebar list is not filtered by who can run each action; permission is checked when you click one.
+When there are no personal or Team actions you can see, the issue sidebar does not show a Quick Actions section. The sidebar list is not filtered by who can run each action; permission is checked when you click one. It is filtered by the issue's status: an action scoped to other statuses is hidden here, and the server refuses to run it, so a stale list cannot post a request meant for a different stage.
 
 If clicking an action tells you it can't run, ask an admin to check the action's agent and who can run it. If the agent's computer is offline, the work starts once it comes back online; see [Troubleshooting](/troubleshooting).
 
@@ -80,11 +87,12 @@ Manage and run saved quick actions with `multica quick-action`:
 ```bash
 multica quick-action list
 multica quick-action create --name "Code Review" --agent Reviewer --prompt-file ./review.md
+multica quick-action create --name "Confirm acceptance" --agent Reviewer --prompt-file ./accept.md --status-keys in_review,releasing
 multica quick-action run "Code Review" MUL-123 --dry-run
 multica quick-action run "Code Review" MUL-123
 ```
 
-Actions can be referenced by UUID, unique UUID prefix, or exact name (case-insensitive). `--dry-run` previews the rendered comment without posting it. Creating, updating, archiving, restoring, and deleting quick actions require a human member (`--visibility` defaults to `private`; `public` requires workspace `owner` or `admin`). See [Using the CLI](/cli) for the full subcommand list and flags.
+Actions can be referenced by UUID, unique UUID prefix, or exact name (case-insensitive). `--dry-run` previews the rendered comment without posting it. `--status-keys` takes a comma-separated list of status keys and limits the action to issues in those statuses; pass it once, empty, to clear the scope again. Creating, updating, archiving, restoring, and deleting quick actions require a human member (`--visibility` defaults to `private`; `public` requires workspace `owner` or `admin`). See [Using the CLI](/cli) for the full subcommand list and flags.
 
 ## Related guides
 

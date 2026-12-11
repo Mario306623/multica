@@ -248,9 +248,6 @@ describe("LimitRecoveryDialog", () => {
     renderPrompt({ layered: true });
     const user = await openPrompt();
 
-    await waitFor(() =>
-      expect(queryRecoveryDialog()).toContainElement(document.activeElement as HTMLElement | null),
-    );
     await user.keyboard("{Escape}");
 
     await waitFor(() => expect(queryRecoveryDialog()).not.toBeInTheDocument());

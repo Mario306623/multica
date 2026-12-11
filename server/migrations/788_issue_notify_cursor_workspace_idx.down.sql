@@ -1,1 +1,0 @@
-DROP INDEX CONCURRENTLY IF EXISTS idx_issue_notify_cursor_workspace_id;

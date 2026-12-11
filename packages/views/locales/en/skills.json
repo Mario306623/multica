@@ -25,7 +25,8 @@
       "title": "No matches",
       "with_query": "No skills match \"{{query}}\"{{filterSuffix}}.",
       "with_query_filter_suffix": " in this filter",
-      "filter_only": "No skills match this filter."
+      "filter_only": "No skills match this filter.",
+      "try_different": " Try a different query."
     },
     "list_error": {
       "title": "Couldn't load skills",

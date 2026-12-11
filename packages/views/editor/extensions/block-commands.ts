@@ -1,5 +1,5 @@
 import type { ChainedCommands, Editor, Range } from "@tiptap/core";
-import { Fragment, type Node as ProseMirrorNode } from "@tiptap/pm/model";
+import type { Node as ProseMirrorNode } from "@tiptap/pm/model";
 import { TextSelection } from "@tiptap/pm/state";
 import type { UploadResult } from "@multica/core/hooks/use-file-upload";
 import { uploadAndInsertFile } from "./file-upload";
@@ -21,8 +21,6 @@ export type TextBlockKind =
   | "orderedList"
   | "taskList"
   | "blockquote"
-  | "callout"
-  | "toggle"
   | "codeBlock";
 
 /** Everything the `/` menu can insert. */
@@ -43,8 +41,6 @@ export const TEXT_BLOCK_KINDS: readonly TextBlockKind[] = [
   "orderedList",
   "taskList",
   "blockquote",
-  "callout",
-  "toggle",
   "codeBlock",
 ];
 
@@ -77,10 +73,6 @@ function applyTextBlock(chain: ChainedCommands, kind: TextBlockKind): ChainedCom
       return cleared.toggleTaskList();
     case "blockquote":
       return cleared.toggleBlockquote();
-    case "callout":
-      return cleared.setCallout();
-    case "toggle":
-      return cleared.setToggleFromSelection();
     case "codeBlock":
       return cleared.setCodeBlock();
   }
@@ -124,9 +116,6 @@ export function insertBlock(
       return;
     case "divider":
       chain.setHorizontalRule().run();
-      return;
-    case "toggle":
-      chain.clearNodes().insertToggle().run();
       return;
     case "image":
     case "file": {
@@ -184,8 +173,6 @@ const TURNABLE_TYPES = new Set([
   "heading",
   "codeBlock",
   "blockquote",
-  "callout",
-  "toggle",
   "listItem",
   "taskItem",
   "bulletList",
@@ -211,10 +198,6 @@ export function currentTextBlockKind(node: ProseMirrorNode): TextBlockKind | nul
       return "codeBlock";
     case "blockquote":
       return "blockquote";
-    case "callout":
-      return "callout";
-    case "toggle":
-      return "toggle";
     case "bulletList":
       return "bulletList";
     case "orderedList":
@@ -242,34 +225,6 @@ export function turnBlockInto(
   kind: TextBlockKind,
 ): void {
   if (!canTurnInto(target.node)) return;
-  if (target.node.type.name === "toggle") {
-    if (kind === "toggle") return;
-    // Unwrap toggle into paragraphs first so `applyTextBlock` can convert it cleanly.
-    const { state, view } = editor;
-    const paragraphType = state.schema.nodes.paragraph;
-    const summaryNode = target.node.firstChild;
-    const contentNode = target.node.lastChild;
-    if (!paragraphType || !summaryNode || !contentNode) return;
-    const blocks: ProseMirrorNode[] = [paragraphType.create(null, summaryNode.content)];
-    const singleEmptyBody =
-      contentNode.childCount === 1 &&
-      contentNode.firstChild?.type === paragraphType &&
-      contentNode.firstChild.content.size === 0;
-    if (!singleEmptyBody) {
-      contentNode.forEach((child) => blocks.push(child));
-    }
-    const tr = state.tr.replaceWith(
-      target.pos,
-      target.pos + target.node.nodeSize,
-      Fragment.fromArray(blocks),
-    );
-    const firstBlockEnd = target.pos + blocks[0]!.nodeSize;
-    tr.setSelection(TextSelection.between(tr.doc.resolve(target.pos), tr.doc.resolve(firstBlockEnd)));
-    view.dispatch(tr);
-    applyTextBlock(editor.chain().focus(), kind).run();
-    editor.commands.setTextSelection(editor.state.selection.to);
-    return;
-  }
   selectBlockText(editor, target);
   applyTextBlock(editor.chain().focus(), kind).run();
   // Leave a caret, not the selected text: a selection would keep the

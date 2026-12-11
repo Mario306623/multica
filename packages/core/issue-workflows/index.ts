@@ -10,6 +10,8 @@ export {
   statusAcceptsHandoff,
   workflowMiddleKeys,
   workflowNextStatus,
+  workflowBackStatus,
+  stageAdvanceTargets,
   WORKFLOW_HEAD_STATUSES,
   WORKFLOW_TAIL_STATUSES,
   WORKFLOW_OPTIONAL_STATUSES,
@@ -20,6 +22,7 @@ export {
   workflowHandoffPreviewOptions,
   handoffStepCount,
 } from "./queries";
+export type { StageAdvanceTargets } from "./queries";
 export { useIssueWorkflows, useProjectWorkflow, useProjectWithWorkflow } from "./hooks";
 export {
   useCreateIssueWorkflow,

@@ -12,30 +12,19 @@ import (
 )
 
 const createMember = `-- name: CreateMember :one
-WITH target AS (
-    SELECT w.id FROM workspace AS w
-    WHERE w.id = $3
-      AND w.deletion_pending_at IS NULL
-    FOR KEY SHARE
-)
 INSERT INTO member (workspace_id, user_id, role)
-SELECT target.id, $1, $2 FROM target
+VALUES ($1, $2, $3)
 RETURNING id, workspace_id, user_id, role, created_at, pinned_at
 `
 
 type CreateMemberParams struct {
+	WorkspaceID pgtype.UUID `json:"workspace_id"`
 	UserID      pgtype.UUID `json:"user_id"`
 	Role        string      `json:"role"`
-	WorkspaceID pgtype.UUID `json:"workspace_id"`
 }
 
-// Every way into a workspace ends here. A workspace an account deletion is
-// about to delete (deletion_pending_at, set under its row lock) takes nobody:
-// the key-share lock waits for that lock and re-reads the row, so a join
-// either lands before the deletion counts the members or adds nobody. No row
-// comes back then.
 func (q *Queries) CreateMember(ctx context.Context, arg CreateMemberParams) (Member, error) {
-	row := q.db.QueryRow(ctx, createMember, arg.UserID, arg.Role, arg.WorkspaceID)
+	row := q.db.QueryRow(ctx, createMember, arg.WorkspaceID, arg.UserID, arg.Role)
 	var i Member
 	err := row.Scan(
 		&i.ID,

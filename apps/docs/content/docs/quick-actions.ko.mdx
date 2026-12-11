@@ -31,6 +31,8 @@ import { QuickActionDemo } from "@/components/demos/quick-action-demo";
 
 **대상 없음** 액션은 누구도 @멘션하지 않고 저장한 메시지를 게시합니다. 체크리스트나 자주 쓰는 답변에 적합합니다.
 
+**표시할 상태**로 액션을 몇몇 태스크 상태로 좁힐 수 있습니다. 제한한 액션은 그 상태의 태스크에만 보입니다. 「고객 검수 완료 확인」처럼 단계에 맞는 요청이 방금 만든 태스크에 나타나는 일은 없습니다. 아무것도 선택하지 않으면 모든 태스크에 보입니다.
+
 ## 퀵 액션 만들기
 
 <Steps>
@@ -47,6 +49,11 @@ import { QuickActionDemo } from "@/components/demos/quick-action-demo";
 <Step>
 
 개인용이면 **나만**, 워크스페이스와 공유하려면 **팀**을 선택합니다. 팀 액션을 만들고 관리하려면 `owner` 또는 `admin` 권한이 필요하며, 멤버는 **나만**을 선택하세요.
+
+</Step>
+<Step>
+
+**표시할 상태**에서 이 요청이 속한 상태를 선택합니다. 하나도 선택하지 않으면 모든 태스크에서 사용할 수 있습니다.
 
 </Step>
 <Step>
@@ -69,7 +76,7 @@ import { QuickActionDemo } from "@/components/demos/quick-action-demo";
 
 **설정 → 퀵 액션**에서 편집, 보관, 복원을 할 수 있습니다. 지금은 안 쓰지만 나중에 다시 쓸 수 있다면 보관하세요. 삭제하면 저장한 액션은 사라지지만 이전 댓글과 실행 기록은 남습니다.
 
-볼 수 있는 개인 또는 팀 액션이 없다면 태스크 사이드바에 퀵 액션 영역이 표시되지 않습니다. 사이드바 목록은 호출 권한으로 걸러지지 않으며, 클릭할 때 권한을 확인합니다.
+볼 수 있는 개인 또는 팀 액션이 없다면 태스크 사이드바에 퀵 액션 영역이 표시되지 않습니다. 사이드바 목록은 호출 권한으로 걸러지지 않으며, 클릭할 때 권한을 확인합니다. 태스크 상태로는 걸러집니다. 다른 상태로 제한한 액션은 이곳에 보이지 않고 서버에서도 실행이 거부되므로, 오래된 목록으로 다른 단계의 요청이 게시되는 일은 없습니다.
 
 클릭했을 때 실행할 수 없다는 안내가 나오면 관리자에게 해당 액션의 실행자와 호출 권한 확인을 요청하세요. 에이전트의 컴퓨터가 오프라인이면 다시 온라인이 될 때까지 작업이 시작되지 않습니다. [문제 해결](/troubleshooting)을 참고하세요.
 
@@ -80,11 +87,12 @@ import { QuickActionDemo } from "@/components/demos/quick-action-demo";
 ```bash
 multica quick-action list
 multica quick-action create --name "Code Review" --agent Reviewer --prompt-file ./review.md
+multica quick-action create --name "Confirm acceptance" --agent Reviewer --prompt-file ./accept.md --status-keys in_review,releasing
 multica quick-action run "Code Review" MUL-123 --dry-run
 multica quick-action run "Code Review" MUL-123
 ```
 
-액션은 UUID, 고유한 UUID 접두사, 또는 대소문자를 구분하지 않는 정확한 이름으로 지정할 수 있습니다. `--dry-run`은 실제로 게시하지 않고 렌더링된 댓글을 미리 보여 줍니다. 생성, 수정, 보관, 복원, 삭제는 사람 멤버만 할 수 있습니다(`--visibility`의 기본값은 `private`이며 `public`은 워크스페이스 `owner` 또는 `admin` 권한이 필요합니다). 전체 하위 명령과 옵션은 [CLI 사용하기](/cli)를 참고하세요.
+액션은 UUID, 고유한 UUID 접두사, 또는 대소문자를 구분하지 않는 정확한 이름으로 지정할 수 있습니다. `--dry-run`은 실제로 게시하지 않고 렌더링된 댓글을 미리 보여 줍니다. `--status-keys`는 쉼표로 구분한 상태 key를 받아 그 상태의 태스크에서만 쓰도록 제한하며, 빈 값을 넘기면 제한을 해제합니다. 생성, 수정, 보관, 복원, 삭제는 사람 멤버만 할 수 있습니다(`--visibility`의 기본값은 `private`이며 `public`은 워크스페이스 `owner` 또는 `admin` 권한이 필요합니다). 전체 하위 명령과 옵션은 [CLI 사용하기](/cli)를 참고하세요.
 
 ## 관련 가이드
 

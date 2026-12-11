@@ -175,7 +175,6 @@ export function DynamicBlock({
   const view = editing?.view ?? ownView;
   const setView = editing?.onViewChange ?? setOwnView;
   const [copied, setCopied] = useState(false);
-  const [reloadSpinCount, setReloadSpinCount] = useState(0);
   const [expanded, setExpanded] = useState(false);
   // Overflow state for previews the frame must measure itself (mermaid). A
   // preview that reports its height makes this read obsolete — the collapse
@@ -231,7 +230,7 @@ export function DynamicBlock({
       data-dynamic-block-view={editing ? view : undefined}
       // No outer margin: the lazy shell around the block owns that spacing.
       className={cn(
-        "group/dynamic-block gap-0 overflow-hidden rounded-lg border bg-surface shadow-surface",
+        "group/dynamic-block gap-0 overflow-hidden rounded-lg border bg-surface shadow-[var(--surface-shadow)]",
         error && view === "preview" && "border-destructive/35",
         editing?.selected && "outline-2 outline-offset-2 outline-brand",
         className,
@@ -297,16 +296,10 @@ export function DynamicBlock({
               size="icon-xs"
               className="text-muted-foreground"
               disabled={view !== "preview"}
-              onClick={() => {
-                setReloadSpinCount((n) => n + 1);
-                onReload();
-              }}
+              onClick={onReload}
               label={t(($) => $.attachment.reload)}
             >
-              <RotateCw
-                style={{ rotate: `${reloadSpinCount * 360}deg` }}
-                className="transition-[rotate] duration-200 ease-ui-out motion-reduce:transition-none"
-              />
+              <RotateCw />
             </IconButton>
           )}
           {onFullscreen && (
@@ -533,7 +526,7 @@ function CollapsibleBody({
 
   return (
     <div
-      className="relative overflow-hidden transition-[max-height] duration-200 ease-ui-out motion-reduce:transition-none"
+      className="relative overflow-hidden transition-[max-height] duration-200 ease-[cubic-bezier(0.23,1,0.32,1)] motion-reduce:transition-none"
       data-collapsed={collapsed ? "" : undefined}
       style={expandProps.style}
       onTransitionEnd={expandProps.onTransitionEnd}
@@ -546,7 +539,7 @@ function CollapsibleBody({
             type="button"
             variant="outline"
             size="sm"
-            className="absolute bottom-3 left-1/2 -translate-x-1/2 bg-surface shadow-surface"
+            className="absolute bottom-3 left-1/2 -translate-x-1/2 bg-surface shadow-[var(--surface-shadow)]"
             onClick={onExpand}
           >
             <ChevronDown />
@@ -592,7 +585,7 @@ function SelfCollapsingBody({ children }: { children: ReactNode }) {
 
   return (
     <div
-      className="relative overflow-hidden transition-[max-height] duration-200 ease-ui-out motion-reduce:transition-none"
+      className="relative overflow-hidden transition-[max-height] duration-200 ease-[cubic-bezier(0.23,1,0.32,1)] motion-reduce:transition-none"
       data-collapsed={collapsed ? "" : undefined}
       style={expandProps.style}
       onTransitionEnd={expandProps.onTransitionEnd}
@@ -605,7 +598,7 @@ function SelfCollapsingBody({ children }: { children: ReactNode }) {
             type="button"
             variant="outline"
             size="sm"
-            className="absolute bottom-3 left-1/2 -translate-x-1/2 bg-surface shadow-surface"
+            className="absolute bottom-3 left-1/2 -translate-x-1/2 bg-surface shadow-[var(--surface-shadow)]"
             onClick={() => setExpanded(true)}
           >
             <ChevronDown />

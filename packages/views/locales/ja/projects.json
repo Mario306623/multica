@@ -142,6 +142,7 @@
     "add": "追加",
     "add_repo": "GitHub リポジトリ",
     "add_repo_hint": "どのコンピュータでの実行でもチェックアウトされます",
+    "add_repo_single": "プロジェクトごとのリポジトリは1つです。切り替えるには現在のリポジトリを削除してください",
     "add_local": "ローカルフォルダ...",
     "add_local_hint": "このコンピュータでの実行だけが使います",
     "add_local_desktop_only": "デスクトップアプリでのみ利用できます",
@@ -207,7 +208,16 @@
     "toast_ref_update_failed": "ブランチを更新できませんでした",
     "ref_error_commit": "これはコミットで、ブランチではありません。特定のリビジョンが必要なら multica repo checkout --ref を使ってください。",
     "ref_default_label": "デフォルトブランチ",
-    "ref_running_note": "すでに進行中の実行には影響しません。"
+    "ref_running_note": "すでに進行中の実行には影響しません。",
+    "work_branch_label": "作業ブランチ",
+    "work_branch_placeholder": "例: develop",
+    "base_branch_label": "対象ブランチ",
+    "base_branch_placeholder": "例: main",
+    "branches_hint": "エージェントは作業ブランチにコミットし、マージリクエストは対象ブランチに向けて作成されます。ワークフローで使用しない場合は空欄にできます。",
+    "branches_unconfigured": "ブランチ未設定",
+    "branches_edit_tooltip": "作業/対象ブランチを編集",
+    "toast_branches_updated": "ブランチを更新しました",
+    "toast_branches_update_failed": "ブランチを更新できません"
   },
   "delete_dialog": {
     "offline_error": "オフラインです。接続を回復してから、もう一度削除してください。",

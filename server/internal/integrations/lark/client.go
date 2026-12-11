@@ -106,9 +106,7 @@ type APIClient interface {
 	// DownloadMessageResource downloads one binary resource attached to a
 	// message via GET /open-apis/im/v1/messages/{message_id}/resources/{file_key}.
 	// Type is the Open Platform resource class ("image" for image_key,
-	// "file" for file_key-backed video/file/audio). larkFetchTypeBotImage
-	// instead reads an image this app uploaded, via
-	// GET /open-apis/im/v1/images/{image_key}.
+	// "file" for file_key-backed video/file/audio).
 	DownloadMessageResource(ctx context.Context, creds InstallationCredentials, p DownloadResourceParams) (DownloadedResource, error)
 
 	// BatchGetUsers resolves a set of user open_ids to their display names

@@ -70,7 +70,6 @@ type batchLabelPlan struct {
 	add    []pgtype.UUID
 	remove []pgtype.UUID
 	clear  bool
-	byID   map[pgtype.UUID]db.IssueLabel
 }
 
 type batchPropertySet struct {
@@ -81,16 +80,9 @@ type batchPropertySet struct {
 type batchPropertyPlan struct {
 	set   []batchPropertySet
 	unset []pgtype.UUID
-	defs  map[pgtype.UUID]db.IssueProperty
 	// Advisory lock keys of the properties written, sorted so two batches
 	// over overlapping properties take them in the same order.
 	lockKeys []string
-}
-
-type batchPropertyChange struct {
-	def      db.IssueProperty
-	op       string
-	rawValue []byte
 }
 
 // resolveBatchLabelPlan validates the label operations once for the whole
@@ -104,7 +96,7 @@ func (h *Handler) resolveBatchLabelPlan(w http.ResponseWriter, r *http.Request, 
 		writeError(w, http.StatusBadRequest, fmt.Sprintf("at most %d label operations per batch update", maxBatchFieldOps))
 		return nil, false
 	}
-	plan := &batchLabelPlan{clear: ops.Clear, byID: make(map[pgtype.UUID]db.IssueLabel, len(ops.Add)+len(ops.Remove))}
+	plan := &batchLabelPlan{clear: ops.Clear}
 	seen := make(map[pgtype.UUID]bool, len(ops.Add)+len(ops.Remove))
 	resolve := func(raw string, adding bool) (pgtype.UUID, bool, bool) {
 		id, err := util.ParseUUID(raw)
@@ -134,7 +126,6 @@ func (h *Handler) resolveBatchLabelPlan(w http.ResponseWriter, r *http.Request, 
 			return id, false, false
 		}
 		seen[id] = adding
-		plan.byID[id] = label
 		return id, true, true
 	}
 	for _, raw := range ops.Add {
@@ -188,7 +179,7 @@ func (h *Handler) resolveBatchPropertyPlan(w http.ResponseWriter, r *http.Reques
 		return def, true
 	}
 
-	plan := &batchPropertyPlan{defs: make(map[pgtype.UUID]db.IssueProperty, len(ops.Set)+len(ops.Unset))}
+	plan := &batchPropertyPlan{}
 	setIDs := make(map[pgtype.UUID]bool, len(ops.Set))
 	rawIDs := make([]string, 0, len(ops.Set))
 	for raw := range ops.Set {
@@ -224,7 +215,6 @@ func (h *Handler) resolveBatchPropertyPlan(w http.ResponseWriter, r *http.Reques
 			}
 		}
 		setIDs[def.ID] = true
-		plan.defs[def.ID] = def
 		plan.set = append(plan.set, batchPropertySet{id: def.ID, raw: ops.Set[raw]})
 		plan.lockKeys = append(plan.lockKeys, "prop:"+uuidToString(def.ID))
 	}
@@ -244,7 +234,6 @@ func (h *Handler) resolveBatchPropertyPlan(w http.ResponseWriter, r *http.Reques
 			continue
 		}
 		unsetIDs[def.ID] = true
-		plan.defs[def.ID] = def
 		plan.unset = append(plan.unset, def.ID)
 	}
 	sort.Strings(plan.lockKeys)
@@ -256,9 +245,6 @@ type batchIssueWrite struct {
 	prev              db.Issue
 	labelsChanged     bool
 	propertiesChanged bool
-	addedLabels       []db.IssueLabel
-	removedLabels     []db.IssueLabel
-	propertyChanges   []batchPropertyChange
 }
 
 // writeBatchIssue applies one issue's field update, label operations and
@@ -298,12 +284,12 @@ func (h *Handler) writeBatchIssue(ctx context.Context, workspaceID pgtype.UUID, 
 		}
 	}
 	if labels != nil {
-		if out.labelsChanged, out.addedLabels, out.removedLabels, err = applyBatchLabelPlan(ctx, q, prev, labels); err != nil {
+		if out.labelsChanged, err = applyBatchLabelPlan(ctx, q, prev, labels); err != nil {
 			return out, err
 		}
 	}
 	if properties != nil {
-		if out.propertiesChanged, out.propertyChanges, err = applyBatchPropertyPlan(ctx, q, prev, properties); err != nil {
+		if out.propertiesChanged, err = applyBatchPropertyPlan(ctx, q, prev, properties); err != nil {
 			return out, err
 		}
 	}
@@ -319,16 +305,12 @@ func (h *Handler) writeBatchIssue(ctx context.Context, workspaceID pgtype.UUID, 
 	return out, nil
 }
 
-func applyBatchLabelPlan(ctx context.Context, q *db.Queries, issue db.Issue, plan *batchLabelPlan) (bool, []db.IssueLabel, []db.IssueLabel, error) {
+func applyBatchLabelPlan(ctx context.Context, q *db.Queries, issue db.Issue, plan *batchLabelPlan) (bool, error) {
 	remove := plan.remove
-	labelByID := make(map[pgtype.UUID]db.IssueLabel, len(plan.byID))
-	for k, v := range plan.byID {
-		labelByID[k] = v
-	}
 	if plan.clear {
 		current, err := q.ListLabelsByIssue(ctx, db.ListLabelsByIssueParams{IssueID: issue.ID, WorkspaceID: issue.WorkspaceID})
 		if err != nil {
-			return false, nil, nil, err
+			return false, err
 		}
 		keep := make(map[pgtype.UUID]bool, len(plan.add))
 		for _, id := range plan.add {
@@ -336,73 +318,58 @@ func applyBatchLabelPlan(ctx context.Context, q *db.Queries, issue db.Issue, pla
 		}
 		remove = nil
 		for _, label := range current {
-			labelByID[label.ID] = label
 			if !keep[label.ID] {
 				remove = append(remove, label.ID)
 			}
 		}
 	}
 	changed := false
-	var added, removed []db.IssueLabel
 	for _, id := range remove {
 		row, err := q.DetachLabelFromIssue(ctx, db.DetachLabelFromIssueParams{IssueID: issue.ID, LabelID: id, WorkspaceID: issue.WorkspaceID})
 		if err != nil {
-			return false, nil, nil, err
+			return false, err
 		}
-		if row.Changed {
-			changed = true
-			if label, ok := labelByID[id]; ok {
-				removed = append(removed, label)
-			}
-		}
+		changed = changed || row.Changed
 	}
 	for _, id := range plan.add {
 		row, err := q.AttachLabelToIssue(ctx, db.AttachLabelToIssueParams{IssueID: issue.ID, LabelID: id, WorkspaceID: issue.WorkspaceID})
 		if err != nil {
-			return false, nil, nil, err
+			return false, err
 		}
-		if row.Changed {
-			changed = true
-			if label, ok := labelByID[id]; ok {
-				added = append(added, label)
-			}
-		}
+		changed = changed || row.Changed
 	}
-	return changed, added, removed, nil
+	return changed, nil
 }
 
-func applyBatchPropertyPlan(ctx context.Context, q *db.Queries, issue db.Issue, plan *batchPropertyPlan) (bool, []batchPropertyChange, error) {
+func applyBatchPropertyPlan(ctx context.Context, q *db.Queries, issue db.Issue, plan *batchPropertyPlan) (bool, error) {
 	// Value writes bump the revision only when the stored value changes.
 	current, err := q.GetIssue(ctx, issue.ID)
 	if err != nil {
-		return false, nil, err
+		return false, err
 	}
 	revision := current.Revision
 	changed := false
-	var changes []batchPropertyChange
-	note := func(updated db.Issue) bool {
-		didChange := updated.Revision != revision
-		if didChange {
+	note := func(updated db.Issue) {
+		if updated.Revision != revision {
 			changed = true
 		}
 		revision = updated.Revision
-		return didChange
 	}
 
 	for _, s := range plan.set {
 		def, err := q.GetIssueProperty(ctx, db.GetIssuePropertyParams{ID: s.id, WorkspaceID: issue.WorkspaceID})
 		if err != nil {
 			if errors.Is(err, pgx.ErrNoRows) {
-				return false, nil, &batchSkipError{code: "invalid_value", message: "the property was deleted while this request was in flight"}
+				return false, &batchSkipError{code: "invalid_value", message: "the property was deleted while this request was in flight"}
 			}
-			return false, nil, err
+			return false, err
 		}
 		if def.ArchivedAt.Valid {
-			return false, nil, &batchSkipError{code: "invalid_value", message: fmt.Sprintf("property %q was archived while this request was in flight", def.Name)}
+			return false, &batchSkipError{code: "invalid_value", message: fmt.Sprintf("property %q was archived while this request was in flight", def.Name)}
 		}
 		value, err := validatePropertyValue(def, s.raw)
 		if err != nil {
-			return false, nil, &batchSkipError{code: "invalid_value", message: fmt.Sprintf("property %q: %s", def.Name, err.Error())}
+			return false, &batchSkipError{code: "invalid_value", message: fmt.Sprintf("property %q: %s", def.Name, err.Error())}
 		}
 		updated, err := q.SetIssuePropertyValue(ctx, db.SetIssuePropertyValueParams{
 			ID:          issue.ID,
@@ -412,13 +379,11 @@ func applyBatchPropertyPlan(ctx context.Context, q *db.Queries, issue db.Issue, 
 		})
 		if err != nil {
 			if isCheckViolation(err) {
-				return false, nil, &batchSkipError{code: "properties_too_large", message: "issue properties would exceed the 16KB size limit"}
+				return false, &batchSkipError{code: "properties_too_large", message: "issue properties would exceed the 16KB size limit"}
 			}
-			return false, nil, err
+			return false, err
 		}
-		if note(updated) {
-			changes = append(changes, batchPropertyChange{def: def, op: "set", rawValue: value})
-		}
+		note(updated)
 	}
 	for _, id := range plan.unset {
 		updated, err := q.DeleteIssuePropertyValue(ctx, db.DeleteIssuePropertyValueParams{
@@ -427,13 +392,9 @@ func applyBatchPropertyPlan(ctx context.Context, q *db.Queries, issue db.Issue, 
 			Key:         uuidToString(id),
 		})
 		if err != nil {
-			return false, nil, err
+			return false, err
 		}
-		if note(updated) {
-			if def, ok := plan.defs[id]; ok {
-				changes = append(changes, batchPropertyChange{def: def, op: "cleared"})
-			}
-		}
+		note(updated)
 	}
-	return changed, changes, nil
+	return changed, nil
 }

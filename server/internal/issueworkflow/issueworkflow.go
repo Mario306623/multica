@@ -777,6 +777,11 @@ type BriefInput struct {
 	// The zero value renders the status map, whose rules the runtime brief
 	// states (MUL-9913). LegacyRuntimeRules implies the command list.
 	StepCommands bool
+	// Repo is the project's attached git repository, used to resolve the
+	// {{repo_url}} / {{work_branch}} / {{base_branch}} placeholders in step
+	// instructions. Nil leaves them verbatim (a run that needs them is never
+	// dispatched while unresolved).
+	Repo *ProjectRepo
 }
 
 // Brief renders what an agent reads about the issue's project workflow: the
@@ -845,7 +850,7 @@ func Brief(in BriefInput) string {
 		} else {
 			fmt.Fprintf(&b, "You are handling the %q step of %s.\n", name(in.StatusKey), in.IssueIdentifier)
 		}
-		writeStepInstructions(&b, step)
+		writeStepInstructions(&b, in, step)
 	}
 	b.WriteString("\nStatuses in this workflow:\n")
 	for _, s := range in.Workflow.Steps {
@@ -950,8 +955,8 @@ func writeTerminalIntro(b *strings.Builder, in BriefInput) {
 		in.IssueIdentifier, statusLabel(in.statusName(in.StatusKey), in.StatusKey))
 }
 
-func writeStepInstructions(b *strings.Builder, step Step) {
-	instructions := briefText(step.Instructions)
+func writeStepInstructions(b *strings.Builder, in BriefInput, step Step) {
+	instructions := briefText(ResolveRepoPlaceholders(step.Instructions, in.Repo))
 	if instructions == "" {
 		return
 	}

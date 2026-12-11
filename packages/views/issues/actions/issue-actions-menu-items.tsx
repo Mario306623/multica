@@ -34,7 +34,7 @@ import {
 import { useIssueDeletion } from "@multica/core/issues/use-issue-deletion";
 import { useIsGuest } from "@multica/core/permissions";
 import type { AgentTask, Issue } from "@multica/core/types";
-import { quickActionListOptions } from "@multica/core/quick-actions";
+import { applicableQuickActions, quickActionListOptions } from "@multica/core/quick-actions";
 import { resolveWorkdirCopyTarget } from "@multica/core/issues";
 import { todayDateOnly, addDaysDateOnly, formatDateOnly } from "@multica/core/issues/date";
 import { agentTaskSnapshotOptions } from "@multica/core/agents";
@@ -52,6 +52,7 @@ import { useIssueStatusOptions } from "../utils/status-options";
 import { useStatusLabel } from "../utils/status-label";
 import { issueTasksOptions } from "@multica/core/issues/queries";
 import { StatusIcon } from "../components/status-icon";
+import { StageAdvanceMenuItems } from "../components/stage-advance-section";
 import { PriorityIcon } from "../components/priority-icon";
 import { selectIssueTasks } from "../surface/activity";
 import { AssigneePickerPanel } from "../components/pickers";
@@ -232,7 +233,10 @@ export function IssueActionsMenuItems({
             <Plus className="h-3.5 w-3.5" />
             {t(($) => $.actions.create_sub_issue)}
           </P.Item>
-          <QuickActionsSub issueId={issue.id} primitives={P} />
+          <QuickActionsSub issueId={issue.id} issueStatus={issue.status} primitives={P} />
+          {/* One-click accept/reject for issues parked on a human workflow
+              step; renders nothing on other steps. */}
+          <StageAdvanceMenuItems issue={issue} primitives={P} />
 
           <P.Separator />
         </>
@@ -590,15 +594,15 @@ function AssigneeName({ issue }: { issue: Issue }) {
 }
 
 /** The workspace's quick actions, run against this issue on pick — the same
- *  catalog the issue sidebar and the command palette offer. Renders nothing
- *  when the workspace has none. */
-function QuickActionsSub({ issueId, primitives: P }: { issueId: string; primitives: MenuPrimitives }) {
+ *  catalog the issue sidebar and the command palette offer, narrowed to the
+ *  ones scoped to this status. Renders nothing when the workspace has none. */
+function QuickActionsSub({ issueId, issueStatus, primitives: P }: { issueId: string; issueStatus?: string; primitives: MenuPrimitives }) {
   const { t } = useT("issues");
   const wsId = useWorkspaceId();
   const { data } = useQuery(quickActionListOptions(wsId));
   const quickActions = useMemo(
-    () => (data ?? []).filter((action) => action.status === "active"),
-    [data],
+    () => applicableQuickActions((data ?? []).filter((action) => action.status === "active"), issueStatus),
+    [data, issueStatus],
   );
   const run = useQuickActionRunner(issueId);
   if (quickActions.length === 0) return null;

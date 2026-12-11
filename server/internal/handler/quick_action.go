@@ -12,7 +12,6 @@ import (
 
 	"github.com/go-chi/chi/v5"
 	"github.com/jackc/pgx/v5/pgtype"
-	"github.com/multica-ai/multica/server/internal/fieldlimit"
 	"github.com/multica-ai/multica/server/internal/logger"
 	"github.com/multica-ai/multica/server/internal/util"
 	db "github.com/multica-ai/multica/server/pkg/db/generated"
@@ -36,6 +35,12 @@ import (
 //     removed: it made two people looking at one issue see different sidebars
 //     with no explanation, which is harder to debug than a button that says
 //     why it refused.
+//   - The sidebar is filtered by STATUS scoping (`status_keys`) and by nothing
+//     else. That is not a reversal of the rule above: an issue's status is one
+//     value every viewer of the issue agrees on, so hiding a stage-specific
+//     button cannot split two people's sidebar the way per-viewer permission
+//     did. Run and Render refuse a mismatched status anyway, so a stale client
+//     cache cannot act on the wrong stage.
 //   - `visibility` is the author's stated intent, not an authorization
 //     decision. A `public` action may only bind a target every member can invoke,
 //     so it is runnable by construction; the run-time gate still has the final
@@ -54,6 +59,11 @@ const (
 	maxQuickActionNameLen             = 32
 	maxQuickActionDescriptionLen      = 200
 	maxQuickActionPromptLen           = 4000
+	// maxQuickActionStatusKeys bounds the scoping list. A workspace has at most
+	// a handful of live statuses, so anyone wanting more than this is listing
+	// statuses to hide a button rather than describing a stage, which the
+	// `status` field (active/archived) already covers.
+	maxQuickActionStatusKeys = 12
 )
 
 // quickActionTemplateTokenRe catches any `{{...}}` in a prompt.
@@ -84,23 +94,38 @@ var quickActionTemplateTokenRe = regexp.MustCompile(`\{\{[^}]*\}\}`)
 // reaches nobody, so a prompt may legitimately point at related work.
 var quickActionSideEffectMentionRe = regexp.MustCompile(`mention://(agent|squad|member|all)/`)
 
+// quickActionStatusKeyPattern mirrors the issue_status.key CHECK constraint and
+// its Go guard in server/internal/issuestatus, which cannot be reused directly:
+// ValidateKey rejects built-in keys like `in_review`, and scoping an action to a
+// built-in status is the feature's main use.
+//
+// Matching the storage shape matters more than being strict. A key that could
+// never equal issue.status would make an action invisible on every issue with no
+// way to tell "typo" from "status was deleted".
+var quickActionStatusKeyPattern = regexp.MustCompile(`^[a-z0-9][a-z0-9_]{0,31}$`)
+
 // Types
 
 type QuickActionResponse struct {
-	ID           string  `json:"id"`
-	WorkspaceID  string  `json:"workspace_id"`
-	Name         string  `json:"name"`
-	Description  string  `json:"description"`
-	AssigneeType string  `json:"assignee_type"`
-	AssigneeID   string  `json:"assignee_id"`
-	Prompt       string  `json:"prompt"`
-	Visibility   string  `json:"visibility"`
-	Status       string  `json:"status"`
-	LastUsedAt   *string `json:"last_used_at"`
-	UseCount     int64   `json:"use_count"`
-	CreatedByID  string  `json:"created_by_id"`
-	CreatedAt    string  `json:"created_at"`
-	UpdatedAt    string  `json:"updated_at"`
+	ID           string `json:"id"`
+	WorkspaceID  string `json:"workspace_id"`
+	Name         string `json:"name"`
+	Description  string `json:"description"`
+	AssigneeType string `json:"assignee_type"`
+	AssigneeID   string `json:"assignee_id"`
+	Prompt       string `json:"prompt"`
+	Visibility   string `json:"visibility"`
+	Status       string `json:"status"`
+	// StatusKeys scopes the action to specific issue statuses. Empty means every
+	// status, which is every row written before migration 763. Clients drop the
+	// actions that do not match the issue in front of them; Run and Render
+	// enforce it too.
+	StatusKeys  []string `json:"status_keys"`
+	LastUsedAt  *string  `json:"last_used_at"`
+	UseCount    int64    `json:"use_count"`
+	CreatedByID string   `json:"created_by_id"`
+	CreatedAt   string   `json:"created_at"`
+	UpdatedAt   string   `json:"updated_at"`
 
 	// Target identity, for display. Always populated when the target resolves:
 	// a `public` action binds a publicly-invocable agent whose name everyone
@@ -117,12 +142,13 @@ type QuickActionResponse struct {
 }
 
 type CreateQuickActionRequest struct {
-	Name         string `json:"name"`
-	Description  string `json:"description"`
-	AssigneeType string `json:"assignee_type"`
-	AssigneeID   string `json:"assignee_id"`
-	Prompt       string `json:"prompt"`
-	Visibility   string `json:"visibility"`
+	Name         string   `json:"name"`
+	Description  string   `json:"description"`
+	AssigneeType string   `json:"assignee_type"`
+	AssigneeID   string   `json:"assignee_id"`
+	Prompt       string   `json:"prompt"`
+	Visibility   string   `json:"visibility"`
+	StatusKeys   []string `json:"status_keys"`
 }
 
 type UpdateQuickActionRequest struct {
@@ -133,6 +159,10 @@ type UpdateQuickActionRequest struct {
 	Prompt       *string `json:"prompt"`
 	Visibility   *string `json:"visibility"`
 	Status       *string `json:"status"`
+	// StatusKeys is a pointer so the three states the UI needs stay distinct:
+	// absent (nil) leaves the scoping alone, `[]` clears it back to "any
+	// status", a list replaces it.
+	StatusKeys *[]string `json:"status_keys"`
 }
 
 type ListQuickActionsResponse struct {
@@ -193,6 +223,59 @@ func normalizeQuickActionVisibility(raw string) (string, error) {
 		return "", fmt.Errorf("visibility must be \"public\" or \"private\"")
 	}
 	return v, nil
+}
+
+// normalizeQuickActionStatusKeys canonicalises a status scoping list before
+// persisting: trim, lowercase, drop blanks, collapse duplicates, validate each
+// key against the storage shape.
+//
+// It always returns a non-nil slice, because the column is NOT NULL and "no
+// statuses" is a real value meaning "any status". Callers that must tell
+// "field absent" from "field emptied" do it on the request pointer, not here.
+//
+// Whether the key EXISTS in this workspace is deliberately not checked. Statuses
+// are edited independently of the actions that reference them, and a hard
+// reference would turn renaming or archiving a status into a failed write on
+// every action that named it. A key that no longer matches anything degrades to
+// "the action is hidden", which is the safe direction: the alternative error is
+// a button that fires on every issue.
+func normalizeQuickActionStatusKeys(in []string) ([]string, error) {
+	seen := make(map[string]struct{}, len(in))
+	out := make([]string, 0, len(in))
+	for _, raw := range in {
+		key := strings.ToLower(strings.TrimSpace(raw))
+		if key == "" {
+			continue
+		}
+		if !quickActionStatusKeyPattern.MatchString(key) {
+			return nil, fmt.Errorf("status key %q must be 1-32 characters of lowercase letters, digits or underscore, starting with a letter or digit", key)
+		}
+		if _, dup := seen[key]; dup {
+			continue
+		}
+		seen[key] = struct{}{}
+		out = append(out, key)
+	}
+	if len(out) > maxQuickActionStatusKeys {
+		return nil, fmt.Errorf("at most %d status keys per quick action", maxQuickActionStatusKeys)
+	}
+	return out, nil
+}
+
+// quickActionAppliesToStatus is the single match rule the run gate and the
+// client-side filter (applicableQuickActions in packages/core/quick-actions)
+// agree on: an empty scope is unscoped, otherwise the issue's status key must be
+// one of the listed keys.
+func quickActionAppliesToStatus(qa db.QuickAction, issueStatus string) bool {
+	if len(qa.StatusKeys) == 0 {
+		return true
+	}
+	for _, key := range qa.StatusKeys {
+		if key == issueStatus {
+			return true
+		}
+	}
+	return false
 }
 
 // Target resolution
@@ -368,6 +451,13 @@ func quickActionToResponseFrom(qa db.QuickAction, cat quickActionCatalog) QuickA
 // baseQuickActionResponse maps the stored columns. Target metadata is layered
 // on by whichever resolver the caller used.
 func baseQuickActionResponse(qa db.QuickAction) QuickActionResponse {
+	// A nil slice would serialize as `null` where the contract is an array; the
+	// driver can hand back nil for the column even though it is NOT NULL with an
+	// empty-array default.
+	statusKeys := qa.StatusKeys
+	if statusKeys == nil {
+		statusKeys = []string{}
+	}
 	return QuickActionResponse{
 		ID:           uuidToString(qa.ID),
 		WorkspaceID:  uuidToString(qa.WorkspaceID),
@@ -378,6 +468,7 @@ func baseQuickActionResponse(qa db.QuickAction) QuickActionResponse {
 		Prompt:       qa.Prompt,
 		Visibility:   qa.Visibility,
 		Status:       qa.Status,
+		StatusKeys:   statusKeys,
 		LastUsedAt:   timestampToPtr(qa.LastUsedAt),
 		UseCount:     qa.UseCount,
 		CreatedByID:  uuidToString(qa.CreatedByID),
@@ -575,6 +666,11 @@ func (h *Handler) CreateQuickAction(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
+	statusKeys, err := normalizeQuickActionStatusKeys(req.StatusKeys)
+	if err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
 	if !h.validateQuickActionBinding(w, r, req.AssigneeType, assigneeUUID, wsUUID, visibility) {
 		return
 	}
@@ -593,6 +689,7 @@ func (h *Handler) CreateQuickAction(w http.ResponseWriter, r *http.Request) {
 		AssigneeID:    assigneeUUID,
 		Prompt:        prompt,
 		Visibility:    visibility,
+		StatusKeys:    statusKeys,
 		CreatedByType: "member",
 		CreatedByID:   parseUUID(userID),
 	})
@@ -718,6 +815,16 @@ func (h *Handler) UpdateQuickAction(w http.ResponseWriter, r *http.Request) {
 		}
 		params.Status = pgtype.Text{String: *req.Status, Valid: true}
 	}
+	if req.StatusKeys != nil {
+		statusKeys, err := normalizeQuickActionStatusKeys(*req.StatusKeys)
+		if err != nil {
+			writeError(w, http.StatusBadRequest, err.Error())
+			return
+		}
+		// A non-nil slice reaches COALESCE as `{}` rather than NULL, so clearing
+		// the scope back to "any status" actually writes.
+		params.StatusKeys = statusKeys
+	}
 
 	qa, err := h.Queries.UpdateQuickAction(r.Context(), params)
 	if err != nil {
@@ -821,6 +928,12 @@ func (h *Handler) RenderQuickAction(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
+	// Same status gate as the run path, so a preview cannot offer text the send
+	// would refuse.
+	if !quickActionAppliesToStatus(qa, issue.Status) {
+		h.writeDispatchBlocked(w, http.StatusConflict, ReasonIssueStatusNotApplicable)
+		return
+	}
 
 	target := h.resolveQuickActionTarget(r.Context(), qa)
 	if !target.Found {
@@ -844,9 +957,10 @@ func (h *Handler) RenderQuickAction(w http.ResponseWriter, r *http.Request) {
 // then hands off to the standard comment trigger path.
 //
 // This is the ONLY place invoke permission is checked. The list endpoint hides
-// nothing beyond `private` ownership, so a member may well click an action
-// they cannot run; that returns a structured 403 the client renders as a
-// dialog, which is more informative than a button that silently was not there.
+// nothing beyond `private` ownership and the action's own status scope, so a
+// member may well click an action they cannot run; that returns a structured
+// 403 the client renders as a dialog, which is more informative than a button
+// that silently was not there.
 //
 // The success response is a CommentResponse carrying trigger_outcomes,
 // identical in shape to POST /comments — so the client reuses one result
@@ -872,6 +986,18 @@ func (h *Handler) RunQuickAction(w http.ResponseWriter, r *http.Request) {
 	}
 	if qa.Status != "active" {
 		writeError(w, http.StatusBadRequest, "quick action is archived")
+		return
+	}
+	// Status scoping. Clients hide a non-applicable action, so this is the
+	// backstop for a stale catalog, the CLI, and anything else reaching the
+	// endpoint directly — the same reasoning as the triage gate below, and 409
+	// with a reason code rather than a 400 because neither the action nor the
+	// issue is wrong, they are just at the wrong stage.
+	//
+	// Checked before the target resolution and the comment write: an action
+	// scoped to a later stage must not leave a comment behind when it refuses.
+	if !quickActionAppliesToStatus(qa, issue.Status) {
+		h.writeDispatchBlocked(w, http.StatusConflict, ReasonIssueStatusNotApplicable)
 		return
 	}
 	// A quick action carries its OWN configured target, so under the "derived vs
@@ -904,11 +1030,6 @@ func (h *Handler) RunQuickAction(w http.ResponseWriter, r *http.Request) {
 	}
 
 	body := sanitizeNullBytes(buildQuickActionBody(qa, target))
-	// The prompt limit keeps a body well under this today; the check keeps it
-	// so if either limit moves.
-	if writeIfFieldTooLong(w, fieldlimit.CheckCommentContent(body, "")) {
-		return
-	}
 
 	created, err := h.Queries.CreateComment(r.Context(), db.CreateCommentParams{
 		ID:          dbid.NewV7(),

@@ -31,6 +31,8 @@ import { QuickActionDemo } from "@/components/demos/quick-action-demo";
 
 选择**无目标**的操作会发布预设消息，不 @任何人，适合保存检查清单或常用回复。
 
+通过**显示状态**可以把操作限定在几个任务状态上。限定后，操作只会出现在处于这些状态的任务里，阶段性的请求（例如「确认客户已验收」）就不会出现在刚创建的任务上。没有限定的操作在所有任务上都会出现。
+
 ## 创建快捷操作
 
 <Steps>
@@ -47,6 +49,11 @@ import { QuickActionDemo } from "@/components/demos/quick-action-demo";
 <Step>
 
 选择**仅自己**使用，或选择**团队**分享给工作区。创建和管理团队操作需要 `owner` 或 `admin` 权限，成员请选择**仅自己**。
+
+</Step>
+<Step>
+
+在**显示状态**中选择这个请求适用于哪些状态；不选就表示所有任务都可以使用它。
 
 </Step>
 <Step>
@@ -69,7 +76,7 @@ import { QuickActionDemo } from "@/components/demos/quick-action-demo";
 
 在**设置 → 快捷操作**中可以编辑、归档或恢复操作。暂时不用、以后可能还要用的，归档即可。删除会移除保存好的操作，已经发表的评论和历史运行记录仍然保留。
 
-还没有你能看到的个人或团队操作时，任务侧栏不显示快捷操作区域。侧栏不按调用权限过滤，点击后才检查权限。
+还没有你能看到的个人或团队操作时，任务侧栏不显示快捷操作区域。侧栏不按调用权限过滤，点击后才检查权限。侧栏会按任务状态过滤：限定了其他状态的操作不会出现在这里，服务端也会拒绝执行，因此一份过期的列表无法发出属于别的阶段的请求。
 
 点击后提示无法执行时，请管理员检查这条操作的执行者和调用权限。智能体所在的电脑离线时，工作要等它上线才会开始，排查方法见[故障排查](/troubleshooting)。
 
@@ -80,11 +87,12 @@ import { QuickActionDemo } from "@/components/demos/quick-action-demo";
 ```bash
 multica quick-action list
 multica quick-action create --name "代码审查" --agent Reviewer --prompt-file ./review.md
+multica quick-action create --name "确认验收" --agent Reviewer --prompt-file ./accept.md --status-keys in_review,releasing
 multica quick-action run "代码审查" MUL-123 --dry-run
 multica quick-action run "代码审查" MUL-123
 ```
 
-快捷操作支持通过 UUID、唯一 UUID 前缀或精确名称（不区分大小写）指定。`--dry-run` 只预览渲染后的评论内容，不会实际发布。创建、更新、归档、恢复和删除操作仅限真人成员执行（`--visibility` 默认为 `private`，设为 `public` 需要工作区 `owner` 或 `admin` 权限）。完整子命令与参数见[使用 CLI](/cli)。
+快捷操作支持通过 UUID、唯一 UUID 前缀或精确名称（不区分大小写）指定。`--dry-run` 只预览渲染后的评论内容，不会实际发布。`--status-keys` 接受逗号分隔的状态 key，把操作限定在这些状态的任务上；再次传入空值即可取消限定。创建、更新、归档、恢复和删除操作仅限真人成员执行（`--visibility` 默认为 `private`，设为 `public` 需要工作区 `owner` 或 `admin` 权限）。完整子命令与参数见[使用 CLI](/cli)。
 
 ## 相关指引
 

@@ -4,6 +4,11 @@
 -- Permission to actually RUN an action is decided only at run time, so this
 -- query does no permission work at all.
 --
+-- `status_keys` is NOT filtered here: this endpoint has no issue to compare
+-- against. Clients drop the actions that do not apply to the issue in front of
+-- them (applicableQuickActions in packages/core/quick-actions), and the run
+-- endpoint refuses them, so a stale catalog cannot act on the wrong stage.
+--
 -- Ordering is use_count DESC everywhere — the list's job is to answer "what
 -- does this workspace actually use". LOWER(name) breaks ties so equal counts
 -- never render in random order.
@@ -24,7 +29,7 @@ WHERE workspace_id = $1 AND status = 'active';
 -- name: CreateQuickAction :one
 INSERT INTO quick_action (
     workspace_id, name, description, assignee_type, assignee_id, prompt,
-    visibility, created_by_type, created_by_id
+    visibility, status_keys, created_by_type, created_by_id
 ) VALUES (
     sqlc.arg('workspace_id')::uuid,
     sqlc.arg('name')::text,
@@ -33,6 +38,7 @@ INSERT INTO quick_action (
     sqlc.arg('assignee_id')::uuid,
     sqlc.arg('prompt')::text,
     sqlc.arg('visibility')::text,
+    sqlc.arg('status_keys')::text[],
     sqlc.arg('created_by_type')::text,
     sqlc.arg('created_by_id')::uuid
 )
@@ -51,6 +57,7 @@ UPDATE quick_action SET
     prompt = COALESCE(sqlc.narg('prompt'), prompt),
     visibility = COALESCE(sqlc.narg('visibility'), visibility),
     status = COALESCE(sqlc.narg('status'), status),
+    status_keys = COALESCE(sqlc.narg('status_keys')::text[], status_keys),
     updated_at = now()
 WHERE id = $1 AND workspace_id = $2
 RETURNING *;

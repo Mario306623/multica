@@ -2,17 +2,14 @@
 
 import { useEffect, useRef } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { toast } from "sonner";
 import { useCommandBarContextStore } from "@multica/core/command-bar";
-import { issueRouteRef, useCurrentWorkspace, useWorkspacePaths } from "@multica/core/paths";
+import { useCurrentWorkspace } from "@multica/core/paths";
 import { useAuthStore } from "@multica/core/auth";
-import { quickActionListOptions } from "@multica/core/quick-actions";
+import { applicableQuickActions, quickActionListOptions } from "@multica/core/quick-actions";
 import { memberListOptions } from "@multica/core/workspace/queries";
 import { getShortcut, shortcutMatchesEvent, type ShortcutActionId } from "@multica/core/shortcuts";
-import { copyText } from "@multica/ui/lib/clipboard";
 import { isPageShortcutEvent } from "../common/page-shortcut";
 import { composerFocusFor } from "../issues/components/composer-focus";
-import { useNavigation } from "../navigation";
 import { useT } from "../i18n";
 import { issueTargetFromContexts } from "./issue-target";
 import { stripEllipsis } from "./matching";
@@ -31,19 +28,12 @@ const PICKER_PAGES = {
 } as const satisfies Partial<Record<ShortcutActionId, PickerPageType>>;
 
 type PickerVerb = keyof typeof PICKER_PAGES;
-type IssueVerb =
-  | PickerVerb
-  | "runIssueQuickAction"
-  | "replyToIssue"
-  | "copyIssueLink"
-  | "copyIssueId";
+type IssueVerb = PickerVerb | "runIssueQuickAction" | "replyToIssue";
 
 const ISSUE_VERBS: readonly IssueVerb[] = [
   ...(Object.keys(PICKER_PAGES) as PickerVerb[]),
   "runIssueQuickAction",
   "replyToIssue",
-  "copyIssueLink",
-  "copyIssueId",
 ];
 
 /**
@@ -58,9 +48,6 @@ const ISSUE_VERBS: readonly IssueVerb[] = [
  */
 export function IssueShortcuts() {
   const { t } = useT("search");
-  const { t: tIssues } = useT("issues");
-  const navigation = useNavigation();
-  const paths = useWorkspacePaths();
   // Mounted with the closed palette on every page, before the workspace may
   // have resolved.
   const wsId = useCurrentWorkspace()?.id ?? "";
@@ -73,38 +60,28 @@ export function IssueShortcuts() {
   // A guest (MUL-9420) only comments, and the server refuses its quick-action
   // reads, so field verbs wait until the role is known to be a member's.
   const canEdit = role !== null && role !== "guest";
-  const onSingleIssue = useCommandBarContextStore(
-    (s) => issueTargetFromContexts(s.entries.map((entry) => entry.context))?.kind === "single",
-  );
+  // A selector returning a primitive (the status key) rather than the target
+  // object, so the store comparison stays referentially cheap.
+  const singleIssueStatus = useCommandBarContextStore((s) => {
+    const target = issueTargetFromContexts(s.entries.map((entry) => entry.context));
+    return target?.kind === "single" ? target.issue.status : undefined;
+  });
+  const onSingleIssue = singleIssueStatus !== undefined;
   const { data: quickActions = [] } = useQuery({
     ...quickActionListOptions(wsId),
     enabled: canEdit && onSingleIssue,
   });
-  const hasQuickActions = quickActions.some((action) => action.status === "active");
+  // Narrowed to this issue's status so the verb leaves the key alone — and keeps
+  // whatever else that key means on the page — when nothing applies here.
+  const hasQuickActions =
+    applicableQuickActions(
+      quickActions.filter((action) => action.status === "active"),
+      singleIssueStatus,
+    ).length > 0;
 
   const actionFor = (verb: IssueVerb, target: IssueTarget): (() => void) | null => {
     const single = target.kind === "single" ? target.issue : null;
     if (verb === "replyToIssue") return single ? composerFocusFor(single.id) : null;
-    if (verb === "copyIssueLink") {
-      if (!single) return null;
-      return () => {
-        const url = navigation.getShareableUrl(paths.issueDetail(issueRouteRef(single)));
-        void copyText(url).then((ok) => {
-          if (ok) toast.success(tIssues(($) => $.detail.link_copied));
-          else toast.error(tIssues(($) => $.detail.link_copy_failed));
-        });
-      };
-    }
-    if (verb === "copyIssueId") {
-      if (!single?.identifier) return null;
-      const identifier = single.identifier;
-      return () => {
-        void copyText(identifier).then((ok) => {
-          if (ok) toast.success(t(($) => $.toast.copied_identifier, { identifier }));
-          else toast.error(tIssues(($) => $.detail.link_copy_failed));
-        });
-      };
-    }
     if (!canEdit) return null;
     const crumb =
       target.kind === "single"

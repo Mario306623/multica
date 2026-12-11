@@ -77,7 +77,7 @@ function NameCell({ autopilot }: { autopilot: Autopilot }) {
                   ? t(($) => $.status.paused_project_archived)
                   : t(($) => $.status.paused)
             }
-            className="flex shrink-0 items-center text-warning"
+            className="flex shrink-0 items-center text-amber-500"
           >
             <Pause className="size-3" />
           </span>
@@ -139,13 +139,13 @@ function runStatusDotClass(status: string | null | undefined): string {
   switch (status) {
     case "completed":
     case "issue_created":
-      return "bg-success";
+      return "bg-emerald-500";
     case "failed":
-      return "bg-destructive";
+      return "bg-red-500";
     case "skipped":
-      return "bg-warning";
+      return "bg-amber-500";
     case "running":
-      return "bg-info";
+      return "bg-blue-500";
     default:
       return "bg-muted-foreground/40";
   }

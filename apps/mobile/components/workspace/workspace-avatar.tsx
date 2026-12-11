@@ -2,7 +2,8 @@
  * Mobile WorkspaceAvatar. Mirrors packages/views/workspace/workspace-avatar.tsx:
  * a resolved avatar_url renders as a rounded-square logo image; otherwise the
  * workspace's initial letter sits in a muted tile. Same fallback semantics as
- * web/desktop so a workspace looks identical across clients.
+ * web/desktop so a workspace looks identical across clients (apps/mobile/CLAUDE.md
+ * behavioral-parity rule).
  *
  * URL resolution goes through resolveAttachmentUrl — the mobile mirror of
  * core's resolvePublicFileUrl — because avatar_url comes back as a server-

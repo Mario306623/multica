@@ -154,10 +154,7 @@
     "agent": "Agente",
     "autopilot": "Automatización",
     "squad": "Squad",
-    "member": "Miembro",
-    "doc": "Documento",
-    "chat": "Chat",
-    "view": "Vista"
+    "member": "Miembro"
   },
   "footer": {
     "navigate": "Navegar",

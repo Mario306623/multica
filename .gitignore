@@ -53,9 +53,6 @@ server/multica
 # Test artifacts
 test-results/
 apps/web/test-results/
-playwright-report/
-blob-report/
-playwright/.cache/
 
 # context (agent workspace)
 .context
@@ -66,15 +63,13 @@ playwright/.cache/
 # local settings
 .claude/
 .tool-versions
-.vscode/
-.cursor/
+.qoder/
 
 # feature tracking
 _features/
 
 # runtime
 *.pid
-.eslintcache
 
 # platform specific
 *.dmg
@@ -89,7 +84,5 @@ data/
 __pycache__/
 *.pyc
 perf-report/
-.venv/
-venv/
 # The production example is a tracked template; `.env*` above would hide it.
 !apps/mobile/.env.production.example

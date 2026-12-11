@@ -11,8 +11,9 @@
  *   - reconnect       → invalidate project list (we may have missed
  *                       create/delete events while disconnected).
  *
- * Every event with a full payload patches the cache directly to avoid redundant
- * cellular refetches.
+ * Per the patch-over-invalidate rule in apps/mobile/CLAUDE.md "Realtime →
+ * Patch over invalidate (cellular-data rule)", every event with a full
+ * payload patches the cache directly.
  */
 import { useQueryClient } from "@tanstack/react-query";
 import { projectKeys } from "@/data/queries/projects";

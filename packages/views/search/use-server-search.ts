@@ -1,7 +1,6 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { useCurrentWorkspace } from "@multica/core/paths";
 import type { SearchIssueResult, SearchProjectResult } from "@multica/core/types";
 import { isLocalSearchReady, searchIssues, searchProjects } from "@multica/core/search-index";
 
@@ -20,19 +19,6 @@ export interface SearchResults {
 export const NO_RESULTS: SearchResults = { query: "", issues: [], projects: [] };
 
 /**
- * Whether a trimmed query is a full identifier in this workspace ("MUL-123").
- * The server answers those with one indexed read, so they skip the debounce;
- * a partial one ("MUL-") is among the costliest text searches and keeps it.
- */
-export function isWorkspaceIdentifier(q: string, prefix: string | undefined): boolean {
-  if (!prefix) return false;
-  const head = `${prefix}-`;
-  if (q.length <= head.length || q.slice(0, head.length).toUpperCase() !== head.toUpperCase()) return false;
-  const digits = q.slice(head.length);
-  return /^\d{1,9}$/.test(digits) && Number(digits) > 0;
-}
-
-/**
  * Issue (and optionally project) search for the palette. An empty query
  * clears the results without a request.
  */
@@ -43,7 +29,6 @@ export function useServerSearch(query: string, options: { projects: boolean }) {
   const debounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const abortRef = useRef<AbortController | null>(null);
   const q = query.trim();
-  const issuePrefix = useCurrentWorkspace()?.issue_prefix;
 
   useEffect(() => {
     if (debounceRef.current) clearTimeout(debounceRef.current);
@@ -57,8 +42,8 @@ export function useServerSearch(query: string, options: { projects: boolean }) {
 
     setIsLoading(true);
     // The debounce spares the server a request per keystroke; the local index
-    // and a full identifier answer in milliseconds, so they search at once.
-    const delay = isLocalSearchReady() || isWorkspaceIdentifier(q, issuePrefix) ? 0 : 300;
+    // answers in milliseconds, so it searches on every keystroke.
+    const delay = isLocalSearchReady() ? 0 : 300;
     debounceRef.current = setTimeout(async () => {
       const controller = new AbortController();
       abortRef.current = controller;
@@ -83,7 +68,7 @@ export function useServerSearch(query: string, options: { projects: boolean }) {
         }
       }
     }, delay);
-  }, [q, withProjects, issuePrefix]);
+  }, [q, withProjects]);
 
   useEffect(
     () => () => {

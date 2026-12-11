@@ -20,7 +20,7 @@ import { takeInboxBarAction } from "@multica/core/inbox/auto-archive";
 import { useModalStore } from "@multica/core/modals";
 import { projectListOptions } from "@multica/core/projects/queries";
 import { selectableProjects } from "@multica/core/projects";
-import { quickActionListOptions } from "@multica/core/quick-actions";
+import { applicableQuickActions, quickActionListOptions } from "@multica/core/quick-actions";
 import type { Issue, IssuePriority, Label } from "@multica/core/types";
 import { StatusIcon } from "../../issues/components/status-icon";
 import { PriorityIcon } from "../../issues/components/priority-icon";
@@ -547,7 +547,7 @@ export function IssueQuickActionPage({ issue, query }: { issue: Issue; query: st
   const { data = [] } = useQuery(quickActionListOptions(wsId));
   const run = useQuickActionRunner(issue.id);
   const actions = filterByLabel(
-    data.filter((action) => action.status === "active"),
+    applicableQuickActions(data.filter((action) => action.status === "active"), issue.status),
     query,
     (action) => action.name,
   );
