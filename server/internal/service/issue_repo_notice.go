@@ -32,23 +32,34 @@ type RepoPlaceholderGap struct {
 // is filling those in, not attaching another repository. An empty or
 // unsupported locale renders English, the product default.
 //
+// projectID adds a shortcut to the project's Resources panel, where those
+// fields are filled in. The link is site-relative and slug-less
+// (`/projects/<id>`): the clients' link handler prepends the current workspace
+// slug, so the notice keeps working after the workspace is renamed and needs
+// no lookup here. An empty projectID — an issue with no project — leaves the
+// notice as plain text, since there is no panel to open.
+//
 // The notice is the only place this refusal is explained, so it follows the
 // reader: see RepoNoticeLocale for whose language that is.
-func ProjectRepoMissingNotice(gap *RepoPlaceholderGap, locale string) string {
+func ProjectRepoMissingNotice(gap *RepoPlaceholderGap, locale, projectID string) string {
 	copy := repoNoticeCopyFor(locale)
-	if gap == nil || !gap.HasRepo || len(gap.Missing) == 0 {
-		return copy.noRepo
+	notice := copy.noRepo
+	if gap != nil && gap.HasRepo && len(gap.Missing) > 0 {
+		tokens := make([]string, 0, len(gap.Missing))
+		fields := make([]string, 0, len(gap.Missing))
+		for _, token := range gap.Missing {
+			tokens = append(tokens, "`"+token+"`")
+			fields = append(fields, copy.field(token))
+		}
+		notice = fmt.Sprintf(copy.gap,
+			strings.Join(tokens, " / "),
+			strings.Join(fields, copy.listMissing),
+			strings.Join(fields, copy.listFix))
 	}
-	tokens := make([]string, 0, len(gap.Missing))
-	fields := make([]string, 0, len(gap.Missing))
-	for _, token := range gap.Missing {
-		tokens = append(tokens, "`"+token+"`")
-		fields = append(fields, copy.field(token))
+	if projectID == "" {
+		return notice
 	}
-	return fmt.Sprintf(copy.gap,
-		strings.Join(tokens, " / "),
-		strings.Join(fields, copy.listMissing),
-		strings.Join(fields, copy.listFix))
+	return notice + "\n\n[" + copy.link + "](/projects/" + projectID + ")"
 }
 
 // RepoNoticeLocale resolves the language a refusal notice is written in: the
@@ -118,7 +129,7 @@ func (s *IssueService) noteProjectRepoMissing(ctx context.Context, issue db.Issu
 		WorkspaceID: issue.WorkspaceID,
 		AuthorType:  "system",
 		AuthorID:    pgtype.UUID{Valid: true},
-		Content:     ProjectRepoMissingNotice(gap, locale),
+		Content:     ProjectRepoMissingNotice(gap, locale, util.UUIDToString(issue.ProjectID)),
 		Type:        "system",
 		ParentID:    pgtype.UUID{Valid: false},
 	})

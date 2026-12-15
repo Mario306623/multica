@@ -15,6 +15,10 @@ import (
 // gap is a format string with three verbs, in order: the placeholder tokens
 // the instructions name, the resource fields the repository is missing, and
 // those same fields again in the fix sentence.
+//
+// link labels the shortcut to the project's Resources panel, where the fields
+// above are filled in. It is rendered as a Markdown link appended to the
+// notice, never formatted.
 type repoNoticeCopy struct {
 	noRepo string
 	gap    string
@@ -24,6 +28,7 @@ type repoNoticeCopy struct {
 	repoURL     string
 	workBranch  string
 	baseBranch  string
+	link        string
 }
 
 func (c repoNoticeCopy) field(token string) string {
@@ -73,6 +78,7 @@ var repoNoticeCopies = map[string]repoNoticeCopy{
 		repoURL:     "repository URL",
 		workBranch:  "work branch",
 		baseBranch:  "base branch",
+		link:        "Open the project's Resources",
 	},
 	"zh-Hans": {
 		noRepo:      "未启动运行：步骤或智能体的指令引用了项目的 Git 仓库（`{{repo_url}}` / `{{work_branch}}` / `{{base_branch}}`），但该任务所属项目尚未挂载 Git 仓库。请在项目的\"资源\"中添加一个，然后重新开始该步骤。",
@@ -82,6 +88,7 @@ var repoNoticeCopies = map[string]repoNoticeCopy{
 		repoURL:     "仓库 URL",
 		workBranch:  "工作分支",
 		baseBranch:  "目标分支",
+		link:        "去设置",
 	},
 	"zh-Hant": {
 		noRepo:      "未啟動執行：步驟或 AI 代理的指令引用了專案的 Git 倉庫（`{{repo_url}}` / `{{work_branch}}` / `{{base_branch}}`），但該任務所屬專案尚未掛載 Git 倉庫。請在專案的\"資源\"中新增一個，然後重新開始該步驟。",
@@ -91,6 +98,7 @@ var repoNoticeCopies = map[string]repoNoticeCopy{
 		repoURL:     "倉庫 URL",
 		workBranch:  "工作分支",
 		baseBranch:  "目標分支",
+		link:        "開啟專案資源",
 	},
 	"ja": {
 		noRepo:      "実行を開始していません：ステップまたはエージェントの指示がプロジェクトの Git リポジトリ（`{{repo_url}}` / `{{work_branch}}` / `{{base_branch}}`）を参照していますが、このタスクのプロジェクトには Git リポジトリが設定されていません。プロジェクトの「リソース」で追加してから、ステップをやり直してください。",
@@ -100,6 +108,7 @@ var repoNoticeCopies = map[string]repoNoticeCopy{
 		repoURL:     "リポジトリ URL",
 		workBranch:  "作業ブランチ",
 		baseBranch:  "対象ブランチ",
+		link:        "プロジェクトのリソースを開く",
 	},
 	"ko": {
 		noRepo:      "실행을 시작하지 않았습니다: 단계 또는 에이전트 지침이 프로젝트의 Git 저장소(`{{repo_url}}` / `{{work_branch}}` / `{{base_branch}}`)를 참조하지만, 이 태스크의 프로젝트에는 Git 저장소가 연결되어 있지 않습니다. 프로젝트의 \"리소스\"에서 하나를 추가한 뒤 단계를 다시 시작하세요.",
@@ -109,6 +118,7 @@ var repoNoticeCopies = map[string]repoNoticeCopy{
 		repoURL:     "저장소 URL",
 		workBranch:  "작업 브랜치",
 		baseBranch:  "대상 브랜치",
+		link:        "프로젝트 리소스 열기",
 	},
 	"fr": {
 		noRepo:      "Aucune exécution démarrée : les instructions de l'étape ou de l'agent font référence au dépôt Git du projet (`{{repo_url}}` / `{{work_branch}}` / `{{base_branch}}`), mais le projet de cette tâche n'a aucun dépôt Git attaché. Ajoutez-en un dans les « Ressources » du projet, puis relancez l'étape.",
@@ -118,6 +128,7 @@ var repoNoticeCopies = map[string]repoNoticeCopy{
 		repoURL:     "URL du dépôt",
 		workBranch:  "branche de travail",
 		baseBranch:  "branche de base",
+		link:        "Ouvrir les ressources du projet",
 	},
 	"es": {
 		noRepo:      "No se inició ninguna ejecución: las instrucciones del paso o del agente hacen referencia al repositorio Git del proyecto (`{{repo_url}}` / `{{work_branch}}` / `{{base_branch}}`), pero el proyecto de esta tarea no tiene ningún repositorio Git adjunto. Añade uno en los «Recursos» del proyecto y vuelve a iniciar el paso.",
@@ -127,6 +138,7 @@ var repoNoticeCopies = map[string]repoNoticeCopy{
 		repoURL:     "URL del repositorio",
 		workBranch:  "rama de trabajo",
 		baseBranch:  "rama base",
+		link:        "Abrir los recursos del proyecto",
 	},
 	"ru": {
 		noRepo:      "Запуск не начат: инструкции шага или агента ссылаются на Git-репозиторий проекта (`{{repo_url}}` / `{{work_branch}}` / `{{base_branch}}`), но к проекту этой задачи не прикреплён ни один Git-репозиторий. Добавьте его в разделе «Ресурсы» проекта и запустите шаг заново.",
@@ -136,6 +148,7 @@ var repoNoticeCopies = map[string]repoNoticeCopy{
 		repoURL:     "URL репозитория",
 		workBranch:  "рабочая ветка",
 		baseBranch:  "целевая ветка",
+		link:        "Открыть ресурсы проекта",
 	},
 	"pt": {
 		noRepo:      "Nenhuma execução iniciada: as instruções da etapa ou do agente referenciam o repositório Git do projeto (`{{repo_url}}` / `{{work_branch}}` / `{{base_branch}}`), mas o projeto desta tarefa não tem nenhum repositório Git anexado. Adicione um em \"Recursos\" do projeto e inicie a etapa novamente.",
@@ -145,5 +158,6 @@ var repoNoticeCopies = map[string]repoNoticeCopy{
 		repoURL:     "URL do repositório",
 		workBranch:  "branch de trabalho",
 		baseBranch:  "branch de destino",
+		link:        "Abrir os recursos do projeto",
 	},
 }

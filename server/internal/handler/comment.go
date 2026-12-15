@@ -2186,7 +2186,7 @@ func (h *Handler) resolveCommentTriggerEnqueue(ctx context.Context, issue db.Iss
 	// project cannot resolve.
 	if gap := h.commentRunRepoGap(ctx, issue, trigger.Agent); gap != nil {
 		locale := h.commentNoticeLocale(ctx, issue, triggerCommentID)
-		h.noteTriggerFailure(ctx, issue, service.ProjectRepoMissingNotice(gap, locale), pgtype.UUID{})
+		h.noteTriggerFailure(ctx, issue, service.ProjectRepoMissingNotice(gap, locale, uuidToString(issue.ProjectID)), pgtype.UUID{})
 		return DispatchBlocked, ReasonProjectRepoMissing
 	}
 	pending := trigger.AlreadyPending
@@ -2632,7 +2632,7 @@ func (h *Handler) propagateUncoveredCommentObligation(ctx context.Context, issue
 	// instructions name a repository or branch the project cannot resolve.
 	if gap := h.commentRunRepoGap(ctx, issue, trigger.Agent); gap != nil {
 		locale := h.commentNoticeLocale(ctx, issue, commentID)
-		h.noteTriggerFailure(ctx, issue, service.ProjectRepoMissingNotice(gap, locale), pgtype.UUID{})
+		h.noteTriggerFailure(ctx, issue, service.ProjectRepoMissingNotice(gap, locale, uuidToString(issue.ProjectID)), pgtype.UUID{})
 		return true
 	}
 	const maxAttempts = 3

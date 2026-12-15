@@ -71,12 +71,13 @@ func gateQueuedRuns(t *testing.T, issueID, agentID string) int {
 // gateRepoNotices counts the refusals left on the issue for one gap shape in
 // one language, so a test pins WHICH fix the notice asks for — attaching a
 // repository or filling in the branch fields — and WHO it was written for.
-func gateRepoNotices(t *testing.T, issueID string, gap *service.RepoPlaceholderGap, locale string) int {
+// projectID is the issue's project, the panel the notice's shortcut opens.
+func gateRepoNotices(t *testing.T, issueID string, gap *service.RepoPlaceholderGap, locale, projectID string) int {
 	t.Helper()
 	var n int
 	dbfx.QueryRow(t, `SELECT count(*) FROM comment
 		WHERE issue_id = $1 AND author_type = 'system' AND content = $2`,
-		issueID, service.ProjectRepoMissingNotice(gap, locale)).Scan(&n)
+		issueID, service.ProjectRepoMissingNotice(gap, locale, projectID)).Scan(&n)
 	return n
 }
 
@@ -133,7 +134,7 @@ func TestHandoffWithUnresolvedRepoPlaceholdersDeclinesRun(t *testing.T) {
 	if n := gateQueuedRuns(t, issueID, agentID); n != 0 {
 		t.Fatalf("queued runs with no project repo = %d, want none", n)
 	}
-	if n := gateRepoNotices(t, issueID, noRepoGap(), ""); n != 1 {
+	if n := gateRepoNotices(t, issueID, noRepoGap(), "", projectID); n != 1 {
 		t.Fatalf("system notices = %d, want one", n)
 	}
 
@@ -173,7 +174,7 @@ func TestHandoffPlaceholdersNeedEveryNamedBranch(t *testing.T) {
 	if n := gateQueuedRuns(t, issueID, agentID); n != 0 {
 		t.Fatalf("queued runs with a branch-less repo = %d, want none", n)
 	}
-	if n := gateRepoNotices(t, issueID, branchlessRepoGap(), ""); n != 1 {
+	if n := gateRepoNotices(t, issueID, branchlessRepoGap(), "", projectID); n != 1 {
 		t.Fatalf("system notices = %d, want one", n)
 	}
 
@@ -202,7 +203,7 @@ func TestCreateWithUnresolvedRepoPlaceholdersDeclinesRun(t *testing.T) {
 	if n := gateQueuedRuns(t, created.ID, agentID); n != 0 {
 		t.Fatalf("queued runs for a repo-less create = %d, want none", n)
 	}
-	if n := gateRepoNotices(t, created.ID, noRepoGap(), ""); n != 1 {
+	if n := gateRepoNotices(t, created.ID, noRepoGap(), "", projectID); n != 1 {
 		t.Fatalf("system notices = %d, want one", n)
 	}
 }
@@ -226,7 +227,7 @@ func TestCommentTriggerWithUnresolvedRepoPlaceholdersDeclinesRun(t *testing.T) {
 	if n := gateQueuedRuns(t, issueID, agentID); n != 0 {
 		t.Fatalf("queued runs for a branch-less repo = %d, want none", n)
 	}
-	if n := gateRepoNotices(t, issueID, branchlessRepoGap(), ""); n != 1 {
+	if n := gateRepoNotices(t, issueID, branchlessRepoGap(), "", projectID); n != 1 {
 		t.Fatalf("system notices = %d, want one", n)
 	}
 }
@@ -269,10 +270,10 @@ func TestRepoGateNoticeFollowsTheTriggeringMemberLanguage(t *testing.T) {
 	if n := gateQueuedRuns(t, issueID, agentID); n != 0 {
 		t.Fatalf("queued runs for a branch-less repo = %d, want none", n)
 	}
-	if n := gateRepoNotices(t, issueID, branchlessRepoGap(), "zh-Hans"); n != 1 {
+	if n := gateRepoNotices(t, issueID, branchlessRepoGap(), "zh-Hans", projectID); n != 1 {
 		t.Fatalf("Chinese system notices = %d, want one; got %q", n, gateSystemNotices(t, issueID))
 	}
-	if n := gateRepoNotices(t, issueID, branchlessRepoGap(), ""); n != 0 {
+	if n := gateRepoNotices(t, issueID, branchlessRepoGap(), "", projectID); n != 0 {
 		t.Fatalf("English system notices = %d, want none", n)
 	}
 }

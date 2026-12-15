@@ -18,7 +18,7 @@ func TestProjectRepoMissingNoticeNamesTheMissingFields(t *testing.T) {
 		Missing: []string{issueworkflow.PlaceholderWorkBranch, issueworkflow.PlaceholderBaseBranch},
 	}
 	for _, locale := range supportedNoticeLocales {
-		notice := ProjectRepoMissingNotice(gap, locale)
+		notice := ProjectRepoMissingNotice(gap, locale, "")
 		copy := repoNoticeCopyFor(locale)
 		for _, want := range []string{
 			issueworkflow.PlaceholderWorkBranch,
@@ -36,7 +36,7 @@ func TestProjectRepoMissingNoticeNamesTheMissingFields(t *testing.T) {
 func TestProjectRepoMissingNoticeWithoutRepositoryNamesEveryToken(t *testing.T) {
 	gap := &RepoPlaceholderGap{Missing: []string{issueworkflow.PlaceholderRepoURL}}
 	for _, locale := range supportedNoticeLocales {
-		notice := ProjectRepoMissingNotice(gap, locale)
+		notice := ProjectRepoMissingNotice(gap, locale, "")
 		for _, token := range []string{
 			issueworkflow.PlaceholderRepoURL,
 			issueworkflow.PlaceholderWorkBranch,
@@ -60,9 +60,38 @@ func TestRepoNoticeGapTemplatesTakeThreeVerbs(t *testing.T) {
 			"noRepo": copy.noRepo, "gap": copy.gap,
 			"listMissing": copy.listMissing, "listFix": copy.listFix,
 			"repoURL": copy.repoURL, "workBranch": copy.workBranch, "baseBranch": copy.baseBranch,
+			"link": copy.link,
 		} {
 			if strings.Contains(text, "%") && name != "gap" {
 				t.Fatalf("%s %s carries a format verb: %q", locale, name, text)
+			}
+		}
+	}
+}
+
+// The refusal names a panel the reader has to find; the shortcut is what makes
+// it actionable. Both gap shapes get it — attaching a repository and filling in
+// a branch are edited in the same place — and an issue with no project gets
+// neither, because there is no panel to open.
+func TestProjectRepoMissingNoticeLinksToTheProjectResources(t *testing.T) {
+	const projectID = "0f1c8a2e-4b7d-4c3a-9f5e-6d2b8a1c0e94"
+	gaps := map[string]*RepoPlaceholderGap{
+		"branch": {
+			HasRepo: true,
+			Missing: []string{issueworkflow.PlaceholderWorkBranch, issueworkflow.PlaceholderBaseBranch},
+		},
+		"no repo": {Missing: []string{issueworkflow.PlaceholderRepoURL}},
+	}
+	for _, locale := range supportedNoticeLocales {
+		copy := repoNoticeCopyFor(locale)
+		for name, gap := range gaps {
+			notice := ProjectRepoMissingNotice(gap, locale, projectID)
+			link := "[" + copy.link + "](/projects/" + projectID + ")"
+			if !strings.Contains(notice, link) {
+				t.Fatalf("%s %s notice lacks the shortcut %q:\n%s", locale, name, link, notice)
+			}
+			if plain := ProjectRepoMissingNotice(gap, locale, ""); strings.Contains(plain, "/projects/") {
+				t.Fatalf("%s %s notice links a project it was not given:\n%s", locale, name, plain)
 			}
 		}
 	}

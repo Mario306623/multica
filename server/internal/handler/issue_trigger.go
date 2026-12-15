@@ -162,7 +162,7 @@ func (h *Handler) resolveIssueRun(r *http.Request, issue db.Issue, trigger servi
 	// create-path notice, which gates the same placeholders).
 	if trigger.DeclineReason == ReasonProjectRepoMissing && !suppressRun {
 		locale := h.IssueService.RepoNoticeLocale(r.Context(), issue, actorType, actorID)
-		h.noteTriggerFailure(r.Context(), issue, service.ProjectRepoMissingNotice(trigger.RepoGap, locale), pgtype.UUID{})
+		h.noteTriggerFailure(r.Context(), issue, service.ProjectRepoMissingNotice(trigger.RepoGap, locale, uuidToString(issue.ProjectID)), pgtype.UUID{})
 	}
 	if !h.callerCanInvokeIssueAssignee(r, issue, actorType, actorID, workspaceID) {
 		status, reason = DispatchBlocked, ReasonInvocationNotAllowed
