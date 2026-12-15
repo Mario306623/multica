@@ -683,7 +683,22 @@
     "removed_toast": "認証情報を削除しました",
     "save_failed_toast": "認証情報を保存できませんでした",
     "remove_failed_toast": "認証情報を削除できませんでした",
-    "reveal_failed_toast": "認証情報を表示できませんでした"
+    "reveal_failed_toast": "認証情報を表示できませんでした",
+    "chaoxing": {
+      "title": "超星のログイン情報",
+      "description": "要件インポートエージェントがこのアカウントで超星にログインし、要件フォームを取得します。空欄のままにすると、保存済みの値が維持されます。",
+      "username_label": "アカウント",
+      "password_label": "パスワード",
+      "configured": "保存済み",
+      "not_configured": "未保存",
+      "save_action": "超星のログイン情報を保存",
+      "clear_action": "クリア",
+      "required": "アカウントとパスワードを入力してください。",
+      "saved_toast": "超星のログイン情報を保存しました",
+      "removed_toast": "超星のログイン情報をクリアしました",
+      "save_failed_toast": "超星のログイン情報を保存できませんでした",
+      "remove_failed_toast": "超星のログイン情報をクリアできませんでした"
+    }
   },
   "page": {
     "title": "設定",

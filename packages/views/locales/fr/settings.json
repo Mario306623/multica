@@ -689,7 +689,22 @@
     "removed_toast": "Identifiant supprimé",
     "save_failed_toast": "Impossible d’enregistrer l’identifiant",
     "remove_failed_toast": "Impossible de supprimer l’identifiant",
-    "reveal_failed_toast": "Impossible d’afficher l’identifiant"
+    "reveal_failed_toast": "Impossible d’afficher l’identifiant",
+    "chaoxing": {
+      "title": "Identifiants Chaoxing",
+      "description": "L’agent d’import des besoins se connecte avec ce compte pour lire un formulaire Chaoxing. Un champ vide conserve la valeur enregistrée.",
+      "username_label": "Compte",
+      "password_label": "Mot de passe",
+      "configured": "Enregistré",
+      "not_configured": "Non enregistré",
+      "save_action": "Enregistrer les identifiants Chaoxing",
+      "clear_action": "Effacer",
+      "required": "Saisissez le compte et le mot de passe.",
+      "saved_toast": "Identifiants Chaoxing enregistrés",
+      "removed_toast": "Identifiants Chaoxing effacés",
+      "save_failed_toast": "Impossible d’enregistrer les identifiants Chaoxing",
+      "remove_failed_toast": "Impossible d’effacer les identifiants Chaoxing"
+    }
   },
   "page": {
     "title": "Paramètres",

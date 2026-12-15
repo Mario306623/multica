@@ -701,7 +701,22 @@
     "removed_toast": "Учётные данные удалены",
     "save_failed_toast": "Не удалось сохранить учётные данные",
     "remove_failed_toast": "Не удалось удалить учётные данные",
-    "reveal_failed_toast": "Не удалось показать учётные данные"
+    "reveal_failed_toast": "Не удалось показать учётные данные",
+    "chaoxing": {
+      "title": "Данные для входа в Chaoxing",
+      "description": "Агент импорта требований входит под этой учётной записью, чтобы прочитать форму Chaoxing. Пустое поле сохраняет сохранённое значение.",
+      "username_label": "Учётная запись",
+      "password_label": "Пароль",
+      "configured": "Сохранено",
+      "not_configured": "Не сохранено",
+      "save_action": "Сохранить данные для входа в Chaoxing",
+      "clear_action": "Очистить",
+      "required": "Введите учётную запись и пароль.",
+      "saved_toast": "Данные для входа в Chaoxing сохранены",
+      "removed_toast": "Данные для входа в Chaoxing очищены",
+      "save_failed_toast": "Не удалось сохранить данные для входа в Chaoxing",
+      "remove_failed_toast": "Не удалось очистить данные для входа в Chaoxing"
+    }
   },
   "page": {
     "title": "Настройки",

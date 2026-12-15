@@ -683,7 +683,22 @@
     "removed_toast": "憑證已刪除",
     "save_failed_toast": "無法儲存憑證",
     "remove_failed_toast": "無法刪除憑證",
-    "reveal_failed_toast": "無法顯示憑證"
+    "reveal_failed_toast": "無法顯示憑證",
+    "chaoxing": {
+      "title": "超星帳密",
+      "description": "需求匯入智能體用它登入超星抓取需求單。留空表示保持已儲存的值。",
+      "username_label": "帳號",
+      "password_label": "密碼",
+      "configured": "已儲存",
+      "not_configured": "未儲存",
+      "save_action": "儲存超星帳密",
+      "clear_action": "清除",
+      "required": "請輸入帳號和密碼。",
+      "saved_toast": "超星帳密已儲存",
+      "removed_toast": "超星帳密已清除",
+      "save_failed_toast": "無法儲存超星帳密",
+      "remove_failed_toast": "無法清除超星帳密"
+    }
   },
   "page": {
     "title": "設定",

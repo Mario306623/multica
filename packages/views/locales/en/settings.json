@@ -689,7 +689,22 @@
     "removed_toast": "Credential deleted",
     "save_failed_toast": "Couldn't save the credential",
     "remove_failed_toast": "Couldn't delete the credential",
-    "reveal_failed_toast": "Couldn't show the credential"
+    "reveal_failed_toast": "Couldn't show the credential",
+    "chaoxing": {
+      "title": "Chaoxing sign-in",
+      "description": "The requirement import agent signs in with this account to read a Chaoxing form. A blank field keeps the stored value.",
+      "username_label": "Account",
+      "password_label": "Password",
+      "configured": "Stored",
+      "not_configured": "Not stored",
+      "save_action": "Save Chaoxing sign-in",
+      "clear_action": "Clear",
+      "required": "Enter the account and the password.",
+      "saved_toast": "Chaoxing sign-in saved",
+      "removed_toast": "Chaoxing sign-in cleared",
+      "save_failed_toast": "Couldn't save the Chaoxing sign-in",
+      "remove_failed_toast": "Couldn't clear the Chaoxing sign-in"
+    }
   },
   "page": {
     "title": "Settings",

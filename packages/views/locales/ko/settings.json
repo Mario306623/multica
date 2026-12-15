@@ -683,7 +683,22 @@
     "removed_toast": "자격 증명을 삭제했습니다",
     "save_failed_toast": "자격 증명을 저장하지 못했습니다",
     "remove_failed_toast": "자격 증명을 삭제하지 못했습니다",
-    "reveal_failed_toast": "자격 증명을 표시하지 못했습니다"
+    "reveal_failed_toast": "자격 증명을 표시하지 못했습니다",
+    "chaoxing": {
+      "title": "차오싱 로그인 정보",
+      "description": "요구사항 가져오기 에이전트가 이 계정으로 차오싱에 로그인해 요구사항 양식을 가져옵니다. 비워 두면 저장된 값이 유지됩니다.",
+      "username_label": "계정",
+      "password_label": "비밀번호",
+      "configured": "저장됨",
+      "not_configured": "저장되지 않음",
+      "save_action": "차오싱 로그인 정보 저장",
+      "clear_action": "지우기",
+      "required": "계정과 비밀번호를 입력하세요.",
+      "saved_toast": "차오싱 로그인 정보를 저장했습니다",
+      "removed_toast": "차오싱 로그인 정보를 지웠습니다",
+      "save_failed_toast": "차오싱 로그인 정보를 저장하지 못했습니다",
+      "remove_failed_toast": "차오싱 로그인 정보를 지우지 못했습니다"
+    }
   },
   "page": {
     "title": "설정",

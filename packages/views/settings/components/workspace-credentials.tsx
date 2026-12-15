@@ -19,6 +19,7 @@ import { useT } from "../../i18n";
 import {
   SettingsCard,
   SettingsReadOnlyNotice,
+  SettingsRow,
   SettingsSection,
   SettingsTab,
 } from "./settings-layout";
@@ -42,6 +43,16 @@ const MAX_VALUE_BYTES = 8 * 1024;
 const MASKED_VALUE = "••••••••";
 /** Row id of the unsaved draft, which has no key to be tracked by yet. */
 const DRAFT_ROW = " draft";
+
+/**
+ * The Chaoxing account the requirement import agent signs in with. It is two
+ * workspace credentials behind one form: the pair is typed together, and the
+ * generic list below hides both keys so the account reads as one setting
+ * instead of two unrelated variables.
+ */
+const CHAOXING_USERNAME_KEY = "CHAOXING_USERNAME";
+const CHAOXING_PASSWORD_KEY = "CHAOXING_PASSWORD";
+const CHAOXING_KEYS = [CHAOXING_USERNAME_KEY, CHAOXING_PASSWORD_KEY];
 
 function byteLength(value: string): number {
   return new TextEncoder().encode(value).length;
@@ -76,8 +87,13 @@ export function WorkspaceCredentialsTab() {
   const remove = useDeleteWorkspaceCredential(wsId);
   const reveal = useRevealWorkspaceCredential(wsId);
 
-  const rows = useMemo(() => listQuery.data ?? [], [listQuery.data]);
-  const existingKeys = useMemo(() => new Set(rows.map((row) => row.key)), [rows]);
+  const allRows = useMemo(() => listQuery.data ?? [], [listQuery.data]);
+  const existingKeys = useMemo(() => new Set(allRows.map((row) => row.key)), [allRows]);
+  // The Chaoxing pair has its own form, so it never shows up as a generic row.
+  const rows = useMemo(
+    () => allRows.filter((row) => !CHAOXING_KEYS.includes(row.key)),
+    [allRows],
+  );
 
   const [adding, setAdding] = useState(false);
   const [draftKey, setDraftKey] = useState("");
@@ -90,6 +106,14 @@ export function WorkspaceCredentialsTab() {
   const [revealed, setRevealed] = useState<Record<string, string>>({});
   const [revealing, setRevealing] = useState<Record<string, boolean>>({});
   const [pending, setPending] = useState<Record<string, boolean>>({});
+
+  // The Chaoxing form writes both keys in one go. A blank field keeps what is
+  // stored: values are never prefilled, so retyping one of them is the only
+  // way to replace it.
+  const [chaoxingUsername, setChaoxingUsername] = useState("");
+  const [chaoxingPassword, setChaoxingPassword] = useState("");
+  const [chaoxingError, setChaoxingError] = useState("");
+  const [chaoxingPending, setChaoxingPending] = useState(false);
 
   // The tab can unmount while a write is in flight (a settings tab switch).
   // The toast is attached to the promise so the outcome still reaches the
@@ -264,6 +288,77 @@ export function WorkspaceCredentialsTab() {
     );
   };
 
+  const chaoxingStoredState = (key: string) => {
+    if (listQuery.isLoading) return undefined;
+    return existingKeys.has(key)
+      ? t(($) => $.credentials.chaoxing.configured)
+      : t(($) => $.credentials.chaoxing.not_configured);
+  };
+
+  const submitChaoxing = () => {
+    if (chaoxingPending) return;
+    const username = chaoxingUsername.trim();
+    const password = chaoxingPassword;
+    const missing =
+      (!username && !existingKeys.has(CHAOXING_USERNAME_KEY)) ||
+      (!password && !existingKeys.has(CHAOXING_PASSWORD_KEY));
+    if (missing) {
+      setChaoxingError(t(($) => $.credentials.chaoxing.required));
+      return;
+    }
+    setChaoxingError("");
+    const writes: Promise<unknown>[] = [];
+    if (username) {
+      writes.push(upsert.mutateAsync({ key: CHAOXING_USERNAME_KEY, value: username }));
+    }
+    if (password) {
+      writes.push(upsert.mutateAsync({ key: CHAOXING_PASSWORD_KEY, value: password }));
+    }
+    setChaoxingPending(true);
+    void Promise.all(writes).then(
+      () => {
+        toast.success(t(($) => $.credentials.chaoxing.saved_toast));
+        if (!mounted.current) return;
+        setChaoxingPending(false);
+        setChaoxingUsername("");
+        setChaoxingPassword("");
+      },
+      (error: unknown) => {
+        toast.error(
+          errorMessage(error, t(($) => $.credentials.chaoxing.save_failed_toast)),
+        );
+        if (!mounted.current) return;
+        setChaoxingPending(false);
+      },
+    );
+  };
+
+  const clearChaoxing = () => {
+    if (chaoxingPending) return;
+    const writes = CHAOXING_KEYS.filter((key) => existingKeys.has(key)).map((key) =>
+      remove.mutateAsync(key),
+    );
+    if (writes.length === 0) return;
+    setChaoxingError("");
+    setChaoxingPending(true);
+    void Promise.all(writes).then(
+      () => {
+        toast.success(t(($) => $.credentials.chaoxing.removed_toast));
+        if (!mounted.current) return;
+        setChaoxingPending(false);
+        setChaoxingUsername("");
+        setChaoxingPassword("");
+      },
+      (error: unknown) => {
+        toast.error(
+          errorMessage(error, t(($) => $.credentials.chaoxing.remove_failed_toast)),
+        );
+        if (!mounted.current) return;
+        setChaoxingPending(false);
+      },
+    );
+  };
+
   return (
     <SettingsTab
       title={t(($) => $.page.tabs.credentials)}
@@ -272,6 +367,72 @@ export function WorkspaceCredentialsTab() {
     >
       {!canManage && !currentMember.isLoading ? (
         <SettingsReadOnlyNotice wsId={wsId} />
+      ) : null}
+      {canManage ? (
+        <SettingsSection
+          title={t(($) => $.credentials.chaoxing.title)}
+          description={t(($) => $.credentials.chaoxing.description)}
+        >
+          <SettingsCard>
+            <SettingsRow
+              label={t(($) => $.credentials.chaoxing.username_label)}
+              description={chaoxingStoredState(CHAOXING_USERNAME_KEY)}
+              size="text"
+            >
+              <Input
+                value={chaoxingUsername}
+                onChange={(event) => {
+                  setChaoxingUsername(event.target.value);
+                  setChaoxingError("");
+                }}
+                aria-label={t(($) => $.credentials.chaoxing.username_label)}
+                autoComplete="off"
+                disabled={chaoxingPending}
+              />
+            </SettingsRow>
+            <SettingsRow
+              label={t(($) => $.credentials.chaoxing.password_label)}
+              description={chaoxingStoredState(CHAOXING_PASSWORD_KEY)}
+              size="text"
+            >
+              <Input
+                type="password"
+                value={chaoxingPassword}
+                onChange={(event) => {
+                  setChaoxingPassword(event.target.value);
+                  setChaoxingError("");
+                }}
+                aria-label={t(($) => $.credentials.chaoxing.password_label)}
+                autoComplete="new-password"
+                disabled={chaoxingPending}
+              />
+            </SettingsRow>
+            <div className="flex flex-wrap items-center justify-end gap-2 px-4 py-3.5">
+              {chaoxingError ? (
+                <p className="mr-auto text-caption text-destructive">
+                  {chaoxingError}
+                </p>
+              ) : null}
+              <Button
+                size="sm"
+                variant="ghost"
+                disabled={
+                  chaoxingPending ||
+                  !CHAOXING_KEYS.some((key) => existingKeys.has(key))
+                }
+                onClick={clearChaoxing}
+              >
+                {t(($) => $.credentials.chaoxing.clear_action)}
+              </Button>
+              <Button size="sm" disabled={chaoxingPending} onClick={submitChaoxing}>
+                {chaoxingPending ? (
+                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                ) : null}
+                {t(($) => $.credentials.chaoxing.save_action)}
+              </Button>
+            </div>
+          </SettingsCard>
+        </SettingsSection>
       ) : null}
       {canManage ? (
         <SettingsSection

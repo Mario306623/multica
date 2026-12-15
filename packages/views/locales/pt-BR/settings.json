@@ -689,7 +689,22 @@
     "removed_toast": "Credencial excluída",
     "save_failed_toast": "Não foi possível salvar a credencial",
     "remove_failed_toast": "Não foi possível excluir a credencial",
-    "reveal_failed_toast": "Não foi possível exibir a credencial"
+    "reveal_failed_toast": "Não foi possível exibir a credencial",
+    "chaoxing": {
+      "title": "Credenciais do Chaoxing",
+      "description": "O agente de importação de requisitos entra com esta conta para ler um formulário do Chaoxing. Um campo vazio mantém o valor salvo.",
+      "username_label": "Conta",
+      "password_label": "Senha",
+      "configured": "Salvo",
+      "not_configured": "Não salvo",
+      "save_action": "Salvar credenciais do Chaoxing",
+      "clear_action": "Limpar",
+      "required": "Informe a conta e a senha.",
+      "saved_toast": "Credenciais do Chaoxing salvas",
+      "removed_toast": "Credenciais do Chaoxing limpas",
+      "save_failed_toast": "Não foi possível salvar as credenciais do Chaoxing",
+      "remove_failed_toast": "Não foi possível limpar as credenciais do Chaoxing"
+    }
   },
   "page": {
     "title": "Configurações",

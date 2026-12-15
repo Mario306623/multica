@@ -244,4 +244,81 @@ describe("WorkspaceCredentialsTab", () => {
     ).toBeInTheDocument();
     expect(screen.getByText(/Names the agent runtime reserves/)).toBeInTheDocument();
   });
+
+  it("stores the Chaoxing account and password as the two fixed credentials", async () => {
+    const user = userEvent.setup();
+    render(<WorkspaceCredentialsTab />, { wrapper: Wrapper });
+
+    await user.type(screen.getByLabelText("Account"), "cx-user");
+    await user.type(screen.getByLabelText("Password"), "cx-pass");
+    await user.click(screen.getByRole("button", { name: "Save Chaoxing sign-in" }));
+
+    await waitFor(() =>
+      expect(mockUpsert).toHaveBeenCalledWith({
+        key: "CHAOXING_USERNAME",
+        value: "cx-user",
+      }),
+    );
+    expect(mockUpsert).toHaveBeenCalledWith({
+      key: "CHAOXING_PASSWORD",
+      value: "cx-pass",
+    });
+    // The typed plaintext leaves the screen once the server has both keys.
+    await waitFor(() => expect(screen.getByLabelText("Account")).toHaveValue(""));
+    expect(screen.getByLabelText("Password")).toHaveValue("");
+    expect(toastSuccess).toHaveBeenCalledWith("Chaoxing sign-in saved");
+  });
+
+  it("refuses a Chaoxing save that leaves a never-stored field empty", async () => {
+    const user = userEvent.setup();
+    render(<WorkspaceCredentialsTab />, { wrapper: Wrapper });
+
+    await user.type(screen.getByLabelText("Account"), "cx-user");
+    await user.click(screen.getByRole("button", { name: "Save Chaoxing sign-in" }));
+
+    expect(
+      screen.getByText("Enter the account and the password."),
+    ).toBeInTheDocument();
+    expect(mockUpsert).not.toHaveBeenCalled();
+  });
+
+  it("keeps a stored Chaoxing field when only the other one is typed", async () => {
+    const user = userEvent.setup();
+    data.rows = [storedRow("CHAOXING_USERNAME")];
+    render(<WorkspaceCredentialsTab />, { wrapper: Wrapper });
+
+    await user.type(screen.getByLabelText("Password"), "cx-pass");
+    await user.click(screen.getByRole("button", { name: "Save Chaoxing sign-in" }));
+
+    await waitFor(() =>
+      expect(mockUpsert).toHaveBeenCalledWith({
+        key: "CHAOXING_PASSWORD",
+        value: "cx-pass",
+      }),
+    );
+    // A blank field means "keep what is stored", never "write an empty value".
+    expect(mockUpsert).toHaveBeenCalledTimes(1);
+  });
+
+  it("keeps the Chaoxing pair out of the generic list and clears both on demand", async () => {
+    const user = userEvent.setup();
+    data.rows = [
+      storedRow("CHAOXING_USERNAME"),
+      storedRow("CHAOXING_PASSWORD"),
+      storedRow("GITLAB_TOKEN"),
+    ];
+    render(<WorkspaceCredentialsTab />, { wrapper: Wrapper });
+
+    expect(screen.queryByText("CHAOXING_USERNAME")).toBeNull();
+    expect(screen.queryByText("CHAOXING_PASSWORD")).toBeNull();
+    expect(screen.getByText("GITLAB_TOKEN")).toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: "Clear" }));
+
+    await waitFor(() =>
+      expect(mockDelete).toHaveBeenCalledWith("CHAOXING_USERNAME"),
+    );
+    expect(mockDelete).toHaveBeenCalledWith("CHAOXING_PASSWORD");
+    expect(mockDelete).toHaveBeenCalledTimes(2);
+  });
 });
