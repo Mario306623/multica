@@ -2,7 +2,9 @@ package service
 
 import (
 	"context"
+	"fmt"
 	"log/slog"
+	"strings"
 
 	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/multica-ai/multica/server/internal/events"
@@ -12,20 +14,80 @@ import (
 	"github.com/multica-ai/multica/server/pkg/protocol"
 )
 
-// ProjectRepoMissingNotice is the system-comment text left when a workflow run
-// is refused because its instructions name the project's git repository
-// ({{repo_url}} / {{work_branch}} / {{base_branch}}) and the issue's project
-// has none attached. Like the runtime-unusable notice it exists so a status
-// change that starts no run is not read as silence; the fix — attaching the
-// repository in the project's resources — is something the reader can act on.
-const ProjectRepoMissingNotice = "No run started: the step's or the agent's instructions reference the project's Git repository (`{{repo_url}}` / `{{work_branch}}` / `{{base_branch}}`), but this issue's project has no Git repository attached (or none with the branch named). Attach one under the project's Resources, then move the issue out and back in to start the step."
+// RepoPlaceholderGap describes what a prospective run's text asks of the
+// project's git repository and cannot get. HasRepo reports whether the project
+// has a usable github_repo resource at all; Missing lists the placeholder
+// tokens that resource cannot answer. The two states need different fixes
+// under the project's Resources, so the refusal names the one that applies
+// instead of collapsing both into "no repository".
+type RepoPlaceholderGap struct {
+	HasRepo bool
+	Missing []string
+}
 
-// createRunPlaceholdersUnresolved is the create-path wrapper around the gate:
-// it resolves the agent that would run (the assignee, or a squad's leader) and
-// reports whether the prospective run's text carries project-repo placeholders
-// the issue's project cannot resolve. Read failures on the assignee rows fail
-// open, like the resource read in repoPlaceholdersUnresolved.
-func (s *IssueService) createRunPlaceholdersUnresolved(ctx context.Context, issue db.Issue, stepInstructions string) bool {
+// ProjectRepoMissingNotice returns the system-comment text for a run refused
+// because the project cannot answer the repo placeholders its instructions
+// name, written in locale. With a repository attached but a branch missing, it
+// names the branch fields the project resource still lacks — the reader's fix
+// is filling those in, not attaching another repository. An empty or
+// unsupported locale renders English, the product default.
+//
+// The notice is the only place this refusal is explained, so it follows the
+// reader: see RepoNoticeLocale for whose language that is.
+func ProjectRepoMissingNotice(gap *RepoPlaceholderGap, locale string) string {
+	copy := repoNoticeCopyFor(locale)
+	if gap == nil || !gap.HasRepo || len(gap.Missing) == 0 {
+		return copy.noRepo
+	}
+	tokens := make([]string, 0, len(gap.Missing))
+	fields := make([]string, 0, len(gap.Missing))
+	for _, token := range gap.Missing {
+		tokens = append(tokens, "`"+token+"`")
+		fields = append(fields, copy.field(token))
+	}
+	return fmt.Sprintf(copy.gap,
+		strings.Join(tokens, " / "),
+		strings.Join(fields, copy.listMissing),
+		strings.Join(fields, copy.listFix))
+}
+
+// RepoNoticeLocale resolves the language a refusal notice is written in: the
+// member who triggered the change when there is one, otherwise the issue's
+// creator. An agent actor, an unset profile language and a failed lookup all
+// resolve to English — a cosmetic lookup never decides whether the run starts.
+func (s *IssueService) RepoNoticeLocale(ctx context.Context, issue db.Issue, actorType, actorID string) string {
+	var reader pgtype.UUID
+	if actorType == "member" {
+		if id, err := util.ParseUUID(actorID); err == nil {
+			reader = id
+		}
+	}
+	if locale := s.userLocale(ctx, reader); locale != "" {
+		return locale
+	}
+	if issue.CreatorType == "member" {
+		return s.userLocale(ctx, issue.CreatorID)
+	}
+	return ""
+}
+
+func (s *IssueService) userLocale(ctx context.Context, userID pgtype.UUID) string {
+	if !userID.Valid {
+		return ""
+	}
+	user, err := s.Queries.GetUser(ctx, userID)
+	if err != nil {
+		return ""
+	}
+	return strings.TrimSpace(user.Language.String)
+}
+
+// createRunRepoGap is the create-path wrapper around the gate: it resolves the
+// agent that would run (the assignee, or a squad's leader) and reports the
+// project-repo placeholders the prospective run's text cannot resolve. Read
+// failures on the assignee rows fail open, like the resource read in
+// ProjectRepoGap.
+func (s *IssueService) createRunRepoGap(ctx context.Context, issue db.Issue, stepInstructions string) *RepoPlaceholderGap {
 	var agentID pgtype.UUID
 	switch issue.AssigneeType.String {
 	case "agent":
@@ -33,22 +95,22 @@ func (s *IssueService) createRunPlaceholdersUnresolved(ctx context.Context, issu
 	case "squad":
 		squad, err := s.Queries.GetSquadInWorkspace(ctx, db.GetSquadInWorkspaceParams{ID: issue.AssigneeID, WorkspaceID: issue.WorkspaceID})
 		if err != nil {
-			return false
+			return nil
 		}
 		agentID = squad.LeaderID
 	default:
-		return false
+		return nil
 	}
 	agent, err := s.Queries.GetAgent(ctx, agentID)
 	if err != nil {
-		return false
+		return nil
 	}
-	return s.repoPlaceholdersUnresolved(ctx, issue, stepInstructions, agent.Instructions)
+	return s.ProjectRepoGap(ctx, issue, stepInstructions, agent.Instructions)
 }
 
-// noteProjectRepoMissing leaves the refusal on the issue. Best-effort like
-// noteRuntimeUnusable: the run is declined whether or not the note lands.
-func (s *IssueService) noteProjectRepoMissing(ctx context.Context, issue db.Issue) {
+// noteProjectRepoMissing leaves the refusal on the issue, in locale. Best-effort
+// like noteRuntimeUnusable: the run is declined whether or not the note lands.
+func (s *IssueService) noteProjectRepoMissing(ctx context.Context, issue db.Issue, gap *RepoPlaceholderGap, locale string) {
 	// author_type='system', author_id=zero UUID — the shape clients branch on.
 	created, err := s.Queries.CreateComment(ctx, db.CreateCommentParams{
 		ID:          dbid.NewV7(),
@@ -56,7 +118,7 @@ func (s *IssueService) noteProjectRepoMissing(ctx context.Context, issue db.Issu
 		WorkspaceID: issue.WorkspaceID,
 		AuthorType:  "system",
 		AuthorID:    pgtype.UUID{Valid: true},
-		Content:     ProjectRepoMissingNotice,
+		Content:     ProjectRepoMissingNotice(gap, locale),
 		Type:        "system",
 		ParentID:    pgtype.UUID{Valid: false},
 	})

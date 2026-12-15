@@ -2180,6 +2180,15 @@ func (h *Handler) enqueueCommentAgentTriggers(ctx context.Context, issue db.Issu
 // genuine non-convergence it returns a truthful internal_error, never a fabricated
 // deferred that would silently drop the comment.
 func (h *Handler) resolveCommentTriggerEnqueue(ctx context.Context, issue db.Issue, trigger commentAgentTrigger, triggerCommentID pgtype.UUID) (DispatchStatus, DispatchReasonCode) {
+	// A comment can start a run without passing through WillEnqueueRun, so the
+	// project-repo gate is applied here too: no task is created, folded into or
+	// deferred while the run's instructions name a repository or branch the
+	// project cannot resolve.
+	if gap := h.commentRunRepoGap(ctx, issue, trigger.Agent); gap != nil {
+		locale := h.commentNoticeLocale(ctx, issue, triggerCommentID)
+		h.noteTriggerFailure(ctx, issue, service.ProjectRepoMissingNotice(gap, locale), pgtype.UUID{})
+		return DispatchBlocked, ReasonProjectRepoMissing
+	}
 	pending := trigger.AlreadyPending
 	lostRace := false
 	// Resolve the reviewed HEAD lazily and at most once — the common
@@ -2618,6 +2627,14 @@ func (h *Handler) registerPlannedCommentForActiveTask(ctx context.Context, issue
 // shape today's schema has no safe place to park, and closing it needs a durable
 // obligation record rather than an in-request hand-off.
 func (h *Handler) propagateUncoveredCommentObligation(ctx context.Context, issue db.Issue, trigger commentAgentTrigger, commentID pgtype.UUID, headSha pgtype.Text) bool {
+	// This replay path enqueues as well, so it needs the same gate as
+	// resolveCommentTriggerEnqueue: nothing may start while the run's
+	// instructions name a repository or branch the project cannot resolve.
+	if gap := h.commentRunRepoGap(ctx, issue, trigger.Agent); gap != nil {
+		locale := h.commentNoticeLocale(ctx, issue, commentID)
+		h.noteTriggerFailure(ctx, issue, service.ProjectRepoMissingNotice(gap, locale), pgtype.UUID{})
+		return true
+	}
 	const maxAttempts = 3
 	for attempt := 0; attempt < maxAttempts; attempt++ {
 		registered, err := h.registerPlannedCommentForActiveTask(ctx, issue, trigger.Agent.ID, commentID, pgtype.Text{})

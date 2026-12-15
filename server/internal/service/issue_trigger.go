@@ -80,6 +80,10 @@ type IssueTriggerInput struct {
 // an assignment, or a promotion out of backlog) and does not. The write paths
 // log it so a run that silently did not start can be explained (#10845).
 // Writes that never start a run leave it empty.
+//
+// RepoGap carries what the project could not answer when the decline is
+// ReasonProjectRepoMissing, so the notice left on the issue can name the
+// missing branch fields instead of a generic "no repository".
 type IssueRunTrigger struct {
 	IssueID         pgtype.UUID
 	AgentID         pgtype.UUID
@@ -87,6 +91,7 @@ type IssueRunTrigger struct {
 	Source          RunEnqueueSource
 	WorkflowHandoff bool
 	DeclineReason   dispatch.ReasonCode
+	RepoGap         *RepoPlaceholderGap
 }
 
 func declineRun(reason dispatch.ReasonCode) (IssueRunTrigger, bool) {
@@ -201,8 +206,8 @@ func (s *IssueService) WillEnqueueRun(ctx context.Context, in IssueTriggerInput,
 		if (source == RunSourceStatus || in.EnteredHandoffStep) && s.hasPendingRun(ctx, issue.ID, issue.AssigneeID) {
 			return declineRun(dispatch.ReasonCoalesced)
 		}
-		if s.repoPlaceholdersUnresolved(ctx, issue, in.HandoffInstructions, agent.Instructions) {
-			return declineRun(dispatch.ReasonProjectRepoMissing)
+		if gap := s.ProjectRepoGap(ctx, issue, in.HandoffInstructions, agent.Instructions); gap != nil {
+			return IssueRunTrigger{DeclineReason: dispatch.ReasonProjectRepoMissing, RepoGap: gap}, false
 		}
 		return IssueRunTrigger{
 			IssueID:      issue.ID,
@@ -245,8 +250,8 @@ func (s *IssueService) WillEnqueueRun(ctx context.Context, in IssueTriggerInput,
 		if source == RunSourceStatus && s.hasPendingRun(ctx, issue.ID, squad.LeaderID) {
 			return declineRun(dispatch.ReasonCoalesced)
 		}
-		if s.repoPlaceholdersUnresolved(ctx, issue, in.HandoffInstructions, leader.Instructions) {
-			return declineRun(dispatch.ReasonProjectRepoMissing)
+		if gap := s.ProjectRepoGap(ctx, issue, in.HandoffInstructions, leader.Instructions); gap != nil {
+			return IssueRunTrigger{DeclineReason: dispatch.ReasonProjectRepoMissing, RepoGap: gap}, false
 		}
 		return IssueRunTrigger{
 			IssueID:         issue.ID,
@@ -276,22 +281,22 @@ func (s *IssueService) hasPendingRun(ctx context.Context, issueID, agentID pgtyp
 	return pending
 }
 
-// repoPlaceholdersUnresolved reports whether the run would read project-repo
-// placeholders — in the entered handoff step's instructions or in the running
-// agent's own instructions — that the issue's project cannot resolve: no
-// attached github_repo resource, or one missing a branch the text names. The
-// text scan runs before any query, so workflows that never mention a
-// repository pay nothing here.
+// ProjectRepoGap reports the project-repo placeholders the run would read — in
+// the entered handoff step's instructions or in the running agent's own
+// instructions — that the issue's project cannot resolve: no attached
+// github_repo resource, or one missing a branch the text names. A nil gap means
+// the run may start. The text scan runs before any query, so workflows that
+// never mention a repository pay nothing here.
 //
 // A failed resource read fails open (run proceeds with the placeholders
 // verbatim): refusing would log a misleading "no repository" notice and a
 // transient error must not silently hold the pipeline. The brief renderer reads
 // the same rows, so when the repository exists the run is still handed resolved
 // instructions.
-func (s *IssueService) repoPlaceholdersUnresolved(ctx context.Context, issue db.Issue, stepInstructions, agentInstructions string) bool {
+func (s *IssueService) ProjectRepoGap(ctx context.Context, issue db.Issue, stepInstructions, agentInstructions string) *RepoPlaceholderGap {
 	texts := []string{stepInstructions, agentInstructions}
 	if !issueworkflow.HasRepoPlaceholders(texts...) {
-		return false
+		return nil
 	}
 	var repo *issueworkflow.ProjectRepo
 	if issue.ProjectID.Valid {
@@ -299,7 +304,7 @@ func (s *IssueService) repoPlaceholdersUnresolved(ctx context.Context, issue db.
 		if err != nil {
 			slog.Warn("issue run gate: list project resources failed; not gating placeholders",
 				"issue_id", util.UUIDToString(issue.ID), "error", err)
-			return false
+			return nil
 		}
 		for _, row := range rows {
 			if parsed, ok := issueworkflow.RepoFromResourceRef(row.ResourceType, row.ResourceRef); ok {
@@ -308,5 +313,9 @@ func (s *IssueService) repoPlaceholdersUnresolved(ctx context.Context, issue db.
 			}
 		}
 	}
-	return len(issueworkflow.UnresolvedRepoPlaceholders(texts, repo)) > 0
+	missing := issueworkflow.UnresolvedRepoPlaceholders(texts, repo)
+	if len(missing) == 0 {
+		return nil
+	}
+	return &RepoPlaceholderGap{HasRepo: repo != nil, Missing: missing}
 }

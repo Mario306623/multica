@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"net/http/httptest"
 	"strings"
 	"testing"
 	"time"
@@ -67,13 +68,52 @@ func gateQueuedRuns(t *testing.T, issueID, agentID string) int {
 	return n
 }
 
-func gateRepoNotices(t *testing.T, issueID string) int {
+// gateRepoNotices counts the refusals left on the issue for one gap shape in
+// one language, so a test pins WHICH fix the notice asks for — attaching a
+// repository or filling in the branch fields — and WHO it was written for.
+func gateRepoNotices(t *testing.T, issueID string, gap *service.RepoPlaceholderGap, locale string) int {
 	t.Helper()
 	var n int
 	dbfx.QueryRow(t, `SELECT count(*) FROM comment
 		WHERE issue_id = $1 AND author_type = 'system' AND content = $2`,
-		issueID, service.ProjectRepoMissingNotice).Scan(&n)
+		issueID, service.ProjectRepoMissingNotice(gap, locale)).Scan(&n)
 	return n
+}
+
+// noRepoGap is the gap for text naming the repository while the project has
+// none attached.
+func noRepoGap() *service.RepoPlaceholderGap {
+	return &service.RepoPlaceholderGap{Missing: []string{issueworkflow.PlaceholderRepoURL}}
+}
+
+// branchlessRepoGap is the gap for text naming both branches while the
+// project's repository carries neither.
+func branchlessRepoGap() *service.RepoPlaceholderGap {
+	return &service.RepoPlaceholderGap{
+		HasRepo: true,
+		Missing: []string{issueworkflow.PlaceholderWorkBranch, issueworkflow.PlaceholderBaseBranch},
+	}
+}
+
+// gateSystemNotices lists every refusal left on the issue, so a failing
+// language assertion shows what was written instead.
+func gateSystemNotices(t *testing.T, issueID string) []string {
+	t.Helper()
+	rows, err := testPool.Query(context.Background(),
+		`SELECT content FROM comment WHERE issue_id = $1 AND author_type = 'system'`, issueID)
+	if err != nil {
+		t.Fatalf("read system notices: %v", err)
+	}
+	defer rows.Close()
+	var out []string
+	for rows.Next() {
+		var content string
+		if err := rows.Scan(&content); err != nil {
+			t.Fatalf("scan system notice: %v", err)
+		}
+		out = append(out, content)
+	}
+	return out
 }
 
 func TestHandoffWithUnresolvedRepoPlaceholdersDeclinesRun(t *testing.T) {
@@ -93,7 +133,7 @@ func TestHandoffWithUnresolvedRepoPlaceholdersDeclinesRun(t *testing.T) {
 	if n := gateQueuedRuns(t, issueID, agentID); n != 0 {
 		t.Fatalf("queued runs with no project repo = %d, want none", n)
 	}
-	if n := gateRepoNotices(t, issueID); n != 1 {
+	if n := gateRepoNotices(t, issueID, noRepoGap(), ""); n != 1 {
 		t.Fatalf("system notices = %d, want one", n)
 	}
 
@@ -133,7 +173,7 @@ func TestHandoffPlaceholdersNeedEveryNamedBranch(t *testing.T) {
 	if n := gateQueuedRuns(t, issueID, agentID); n != 0 {
 		t.Fatalf("queued runs with a branch-less repo = %d, want none", n)
 	}
-	if n := gateRepoNotices(t, issueID); n != 1 {
+	if n := gateRepoNotices(t, issueID, branchlessRepoGap(), ""); n != 1 {
 		t.Fatalf("system notices = %d, want one", n)
 	}
 
@@ -162,8 +202,78 @@ func TestCreateWithUnresolvedRepoPlaceholdersDeclinesRun(t *testing.T) {
 	if n := gateQueuedRuns(t, created.ID, agentID); n != 0 {
 		t.Fatalf("queued runs for a repo-less create = %d, want none", n)
 	}
-	if n := gateRepoNotices(t, created.ID); n != 1 {
+	if n := gateRepoNotices(t, created.ID, noRepoGap(), ""); n != 1 {
 		t.Fatalf("system notices = %d, want one", n)
+	}
+}
+
+// A comment is the one way to start a run that never passes through
+// WillEnqueueRun, so it carries the same gate: an assignee whose instructions
+// name branches the project's repository lacks starts nothing, and the refusal
+// lands on the issue instead of the comment being answered by silence.
+func TestCommentTriggerWithUnresolvedRepoPlaceholdersDeclinesRun(t *testing.T) {
+	seedTestCatalog(t)
+	agentID := gateRepoAgent(t, "repo-gate-comment", gateInstructions(true))
+	projectID := createWorkflowTestProject(t, "Repo gate comment project")
+	attachGateRepo(t, projectID, gateRepoRef(false))
+	issueID := dbfx.Issue(t, "gate comment trigger", testutil.Cols{
+		"project_id": projectID, "status": "todo", "number": 93103,
+		"assignee_type": "agent", "assignee_id": agentID,
+	})
+
+	commentOn(t, issueID, "Please go ahead.", "", "")
+
+	if n := gateQueuedRuns(t, issueID, agentID); n != 0 {
+		t.Fatalf("queued runs for a branch-less repo = %d, want none", n)
+	}
+	if n := gateRepoNotices(t, issueID, branchlessRepoGap(), ""); n != 1 {
+		t.Fatalf("system notices = %d, want one", n)
+	}
+}
+
+// The refusal is the only place the missing run is explained, so it follows
+// the reader: a member whose profile language is Simplified Chinese gets the
+// notice in Chinese, not the server default. The issue's creator keeps the
+// fixture's unset language, so the triggering member's profile is what the
+// notice has to pick up.
+func TestRepoGateNoticeFollowsTheTriggeringMemberLanguage(t *testing.T) {
+	seedTestCatalog(t)
+	readerID := dbfx.User(t, "Chinese reader",
+		fmt.Sprintf("gate-zh-%d@multica.ai", time.Now().UnixNano()),
+		testutil.Cols{"language": "zh-Hans"})
+	dbfx.Member(t, testWorkspaceID, readerID, "member")
+	// The reader owns the agent: a private agent would refuse the comment
+	// before the repo gate is ever reached.
+	agentID := dbfx.Agent(t, "repo-gate-locale", handlerTestRuntimeID(t), testutil.Cols{
+		"instructions": gateInstructions(true),
+		"custom_env":   testutil.Raw("'{}'::jsonb"),
+		"custom_args":  testutil.Raw("'[]'::jsonb"),
+		"owner_id":     readerID,
+	})
+	projectID := createWorkflowTestProject(t, "Repo gate locale project")
+	attachGateRepo(t, projectID, gateRepoRef(false))
+	issueID := dbfx.Issue(t, "gate locale trigger", testutil.Cols{
+		"project_id": projectID, "status": "todo", "number": 93104,
+		"assignee_type": "agent", "assignee_id": agentID,
+	})
+
+	w := httptest.NewRecorder()
+	req := withURLParam(newRequest("POST", "/api/issues/"+issueID+"/comments",
+		map[string]any{"content": "Please go ahead."}), "id", issueID)
+	req.Header.Set("X-User-ID", readerID)
+	testHandler.CreateComment(w, req)
+	if w.Code != http.StatusCreated && w.Code != http.StatusOK {
+		t.Fatalf("comment: %d %s", w.Code, w.Body.String())
+	}
+
+	if n := gateQueuedRuns(t, issueID, agentID); n != 0 {
+		t.Fatalf("queued runs for a branch-less repo = %d, want none", n)
+	}
+	if n := gateRepoNotices(t, issueID, branchlessRepoGap(), "zh-Hans"); n != 1 {
+		t.Fatalf("Chinese system notices = %d, want one; got %q", n, gateSystemNotices(t, issueID))
+	}
+	if n := gateRepoNotices(t, issueID, branchlessRepoGap(), ""); n != 0 {
+		t.Fatalf("English system notices = %d, want none", n)
 	}
 }
 

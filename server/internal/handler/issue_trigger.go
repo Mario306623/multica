@@ -161,7 +161,8 @@ func (h *Handler) resolveIssueRun(r *http.Request, issue db.Issue, trigger servi
 	// reason the project settings can fix — leave the receipt (mirrors the
 	// create-path notice, which gates the same placeholders).
 	if trigger.DeclineReason == ReasonProjectRepoMissing && !suppressRun {
-		h.noteTriggerFailure(r.Context(), issue, service.ProjectRepoMissingNotice, pgtype.UUID{})
+		locale := h.IssueService.RepoNoticeLocale(r.Context(), issue, actorType, actorID)
+		h.noteTriggerFailure(r.Context(), issue, service.ProjectRepoMissingNotice(trigger.RepoGap, locale), pgtype.UUID{})
 	}
 	if !h.callerCanInvokeIssueAssignee(r, issue, actorType, actorID, workspaceID) {
 		status, reason = DispatchBlocked, ReasonInvocationNotAllowed

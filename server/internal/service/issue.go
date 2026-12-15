@@ -983,12 +983,12 @@ func (s *IssueService) maybeEnqueueOnAssign(ctx context.Context, issue db.Issue,
 		s.noteRuntimeUnusable(ctx, issue, verdict)
 	}
 	// Project-repo placeholders: a run whose step or agent instructions name
-	// the project's git repository is refused while the project has none — the
-	// same gate WillEnqueueRun applies to issue updates, since creates enqueue
-	// through here instead of through that predicate.
-	if repoMissing := s.createRunPlaceholdersUnresolved(ctx, issue, stepInstructions); repoMissing {
+	// the project's git repository is refused while the project cannot answer
+	// them — the same gate WillEnqueueRun applies to issue updates, since
+	// creates enqueue through here instead of through that predicate.
+	if gap := s.createRunRepoGap(ctx, issue, stepInstructions); gap != nil {
 		if admitted || s.shouldEnqueueSquadLeaderOnAssign(ctx, issue) {
-			s.noteProjectRepoMissing(ctx, issue)
+			s.noteProjectRepoMissing(ctx, issue, gap, s.RepoNoticeLocale(ctx, issue, creatorType, actorID))
 		}
 		return pgtype.UUID{}
 	}
