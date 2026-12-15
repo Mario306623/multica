@@ -1,12 +1,13 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { Eye, EyeOff, KeyRound, Loader2, Pencil, Plus, Trash2 } from "@multica/ui/icons";
 import { useQuery } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { Button } from "@multica/ui/components/ui/button";
 import { IconButton } from "@multica/ui/components/common/icon-button";
 import { Input } from "@multica/ui/components/ui/input";
+import { Label } from "@multica/ui/components/ui/label";
 import { useCurrentWorkspace } from "@multica/core/paths";
 import { useCurrentMember } from "@multica/core/permissions";
 import {
@@ -19,7 +20,6 @@ import { useT } from "../../i18n";
 import {
   SettingsCard,
   SettingsReadOnlyNotice,
-  SettingsRow,
   SettingsSection,
   SettingsTab,
 } from "./settings-layout";
@@ -114,6 +114,8 @@ export function WorkspaceCredentialsTab() {
   const [chaoxingPassword, setChaoxingPassword] = useState("");
   const [chaoxingError, setChaoxingError] = useState("");
   const [chaoxingPending, setChaoxingPending] = useState(false);
+  const chaoxingUsernameId = useId();
+  const chaoxingPasswordId = useId();
 
   // The tab can unmount while a write is in flight (a settings tab switch).
   // The toast is attached to the promise so the outcome still reaches the
@@ -374,63 +376,73 @@ export function WorkspaceCredentialsTab() {
           description={t(($) => $.credentials.chaoxing.description)}
         >
           <SettingsCard>
-            <SettingsRow
-              label={t(($) => $.credentials.chaoxing.username_label)}
-              description={chaoxingStoredState(CHAOXING_USERNAME_KEY)}
-              size="text"
-            >
-              <Input
-                value={chaoxingUsername}
-                onChange={(event) => {
-                  setChaoxingUsername(event.target.value);
-                  setChaoxingError("");
-                }}
-                aria-label={t(($) => $.credentials.chaoxing.username_label)}
-                autoComplete="off"
-                disabled={chaoxingPending}
-              />
-            </SettingsRow>
-            <SettingsRow
-              label={t(($) => $.credentials.chaoxing.password_label)}
-              description={chaoxingStoredState(CHAOXING_PASSWORD_KEY)}
-              size="text"
-            >
-              <Input
-                type="password"
-                value={chaoxingPassword}
-                onChange={(event) => {
-                  setChaoxingPassword(event.target.value);
-                  setChaoxingError("");
-                }}
-                aria-label={t(($) => $.credentials.chaoxing.password_label)}
-                autoComplete="new-password"
-                disabled={chaoxingPending}
-              />
-            </SettingsRow>
-            <div className="flex flex-wrap items-center justify-end gap-2 px-4 py-3.5">
-              {chaoxingError ? (
-                <p className="mr-auto text-caption text-destructive">
-                  {chaoxingError}
-                </p>
-              ) : null}
-              <Button
-                size="sm"
-                variant="ghost"
-                disabled={
-                  chaoxingPending ||
-                  !CHAOXING_KEYS.some((key) => existingKeys.has(key))
-                }
-                onClick={clearChaoxing}
-              >
-                {t(($) => $.credentials.chaoxing.clear_action)}
-              </Button>
-              <Button size="sm" disabled={chaoxingPending} onClick={submitChaoxing}>
-                {chaoxingPending ? (
-                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                ) : null}
-                {t(($) => $.credentials.chaoxing.save_action)}
-              </Button>
+            <div className="flex flex-wrap items-end gap-3 px-4 py-3.5">
+              <div className="min-w-40 flex-1">
+                <div className="mb-1.5 flex items-baseline justify-between gap-2">
+                  <Label htmlFor={chaoxingUsernameId}>
+                    {t(($) => $.credentials.chaoxing.username_label)}
+                  </Label>
+                  <span className="text-caption text-muted-foreground">
+                    {chaoxingStoredState(CHAOXING_USERNAME_KEY)}
+                  </span>
+                </div>
+                <Input
+                  id={chaoxingUsernameId}
+                  value={chaoxingUsername}
+                  onChange={(event) => {
+                    setChaoxingUsername(event.target.value);
+                    setChaoxingError("");
+                  }}
+                  autoComplete="off"
+                  disabled={chaoxingPending}
+                />
+              </div>
+              <div className="min-w-40 flex-1">
+                <div className="mb-1.5 flex items-baseline justify-between gap-2">
+                  <Label htmlFor={chaoxingPasswordId}>
+                    {t(($) => $.credentials.chaoxing.password_label)}
+                  </Label>
+                  <span className="text-caption text-muted-foreground">
+                    {chaoxingStoredState(CHAOXING_PASSWORD_KEY)}
+                  </span>
+                </div>
+                <Input
+                  id={chaoxingPasswordId}
+                  type="password"
+                  value={chaoxingPassword}
+                  onChange={(event) => {
+                    setChaoxingPassword(event.target.value);
+                    setChaoxingError("");
+                  }}
+                  autoComplete="new-password"
+                  disabled={chaoxingPending}
+                />
+              </div>
+              <div className="flex shrink-0 items-center gap-1">
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  disabled={
+                    chaoxingPending ||
+                    !CHAOXING_KEYS.some((key) => existingKeys.has(key))
+                  }
+                  onClick={clearChaoxing}
+                >
+                  {t(($) => $.credentials.chaoxing.clear_action)}
+                </Button>
+                <Button size="sm" disabled={chaoxingPending} onClick={submitChaoxing}>
+                  {chaoxingPending ? (
+                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                  ) : null}
+                  {t(($) => $.credentials.chaoxing.save_action)}
+                </Button>
+              </div>
             </div>
+            {chaoxingError ? (
+              <p className="px-4 pb-3.5 text-caption text-destructive">
+                {chaoxingError}
+              </p>
+            ) : null}
           </SettingsCard>
         </SettingsSection>
       ) : null}
