@@ -697,7 +697,7 @@
       "password_label": "Senha",
       "configured": "Salvo",
       "not_configured": "Não salvo",
-      "save_action": "Salvar credenciais do Chaoxing",
+      "save_action": "Salvar",
       "clear_action": "Limpar",
       "required": "Informe a conta e a senha.",
       "saved_toast": "Credenciais do Chaoxing salvas",

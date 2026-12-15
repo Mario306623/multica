@@ -697,7 +697,7 @@
       "password_label": "Contraseña",
       "configured": "Guardado",
       "not_configured": "Sin guardar",
-      "save_action": "Guardar credenciales de Chaoxing",
+      "save_action": "Guardar",
       "clear_action": "Borrar",
       "required": "Introduce la cuenta y la contraseña.",
       "saved_toast": "Credenciales de Chaoxing guardadas",

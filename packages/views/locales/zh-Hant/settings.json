@@ -691,7 +691,7 @@
       "password_label": "密碼",
       "configured": "已儲存",
       "not_configured": "未儲存",
-      "save_action": "儲存超星帳密",
+      "save_action": "儲存",
       "clear_action": "清除",
       "required": "請輸入帳號和密碼。",
       "saved_toast": "超星帳密已儲存",

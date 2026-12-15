@@ -691,7 +691,7 @@
       "password_label": "パスワード",
       "configured": "保存済み",
       "not_configured": "未保存",
-      "save_action": "超星のログイン情報を保存",
+      "save_action": "保存",
       "clear_action": "クリア",
       "required": "アカウントとパスワードを入力してください。",
       "saved_toast": "超星のログイン情報を保存しました",

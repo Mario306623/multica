@@ -691,7 +691,7 @@
       "password_label": "비밀번호",
       "configured": "저장됨",
       "not_configured": "저장되지 않음",
-      "save_action": "차오싱 로그인 정보 저장",
+      "save_action": "저장",
       "clear_action": "지우기",
       "required": "계정과 비밀번호를 입력하세요.",
       "saved_toast": "차오싱 로그인 정보를 저장했습니다",

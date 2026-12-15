@@ -2,7 +2,7 @@
 
 import type { ReactNode } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { render, screen, waitFor } from "@testing-library/react";
+import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { I18nProvider } from "@multica/core/i18n/react";
 import enCommon from "../../locales/en/common.json";
@@ -93,12 +93,13 @@ describe("WorkspaceCredentialsTab", () => {
     // Nothing reads a secret just because the page opened.
     expect(mockReveal).not.toHaveBeenCalled();
 
-    await user.click(screen.getByRole("button", { name: "Show value" }));
+    const row = screen.getByText("GITLAB_TOKEN").closest("li") as HTMLElement;
+    await user.click(within(row).getByRole("button", { name: "Show value" }));
 
     await waitFor(() => expect(mockReveal).toHaveBeenCalledWith("GITLAB_TOKEN"));
     expect(await screen.findByDisplayValue("glpat-secret")).toBeInTheDocument();
 
-    await user.click(screen.getByRole("button", { name: "Hide value" }));
+    await user.click(within(row).getByRole("button", { name: "Hide value" }));
     expect(screen.queryByDisplayValue("glpat-secret")).toBeNull();
   });
 
@@ -108,7 +109,8 @@ describe("WorkspaceCredentialsTab", () => {
     mockReveal.mockRejectedValueOnce(new Error("Not allowed"));
     render(<WorkspaceCredentialsTab />, { wrapper: Wrapper });
 
-    await user.click(screen.getByRole("button", { name: "Show value" }));
+    const row = screen.getByText("GITLAB_TOKEN").closest("li") as HTMLElement;
+    await user.click(within(row).getByRole("button", { name: "Show value" }));
 
     await waitFor(() => expect(toastError).toHaveBeenCalledWith("Not allowed"));
     expect(screen.getByText("••••••••")).toBeInTheDocument();
@@ -128,7 +130,7 @@ describe("WorkspaceCredentialsTab", () => {
     await user.click(screen.getByRole("button", { name: /Add credential/ }));
     await user.type(screen.getByLabelText("Name"), "GITLAB_TOKEN");
     await user.type(screen.getByLabelText("Value"), "glpat-secret");
-    await user.click(screen.getByRole("button", { name: "Save" }));
+    await user.click(within(screen.getByLabelText("Value").closest("li") as HTMLElement).getByRole("button", { name: "Save" }));
 
     await waitFor(() =>
       expect(mockUpsert).toHaveBeenCalledWith({ key: "GITLAB_TOKEN", value: "glpat-secret" }),
@@ -149,7 +151,7 @@ describe("WorkspaceCredentialsTab", () => {
     await user.click(screen.getByRole("button", { name: /Add credential/ }));
     await user.type(screen.getByLabelText("Name"), "1BAD");
     await user.type(screen.getByLabelText("Value"), "v");
-    await user.click(screen.getByRole("button", { name: "Save" }));
+    await user.click(within(screen.getByLabelText("Value").closest("li") as HTMLElement).getByRole("button", { name: "Save" }));
     expect(
       screen.getByText(
         "Use letters, digits, and underscores, starting with a letter or underscore.",
@@ -158,7 +160,7 @@ describe("WorkspaceCredentialsTab", () => {
 
     await user.clear(screen.getByLabelText("Name"));
     await user.type(screen.getByLabelText("Name"), "GITLAB_TOKEN");
-    await user.click(screen.getByRole("button", { name: "Save" }));
+    await user.click(within(screen.getByLabelText("Value").closest("li") as HTMLElement).getByRole("button", { name: "Save" }));
     expect(
       screen.getByText("A credential with this name already exists."),
     ).toBeInTheDocument();
@@ -171,14 +173,15 @@ describe("WorkspaceCredentialsTab", () => {
     data.rows = [storedRow("GITLAB_TOKEN")];
     render(<WorkspaceCredentialsTab />, { wrapper: Wrapper });
 
-    await user.click(screen.getByRole("button", { name: "Replace value" }));
+    const row = screen.getByText("GITLAB_TOKEN").closest("li") as HTMLElement;
+    await user.click(within(row).getByRole("button", { name: "Replace value" }));
 
     const value = screen.getByLabelText("Value");
     expect(value).toHaveValue("");
     expect(value).toHaveAttribute("type", "password");
 
     await user.type(value, "glpat-rotated");
-    await user.click(screen.getByRole("button", { name: "Save" }));
+    await user.click(within(screen.getByLabelText("Value").closest("li") as HTMLElement).getByRole("button", { name: "Save" }));
 
     await waitFor(() =>
       expect(mockUpsert).toHaveBeenCalledWith({ key: "GITLAB_TOKEN", value: "glpat-rotated" }),
@@ -192,9 +195,10 @@ describe("WorkspaceCredentialsTab", () => {
     mockUpsert.mockRejectedValueOnce(new Error("Name is reserved"));
     render(<WorkspaceCredentialsTab />, { wrapper: Wrapper });
 
-    await user.click(screen.getByRole("button", { name: "Replace value" }));
+    const row = screen.getByText("GITLAB_TOKEN").closest("li") as HTMLElement;
+    await user.click(within(row).getByRole("button", { name: "Replace value" }));
     await user.type(screen.getByLabelText("Value"), "glpat-rotated");
-    await user.click(screen.getByRole("button", { name: "Save" }));
+    await user.click(within(screen.getByLabelText("Value").closest("li") as HTMLElement).getByRole("button", { name: "Save" }));
 
     await waitFor(() => expect(toastError).toHaveBeenCalledWith("Name is reserved"));
     expect(screen.getByLabelText("Value")).toHaveValue("glpat-rotated");
@@ -251,7 +255,7 @@ describe("WorkspaceCredentialsTab", () => {
 
     await user.type(screen.getByLabelText("Account"), "cx-user");
     await user.type(screen.getByLabelText("Password"), "cx-pass");
-    await user.click(screen.getByRole("button", { name: "Save Chaoxing sign-in" }));
+    await user.click(screen.getByRole("button", { name: "Save" }));
 
     await waitFor(() =>
       expect(mockUpsert).toHaveBeenCalledWith({
@@ -274,7 +278,7 @@ describe("WorkspaceCredentialsTab", () => {
     render(<WorkspaceCredentialsTab />, { wrapper: Wrapper });
 
     await user.type(screen.getByLabelText("Account"), "cx-user");
-    await user.click(screen.getByRole("button", { name: "Save Chaoxing sign-in" }));
+    await user.click(screen.getByRole("button", { name: "Save" }));
 
     expect(
       screen.getByText("Enter the account and the password."),
@@ -287,8 +291,11 @@ describe("WorkspaceCredentialsTab", () => {
     data.rows = [storedRow("CHAOXING_USERNAME")];
     render(<WorkspaceCredentialsTab />, { wrapper: Wrapper });
 
+    // Half a pair is not a stored sign-in, so the form stays open.
+    expect(screen.getByText("Not stored")).toBeInTheDocument();
+
     await user.type(screen.getByLabelText("Password"), "cx-pass");
-    await user.click(screen.getByRole("button", { name: "Save Chaoxing sign-in" }));
+    await user.click(screen.getByRole("button", { name: "Save" }));
 
     await waitFor(() =>
       expect(mockUpsert).toHaveBeenCalledWith({
@@ -320,5 +327,86 @@ describe("WorkspaceCredentialsTab", () => {
     );
     expect(mockDelete).toHaveBeenCalledWith("CHAOXING_PASSWORD");
     expect(mockDelete).toHaveBeenCalledTimes(2);
+  });
+
+  it("shows the stored Chaoxing account and masks the password until it is revealed", async () => {
+    const user = userEvent.setup();
+    data.rows = [storedRow("CHAOXING_USERNAME"), storedRow("CHAOXING_PASSWORD")];
+    mockReveal.mockImplementation((key: string) =>
+      Promise.resolve({
+        key,
+        value: key === "CHAOXING_USERNAME" ? "cx-user" : "cx-pass",
+      }),
+    );
+    render(<WorkspaceCredentialsTab />, { wrapper: Wrapper });
+
+    // The account is not a secret: it is read once and stays on screen.
+    await waitFor(() =>
+      expect(screen.getByLabelText("Account")).toHaveValue("cx-user"),
+    );
+    expect(mockReveal).toHaveBeenCalledWith("CHAOXING_USERNAME");
+    // A stored pair is greyed out: only the replace control reopens it.
+    expect(screen.getByLabelText("Account")).toBeDisabled();
+    expect(screen.getByLabelText("Password")).toBeDisabled();
+    // The password is never read just because the page opened.
+    expect(screen.getByLabelText("Password")).toHaveValue("••••••••");
+    expect(mockReveal).not.toHaveBeenCalledWith("CHAOXING_PASSWORD");
+
+    await user.click(screen.getByRole("button", { name: "Show value" }));
+
+    await waitFor(() =>
+      expect(mockReveal).toHaveBeenCalledWith("CHAOXING_PASSWORD"),
+    );
+    expect(await screen.findByDisplayValue("cx-pass")).toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: "Hide value" }));
+    expect(screen.queryByDisplayValue("cx-pass")).toBeNull();
+  });
+
+  it("replaces the stored Chaoxing pair from one edit of both fields", async () => {
+    const user = userEvent.setup();
+    data.rows = [storedRow("CHAOXING_USERNAME"), storedRow("CHAOXING_PASSWORD")];
+    render(<WorkspaceCredentialsTab />, { wrapper: Wrapper });
+
+    // The pair is one setting: one status, one edit control, no typing yet.
+    expect(screen.getByText("Stored")).toBeInTheDocument();
+    expect(screen.queryByText("Not stored")).toBeNull();
+    expect(screen.getAllByRole("button", { name: "Replace value" })).toHaveLength(1);
+    expect(screen.getByRole("button", { name: "Clear" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Save" })).toBeNull();
+
+    await user.click(screen.getByRole("button", { name: "Replace value" }));
+    // Editing shows what a generic credential row shows: save and cancel, and
+    // no delete while a replacement is being typed.
+    expect(screen.getByRole("button", { name: "Save" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Cancel" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Clear" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Replace value" })).toBeNull();
+    // Replacing reopens both fields for typing.
+    expect(screen.getByLabelText("Account")).toBeEnabled();
+    expect(screen.getByLabelText("Password")).toBeEnabled();
+    await user.type(screen.getByLabelText("Account"), "cx-next");
+    await user.click(screen.getByRole("button", { name: "Save" }));
+
+    await waitFor(() =>
+      expect(mockUpsert).toHaveBeenCalledWith({
+        key: "CHAOXING_USERNAME",
+        value: "cx-next",
+      }),
+    );
+    // The untouched password is never rewritten.
+    expect(mockUpsert).toHaveBeenCalledTimes(1);
+  });
+
+  it("marks the Chaoxing pair as not stored until both keys exist", () => {
+    render(<WorkspaceCredentialsTab />, { wrapper: Wrapper });
+
+    expect(screen.getByText("Not stored")).toBeInTheDocument();
+    expect(screen.queryByText("Stored")).toBeNull();
+    // Nothing is stored, so there is nothing to reveal or replace yet.
+    expect(screen.queryByRole("button", { name: "Show value" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Replace value" })).toBeNull();
+    expect(screen.getByLabelText("Account")).toHaveValue("");
+    expect(screen.getByLabelText("Password")).toHaveValue("");
   });
 });

@@ -709,7 +709,7 @@
       "password_label": "Пароль",
       "configured": "Сохранено",
       "not_configured": "Не сохранено",
-      "save_action": "Сохранить данные для входа в Chaoxing",
+      "save_action": "Сохранить",
       "clear_action": "Очистить",
       "required": "Введите учётную запись и пароль.",
       "saved_toast": "Данные для входа в Chaoxing сохранены",

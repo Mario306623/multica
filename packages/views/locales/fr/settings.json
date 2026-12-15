@@ -697,7 +697,7 @@
       "password_label": "Mot de passe",
       "configured": "Enregistré",
       "not_configured": "Non enregistré",
-      "save_action": "Enregistrer les identifiants Chaoxing",
+      "save_action": "Enregistrer",
       "clear_action": "Effacer",
       "required": "Saisissez le compte et le mot de passe.",
       "saved_toast": "Identifiants Chaoxing enregistrés",

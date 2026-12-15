@@ -4,6 +4,7 @@ import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { Eye, EyeOff, KeyRound, Loader2, Pencil, Plus, Trash2 } from "@multica/ui/icons";
 import { useQuery } from "@tanstack/react-query";
 import { toast } from "sonner";
+import { Badge } from "@multica/ui/components/ui/badge";
 import { Button } from "@multica/ui/components/ui/button";
 import { IconButton } from "@multica/ui/components/common/icon-button";
 import { Input } from "@multica/ui/components/ui/input";
@@ -114,6 +115,21 @@ export function WorkspaceCredentialsTab() {
   const [chaoxingPassword, setChaoxingPassword] = useState("");
   const [chaoxingError, setChaoxingError] = useState("");
   const [chaoxingPending, setChaoxingPending] = useState(false);
+  // A stored pair reads as disabled and is replaced through one explicit edit,
+  // so a saved account never looks like an empty form. The account is not a
+  // secret: it is read once and stays visible. The password keeps its mask and
+  // only the reveal control shows it.
+  const [chaoxingReplacing, setChaoxingReplacing] = useState(false);
+  const [chaoxingAccount, setChaoxingAccount] = useState<string | undefined>(
+    undefined,
+  );
+  const [chaoxingPasswordPlain, setChaoxingPasswordPlain] = useState<
+    string | undefined
+  >(undefined);
+  const [chaoxingPasswordRevealing, setChaoxingPasswordRevealing] = useState(false);
+  // One reveal per stored account: a refused read stays masked instead of
+  // retrying on every render.
+  const accountRevealAttempted = useRef(false);
   const chaoxingUsernameId = useId();
   const chaoxingPasswordId = useId();
 
@@ -121,12 +137,15 @@ export function WorkspaceCredentialsTab() {
   // The toast is attached to the promise so the outcome still reaches the
   // user; local state is only touched while this component is still mounted.
   const mounted = useRef(true);
-  useEffect(
-    () => () => {
+  useEffect(() => {
+    // StrictMode runs the cleanup and then the effect again on mount, so the
+    // flag has to be set here as well; otherwise it stays false forever and
+    // every write below would leave its row spinning.
+    mounted.current = true;
+    return () => {
       mounted.current = false;
-    },
-    [],
-  );
+    };
+  }, []);
 
   const markPending = (row: string, value: boolean) => {
     if (!mounted.current) return;
@@ -290,11 +309,75 @@ export function WorkspaceCredentialsTab() {
     );
   };
 
-  const chaoxingStoredState = (key: string) => {
-    if (listQuery.isLoading) return undefined;
-    return existingKeys.has(key)
-      ? t(($) => $.credentials.chaoxing.configured)
-      : t(($) => $.credentials.chaoxing.not_configured);
+  const usernameStored = existingKeys.has(CHAOXING_USERNAME_KEY);
+  const passwordStored = existingKeys.has(CHAOXING_PASSWORD_KEY);
+  const anyChaoxingStored = usernameStored || passwordStored;
+  // The pair is one setting: it reads as stored only when both keys are, and
+  // replacing it always types the account and the password together.
+  const chaoxingStored = usernameStored && passwordStored;
+  const chaoxingEditing = !chaoxingStored || chaoxingReplacing;
+
+  const startChaoxingEdit = () => {
+    if (chaoxingPending) return;
+    setChaoxingError("");
+    setChaoxingReplacing(true);
+    setChaoxingUsername("");
+    setChaoxingPassword("");
+    // The password plaintext on screen belongs to the value being replaced;
+    // the account stays cached so cancelling shows it again.
+    setChaoxingPasswordPlain(undefined);
+  };
+
+  const cancelChaoxingEdit = () => {
+    if (chaoxingPending) return;
+    setChaoxingError("");
+    setChaoxingReplacing(false);
+    setChaoxingUsername("");
+    setChaoxingPassword("");
+    setChaoxingPasswordPlain(undefined);
+  };
+
+  // The stored account is shown as it is, so it is read once when the stored
+  // view appears. The reveal endpoint is the only source of a plaintext, and
+  // the server audits that read.
+  useEffect(() => {
+    if (!usernameStored || chaoxingEditing || chaoxingAccount !== undefined) return;
+    if (accountRevealAttempted.current) return;
+    accountRevealAttempted.current = true;
+    void reveal.mutateAsync(CHAOXING_USERNAME_KEY).then(
+      (value) => {
+        if (!mounted.current) return;
+        setChaoxingAccount(value.value);
+      },
+      (error: unknown) => {
+        if (!mounted.current) return;
+        toast.error(
+          errorMessage(error, t(($) => $.credentials.reveal_failed_toast)),
+        );
+      },
+    );
+  }, [usernameStored, chaoxingEditing, chaoxingAccount, reveal, t]);
+
+  const toggleChaoxingPasswordReveal = () => {
+    if (chaoxingPasswordPlain !== undefined) {
+      setChaoxingPasswordPlain(undefined);
+      return;
+    }
+    if (chaoxingPasswordRevealing) return;
+    setChaoxingPasswordRevealing(true);
+    void reveal.mutateAsync(CHAOXING_PASSWORD_KEY).then(
+      (value) => {
+        if (!mounted.current) return;
+        setChaoxingPasswordRevealing(false);
+        setChaoxingPasswordPlain(value.value);
+      },
+      (error: unknown) => {
+        if (mounted.current) setChaoxingPasswordRevealing(false);
+        toast.error(
+          errorMessage(error, t(($) => $.credentials.reveal_failed_toast)),
+        );
+      },
+    );
   };
 
   const submitChaoxing = () => {
@@ -324,6 +407,10 @@ export function WorkspaceCredentialsTab() {
         setChaoxingPending(false);
         setChaoxingUsername("");
         setChaoxingPassword("");
+        setChaoxingReplacing(false);
+        setChaoxingPasswordPlain(undefined);
+        // The server has the typed account, so it is what the stored view shows.
+        if (username) setChaoxingAccount(username);
       },
       (error: unknown) => {
         toast.error(
@@ -350,6 +437,9 @@ export function WorkspaceCredentialsTab() {
         setChaoxingPending(false);
         setChaoxingUsername("");
         setChaoxingPassword("");
+        setChaoxingReplacing(false);
+        setChaoxingAccount(undefined);
+        setChaoxingPasswordPlain(undefined);
       },
       (error: unknown) => {
         toast.error(
@@ -374,68 +464,137 @@ export function WorkspaceCredentialsTab() {
         <SettingsSection
           title={t(($) => $.credentials.chaoxing.title)}
           description={t(($) => $.credentials.chaoxing.description)}
+          action={
+            listQuery.isLoading ? undefined : (
+              <Badge variant={chaoxingStored ? "secondary" : "outline"}>
+                {chaoxingStored
+                  ? t(($) => $.credentials.chaoxing.configured)
+                  : t(($) => $.credentials.chaoxing.not_configured)}
+              </Badge>
+            )
+          }
         >
           <SettingsCard>
             <div className="flex flex-wrap items-end gap-3 px-4 py-3.5">
               <div className="min-w-40 flex-1">
-                <div className="mb-1.5 flex items-baseline justify-between gap-2">
+                <div className="mb-1.5 flex items-baseline gap-2">
                   <Label htmlFor={chaoxingUsernameId}>
                     {t(($) => $.credentials.chaoxing.username_label)}
                   </Label>
-                  <span className="text-caption text-muted-foreground">
-                    {chaoxingStoredState(CHAOXING_USERNAME_KEY)}
-                  </span>
                 </div>
-                <Input
-                  id={chaoxingUsernameId}
-                  value={chaoxingUsername}
-                  onChange={(event) => {
-                    setChaoxingUsername(event.target.value);
-                    setChaoxingError("");
-                  }}
-                  autoComplete="off"
-                  disabled={chaoxingPending}
-                />
+                {chaoxingEditing ? (
+                  <Input
+                    id={chaoxingUsernameId}
+                    value={chaoxingUsername}
+                    onChange={(event) => {
+                      setChaoxingUsername(event.target.value);
+                      setChaoxingError("");
+                    }}
+                    autoComplete="off"
+                    disabled={chaoxingPending}
+                  />
+                ) : (
+                  <Input
+                    id={chaoxingUsernameId}
+                    disabled
+                    value={chaoxingAccount ?? MASKED_VALUE}
+                    className="font-mono text-caption"
+                  />
+                )}
               </div>
               <div className="min-w-40 flex-1">
-                <div className="mb-1.5 flex items-baseline justify-between gap-2">
+                <div className="mb-1.5 flex items-baseline gap-2">
                   <Label htmlFor={chaoxingPasswordId}>
                     {t(($) => $.credentials.chaoxing.password_label)}
                   </Label>
-                  <span className="text-caption text-muted-foreground">
-                    {chaoxingStoredState(CHAOXING_PASSWORD_KEY)}
-                  </span>
                 </div>
-                <Input
-                  id={chaoxingPasswordId}
-                  type="password"
-                  value={chaoxingPassword}
-                  onChange={(event) => {
-                    setChaoxingPassword(event.target.value);
-                    setChaoxingError("");
-                  }}
-                  autoComplete="new-password"
-                  disabled={chaoxingPending}
-                />
+                {chaoxingEditing ? (
+                  <Input
+                    id={chaoxingPasswordId}
+                    type="password"
+                    value={chaoxingPassword}
+                    onChange={(event) => {
+                      setChaoxingPassword(event.target.value);
+                      setChaoxingError("");
+                    }}
+                    autoComplete="new-password"
+                    disabled={chaoxingPending}
+                  />
+                ) : (
+                  <Input
+                    id={chaoxingPasswordId}
+                    disabled
+                    value={chaoxingPasswordPlain ?? MASKED_VALUE}
+                    className="font-mono text-caption"
+                  />
+                )}
               </div>
               <div className="flex shrink-0 items-center gap-1">
-                <Button
-                  size="sm"
-                  variant="ghost"
-                  disabled={
-                    chaoxingPending ||
-                    !CHAOXING_KEYS.some((key) => existingKeys.has(key))
-                  }
-                  onClick={clearChaoxing}
-                >
-                  {t(($) => $.credentials.chaoxing.clear_action)}
-                </Button>
-                <Button size="sm" disabled={chaoxingPending} onClick={submitChaoxing}>
-                  {chaoxingPending ? (
-                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                  ) : null}
-                  {t(($) => $.credentials.chaoxing.save_action)}
-                </Button>
+                {chaoxingEditing ? (
+                  <>
+                    <Button
+                      size="sm"
+                      disabled={chaoxingPending}
+                      onClick={submitChaoxing}
+                    >
+                      {chaoxingPending ? (
+                        <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                      ) : null}
+                      {t(($) => $.credentials.chaoxing.save_action)}
+                    </Button>
+                    {chaoxingStored ? (
+                      <Button
+                        size="sm"
+                        variant="ghost"
+                        disabled={chaoxingPending}
+                        onClick={cancelChaoxingEdit}
+                      >
+                        {t(($) => $.credentials.cancel_action)}
+                      </Button>
+                    ) : null}
+                  </>
+                ) : (
+                  <>
+                    <IconButton
+                      variant="ghost"
+                      size="icon-sm"
+                      disabled={chaoxingPending || chaoxingPasswordRevealing}
+                      onClick={toggleChaoxingPasswordReveal}
+                      label={
+                        chaoxingPasswordPlain !== undefined
+                          ? t(($) => $.credentials.hide_action)
+                          : t(($) => $.credentials.show_action)
+                      }
+                    >
+                      {chaoxingPasswordRevealing ? (
+                        <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                      ) : chaoxingPasswordPlain !== undefined ? (
+                        <EyeOff className="h-3.5 w-3.5" />
+                      ) : (
+                        <Eye className="h-3.5 w-3.5" />
+                      )}
+                    </IconButton>
+                    <IconButton
+                      variant="ghost"
+                      size="icon-sm"
+                      disabled={chaoxingPending}
+                      onClick={startChaoxingEdit}
+                      label={t(($) => $.credentials.edit_action)}
+                    >
+                      <Pencil className="h-3.5 w-3.5" />
+                    </IconButton>
+                    <IconButton
+                      variant="ghost"
+                      size="icon-sm"
+                      disabled={chaoxingPending || !anyChaoxingStored}
+                      onClick={clearChaoxing}
+                      className="text-muted-foreground hover:text-destructive"
+                      label={t(($) => $.credentials.chaoxing.clear_action)}
+                    >
+                      <Trash2 className="h-3.5 w-3.5" />
+                    </IconButton>
+                  </>
+                )}
               </div>
             </div>
             {chaoxingError ? (

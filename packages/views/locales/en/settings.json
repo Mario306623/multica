@@ -697,7 +697,7 @@
       "password_label": "Password",
       "configured": "Stored",
       "not_configured": "Not stored",
-      "save_action": "Save Chaoxing sign-in",
+      "save_action": "Save",
       "clear_action": "Clear",
       "required": "Enter the account and the password.",
       "saved_toast": "Chaoxing sign-in saved",
