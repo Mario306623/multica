@@ -52,6 +52,25 @@ WHERE id = @id AND config_sealed IS NULL AND config = @expected::jsonb;
 UPDATE workspace_mcp_server SET config = @plain::jsonb, config_sealed = NULL
 WHERE id = @id AND config_sealed = @expected_sealed::bytea;
 
+-- name: ListWorkspaceCredentialSecrets :many
+-- Every stored workspace credential with the workspace its value is sealed
+-- for. One pass: the set is small, so no batching.
+SELECT workspace_id, key, value, value_sealed
+FROM workspace_credential
+ORDER BY workspace_id, key;
+
+-- name: SealWorkspaceCredentialValue :execrows
+UPDATE workspace_credential SET value = '', value_sealed = @sealed::bytea
+WHERE workspace_id = @workspace_id AND key = @key AND value_sealed IS NULL AND value = @expected::text;
+
+-- name: UnsealWorkspaceCredentialValue :execrows
+UPDATE workspace_credential SET value = @plain::text, value_sealed = NULL
+WHERE workspace_id = @workspace_id AND key = @key AND value_sealed = @expected_sealed::bytea;
+
+-- name: ResealWorkspaceCredentialValue :execrows
+UPDATE workspace_credential SET value_sealed = @sealed::bytea
+WHERE workspace_id = @workspace_id AND key = @key AND value_sealed = @expected_sealed::bytea;
+
 -- name: CountAgentSecretStorage :one
 -- Plaintext counts exclude the placeholders a sealed row leaves behind.
 SELECT
@@ -66,7 +85,9 @@ SELECT
     (SELECT COUNT(*) FROM agent_task_queue
      WHERE status NOT IN ('completed', 'failed', 'cancelled')
        AND runtime_mcp_overlay IS NOT NULL
-       AND jsonb_typeof(runtime_mcp_overlay) <> 'string')::bigint AS task_overlay_plaintext;
+       AND jsonb_typeof(runtime_mcp_overlay) <> 'string')::bigint AS task_overlay_plaintext,
+    (SELECT COUNT(*) FROM workspace_credential WHERE value_sealed IS NULL AND value <> '')::bigint AS workspace_credential_plaintext,
+    (SELECT COUNT(*) FROM workspace_credential WHERE value_sealed IS NOT NULL)::bigint AS workspace_credential_sealed;
 
 -- name: HasSealedAgentSecrets :one
 -- Startup guard: a process without the data key must not run against a
@@ -76,6 +97,8 @@ SELECT EXISTS (
     WHERE custom_env_sealed IS NOT NULL OR custom_args_sealed IS NOT NULL OR mcp_config_sealed IS NOT NULL
 ) OR EXISTS (
     SELECT 1 FROM workspace_mcp_server WHERE config_sealed IS NOT NULL
+) OR EXISTS (
+    SELECT 1 FROM workspace_credential WHERE value_sealed IS NOT NULL
 ) AS present;
 
 -- name: CountSealedAgentSecretsByKey :many
@@ -98,6 +121,10 @@ FROM (
     SELECT (get_byte(config_sealed, 1)::bigint << 24 | get_byte(config_sealed, 2) << 16
             | get_byte(config_sealed, 3) << 8 | get_byte(config_sealed, 4))::bigint
     FROM workspace_mcp_server WHERE length(config_sealed) >= 5
+    UNION ALL
+    SELECT (get_byte(value_sealed, 1)::bigint << 24 | get_byte(value_sealed, 2) << 16
+            | get_byte(value_sealed, 3) << 8 | get_byte(value_sealed, 4))::bigint
+    FROM workspace_credential WHERE length(value_sealed) >= 5
     UNION ALL
     -- Task overlays are JSON strings "multica-sealed:v1:<unpadded base64>";
     -- the first 8 base64 characters decode to the format byte and key id.

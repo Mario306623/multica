@@ -1264,6 +1264,25 @@ func (c *Client) GetWorkspaceRepos(ctx context.Context, workspaceID string) (*Wo
 	return &resp, nil
 }
 
+// WorkspaceCredentialsResponse is the server's answer for a workspace's
+// credentials. The daemon uses them only as environment overrides for the git
+// subprocesses the repo cache starts (clone/fetch); they never enter the
+// daemon's own environment, a file, or a log line.
+type WorkspaceCredentialsResponse struct {
+	Credentials map[string]string `json:"credentials"`
+}
+
+// GetWorkspaceCredentials fetches the workspace's credentials. The server only
+// answers for a daemon token whose owner is an owner/admin of the workspace;
+// everyone else gets an error and the daemon keeps running without credentials.
+func (c *Client) GetWorkspaceCredentials(ctx context.Context, workspaceID string) (*WorkspaceCredentialsResponse, error) {
+	var resp WorkspaceCredentialsResponse
+	if err := c.getJSON(ctx, fmt.Sprintf("/api/daemon/workspaces/%s/credentials", workspaceID), &resp); err != nil {
+		return nil, err
+	}
+	return &resp, nil
+}
+
 // RuntimeProfile mirrors the server's workspace custom runtime profile
 // (MUL-3284). runtime_type selects the compatibility target, while
 // protocol_family identifies its execution backend. command_name is the executable

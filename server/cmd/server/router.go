@@ -1808,6 +1808,7 @@ func NewRouterWithOptions(pool *pgxpool.Pool, hub *realtime.Hub, bus *events.Bus
 		r.Get("/ws", h.DaemonWebSocket)
 		r.Get("/workspaces", h.ListDaemonWorkspaces)
 		r.Get("/workspaces/{workspaceId}/repos", h.GetDaemonWorkspaceRepos)
+		r.Get("/workspaces/{workspaceId}/credentials", h.GetDaemonWorkspaceCredentials)
 		r.Get("/workspaces/{workspaceId}/runtime-profiles", h.DaemonListRuntimeProfiles)
 
 		// Agent-triggered plugin hooks. The daemon's local MCP server calls
@@ -2036,6 +2037,13 @@ func NewRouterWithOptions(pool *pgxpool.Pool, hub *realtime.Hub, bus *events.Bus
 					r.With(handler.RequireHumanActor).Post("/mcp-servers", h.CreateWorkspaceMcpServer)
 					r.With(handler.RequireHumanActor).Put("/mcp-servers/{serverId}", h.UpdateWorkspaceMcpServer)
 					r.With(handler.RequireHumanActor).Delete("/mcp-servers/{serverId}", h.DeleteWorkspaceMcpServer)
+					// Workspace credentials reach every agent run and every
+					// repository checkout in the workspace, so only a human admin
+					// reads or rotates them.
+					r.With(handler.RequireHumanActor).Get("/credentials", h.ListWorkspaceCredentials)
+					r.With(handler.RequireHumanActor).Put("/credentials/{key}", h.UpsertWorkspaceCredential)
+					r.With(handler.RequireHumanActor).Delete("/credentials/{key}", h.DeleteWorkspaceCredential)
+					r.With(handler.RequireHumanActor).Post("/credentials/{key}/reveal", h.RevealWorkspaceCredential)
 					r.With(handler.RequireHumanActor).Post("/share-links", h.CreateShareLink)
 					r.With(handler.RequireHumanActor).Delete("/share-links/{linkId}", h.RevokeShareLink)
 					r.With(handler.RequireHumanActor).Get("/share-links", h.ListShareLinks)

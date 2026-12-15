@@ -11,14 +11,18 @@ import (
 )
 
 // This file is the only place in the handler package that reads or writes the
-// raw secret-bearing columns: agent.custom_env / custom_args / mcp_config and
-// workspace_mcp_server.config, plus their *_sealed siblings. Everything else
-// goes through these helpers so a sealed value is never mistaken for the
-// plaintext one (TestAgentSecretColumnsOnlyAccessedThroughCodec enforces it).
+// raw secret-bearing columns: agent.custom_env / custom_args / mcp_config,
+// workspace_mcp_server.config and workspace_credential.value, plus their
+// *_sealed siblings. Everything else goes through these helpers so a sealed
+// value is never mistaken for the plaintext one
+// (TestAgentSecretColumnsOnlyAccessedThroughCodec enforces it).
 
 var (
 	agentEnvPlaceholder  = []byte("{}")
 	agentArgsPlaceholder = []byte("[]")
+	// A sealed credential leaves an inert empty string behind, so a reader
+	// that cannot open it sees "no credential" instead of ciphertext.
+	workspaceCredentialPlaceholder = []byte("")
 )
 
 func logAgentSecretReadFailure(field agentsecret.Field, rowID pgtype.UUID, err error) {
@@ -140,6 +144,51 @@ func (h *Handler) sealAgentMcpConfig(workspaceID pgtype.UUID, raw []byte) ([]byt
 // sealWorkspaceMcpServerConfig returns the (config, config_sealed) pair.
 func (h *Handler) sealWorkspaceMcpServerConfig(workspaceID pgtype.UUID, raw []byte) ([]byte, []byte, error) {
 	return h.AgentSecrets.Write(agentsecret.FieldWorkspaceMcpServerConfig, workspaceID, raw, nil)
+}
+
+// workspaceCredentialHasValue reports whether a stored credential row carries
+// a value, without opening it. The list endpoint answers "is something
+// configured here" without touching the secret.
+func workspaceCredentialHasValue(row db.WorkspaceCredential) bool {
+	return len(row.ValueSealed) > 0 || row.Value != ""
+}
+
+// workspaceCredentialValue returns one stored credential's plaintext value.
+func (h *Handler) workspaceCredentialValue(row db.WorkspaceCredential) (string, error) {
+	raw, err := h.AgentSecrets.Read(agentsecret.FieldWorkspaceCredentialValue, row.WorkspaceID, []byte(row.Value), row.ValueSealed)
+	if err != nil {
+		// err is one of the agentsecret sentinels and never carries row bytes.
+		slog.Error("agent secret: cannot open sealed value",
+			"field", string(agentsecret.FieldWorkspaceCredentialValue),
+			"workspace_id", uuidToString(row.WorkspaceID), "key", row.Key, "error", err)
+		return "", err
+	}
+	return string(raw), nil
+}
+
+// sealWorkspaceCredentialValue returns the (value, value_sealed) pair to store.
+func (h *Handler) sealWorkspaceCredentialValue(workspaceID pgtype.UUID, plaintext string) (string, []byte, error) {
+	plain, sealed, err := h.AgentSecrets.Write(agentsecret.FieldWorkspaceCredentialValue, workspaceID, []byte(plaintext), workspaceCredentialPlaceholder)
+	if err != nil {
+		return "", nil, err
+	}
+	return string(plain), sealed, nil
+}
+
+// openWorkspaceCredentials turns the rows of ListWorkspaceCredentials into an
+// environment map, never nil. A row that cannot be opened fails the whole
+// read: an agent launched with half of its credentials runs in a state no
+// admin configured, which is worse than not launching.
+func (h *Handler) openWorkspaceCredentials(rows []db.WorkspaceCredential) (map[string]string, error) {
+	out := make(map[string]string, len(rows))
+	for _, row := range rows {
+		value, err := h.workspaceCredentialValue(row)
+		if err != nil {
+			return nil, err
+		}
+		out[row.Key] = value
+	}
+	return out, nil
 }
 
 // taskRuntimeMcpOverlay opens a task's per-run MCP overlay.

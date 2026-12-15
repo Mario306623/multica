@@ -5316,3 +5316,39 @@ export const WorkspaceListItemSchema = z.object({
 export const WorkspacePinnedSchema = z.object({
   pinned_at: z.iso.datetime({ offset: true }).nullable().catch(null),
 });
+
+/**
+ * One workspace credential as the list endpoint reports it. The value is never
+ * part of this shape — `has_value` only says whether one is stored — so a
+ * drifted response cannot leak a secret into a list render.
+ */
+export interface WorkspaceCredential {
+  key: string;
+  has_value: boolean;
+  updated_at: string;
+}
+
+export const WorkspaceCredentialSchema = z.object({
+  key: z.string(),
+  has_value: BooleanWithDefaultSchema(false),
+  updated_at: z.string().default(""),
+}).loose();
+
+export const WorkspaceCredentialListSchema = z.array(WorkspaceCredentialSchema);
+
+export const WorkspaceCredentialListResponseSchema = z.object({
+  credentials: WorkspaceCredentialListSchema.default([]),
+}).loose();
+
+export const EMPTY_WORKSPACE_CREDENTIALS: WorkspaceCredential[] = [];
+
+/** The single plaintext value the reveal endpoint hands back. */
+export interface WorkspaceCredentialValue {
+  key: string;
+  value: string;
+}
+
+export const WorkspaceCredentialValueSchema = z.object({
+  key: z.string().default(""),
+  value: z.string().default(""),
+}).loose();

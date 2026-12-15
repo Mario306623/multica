@@ -37,7 +37,7 @@ func clearGitConfigEnv(t *testing.T) {
 func TestGitEnv(t *testing.T) {
 	// Not parallel: clearGitConfigEnv mutates process-wide env.
 	clearGitConfigEnv(t)
-	env := gitEnv()
+	env := gitEnvWith(nil)
 
 	// Must contain GIT_TERMINAL_PROMPT=0.
 	found := false
@@ -48,7 +48,7 @@ func TestGitEnv(t *testing.T) {
 		}
 	}
 	if !found {
-		t.Error("gitEnv() must include GIT_TERMINAL_PROMPT=0")
+		t.Error("gitEnvWith(nil) must include GIT_TERMINAL_PROMPT=0")
 	}
 
 	// Must contain GCM_INTERACTIVE=never so the Windows Git Credential
@@ -61,7 +61,7 @@ func TestGitEnv(t *testing.T) {
 		}
 	}
 	if !found {
-		t.Error("gitEnv() must include GCM_INTERACTIVE=never")
+		t.Error("gitEnvWith(nil) must include GCM_INTERACTIVE=never")
 	}
 
 	// Must contain HOME from the current environment.
@@ -77,7 +77,7 @@ func TestGitEnv(t *testing.T) {
 		}
 	}
 	if !foundHome {
-		t.Error("gitEnv() must include HOME from os.Environ()")
+		t.Error("gitEnvWith(nil) must include HOME from os.Environ()")
 	}
 
 	// Must set safe.directory=* via GIT_CONFIG env vars.
@@ -90,13 +90,13 @@ func TestGitEnv(t *testing.T) {
 		return false
 	}
 	if !envHas(env, "GIT_CONFIG_COUNT=1") {
-		t.Error("gitEnv() must include GIT_CONFIG_COUNT=1 (no pre-existing config)")
+		t.Error("gitEnvWith(nil) must include GIT_CONFIG_COUNT=1 (no pre-existing config)")
 	}
 	if !envHas(env, "GIT_CONFIG_KEY_0=safe.directory") {
-		t.Error("gitEnv() must include GIT_CONFIG_KEY_0=safe.directory (no pre-existing config)")
+		t.Error("gitEnvWith(nil) must include GIT_CONFIG_KEY_0=safe.directory (no pre-existing config)")
 	}
 	if !envHas(env, "GIT_CONFIG_VALUE_0=*") {
-		t.Error("gitEnv() must include GIT_CONFIG_VALUE_0=*")
+		t.Error("gitEnvWith(nil) must include GIT_CONFIG_VALUE_0=*")
 	}
 }
 
@@ -109,7 +109,7 @@ func TestGitEnvPreservesExistingConfig(t *testing.T) {
 	t.Setenv("GIT_CONFIG_KEY_1", "http.extraHeader")
 	t.Setenv("GIT_CONFIG_VALUE_1", "Authorization: Bearer tok")
 
-	env := gitEnv()
+	env := gitEnvWith(nil)
 
 	envHas := func(want string) bool {
 		for _, e := range env {
@@ -154,17 +154,17 @@ func TestRunGitOutputTimesOut(t *testing.T) {
 }
 
 func TestNewGitCommandUsesStableWorkingDirectory(t *testing.T) {
-	cmd := newGitCommand("--version")
+	cmd := newGitCommandContext(context.Background(), "--version")
 	if cmd.Dir == "" {
-		t.Fatal("newGitCommand Dir is empty; Git would inherit the daemon working directory")
+		t.Fatal("newGitCommandContext Dir is empty; Git would inherit the daemon working directory")
 	}
 	if !filepath.IsAbs(cmd.Dir) {
-		t.Fatalf("newGitCommand Dir = %q, want an absolute path", cmd.Dir)
+		t.Fatalf("newGitCommandContext Dir = %q, want an absolute path", cmd.Dir)
 	}
 	if info, err := os.Stat(cmd.Dir); err != nil {
-		t.Fatalf("newGitCommand Dir = %q is unavailable: %v", cmd.Dir, err)
+		t.Fatalf("newGitCommandContext Dir = %q is unavailable: %v", cmd.Dir, err)
 	} else if !info.IsDir() {
-		t.Fatalf("newGitCommand Dir = %q is not a directory", cmd.Dir)
+		t.Fatalf("newGitCommandContext Dir = %q is not a directory", cmd.Dir)
 	}
 }
 

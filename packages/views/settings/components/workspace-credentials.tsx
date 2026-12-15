@@ -1,0 +1,491 @@
+"use client";
+
+import { useEffect, useMemo, useRef, useState } from "react";
+import { Eye, EyeOff, KeyRound, Loader2, Pencil, Plus, Trash2 } from "@multica/ui/icons";
+import { useQuery } from "@tanstack/react-query";
+import { toast } from "sonner";
+import { Button } from "@multica/ui/components/ui/button";
+import { IconButton } from "@multica/ui/components/common/icon-button";
+import { Input } from "@multica/ui/components/ui/input";
+import { useCurrentWorkspace } from "@multica/core/paths";
+import { useCurrentMember } from "@multica/core/permissions";
+import {
+  useDeleteWorkspaceCredential,
+  useRevealWorkspaceCredential,
+  useUpsertWorkspaceCredential,
+  workspaceCredentialListOptions,
+} from "@multica/core/workspace-credentials/queries";
+import { useT } from "../../i18n";
+import {
+  SettingsCard,
+  SettingsReadOnlyNotice,
+  SettingsSection,
+  SettingsTab,
+} from "./settings-layout";
+
+/**
+ * The workspace's credentials: environment variables an admin stores once for
+ * the whole workspace, which every agent run receives and which the daemon's
+ * git commands use to clone and fetch a repository.
+ *
+ * Values are never part of the list this page reads. A plaintext reaches the
+ * browser only through the reveal endpoint, one key at a time, and only after
+ * the server has written an audit row — so nothing here fetches on mount.
+ */
+
+// These mirror the server's limits so an obvious mistake costs no round trip.
+// The server stays the authority: when the two disagree, its message wins,
+// because reserved names and the per-workspace cap are not knowable here.
+const KEY_PATTERN = /^[A-Za-z_][A-Za-z0-9_]*$/;
+const MAX_KEY_LENGTH = 128;
+const MAX_VALUE_BYTES = 8 * 1024;
+const MASKED_VALUE = "••••••••";
+/** Row id of the unsaved draft, which has no key to be tracked by yet. */
+const DRAFT_ROW = " draft";
+
+function byteLength(value: string): number {
+  return new TextEncoder().encode(value).length;
+}
+
+function errorMessage(error: unknown, fallback: string): string {
+  return error instanceof Error && error.message ? error.message : fallback;
+}
+
+function without<T>(record: Record<string, T>, row: string): Record<string, T> {
+  if (!(row in record)) return record;
+  const next = { ...record };
+  delete next[row];
+  return next;
+}
+
+export function WorkspaceCredentialsTab() {
+  const { t } = useT("settings");
+  const workspace = useCurrentWorkspace();
+  const wsId = workspace?.id ?? "";
+  const currentMember = useCurrentMember(wsId);
+  const canManage =
+    !currentMember.isLoading &&
+    (currentMember.role === "owner" || currentMember.role === "admin");
+
+  const listQuery = useQuery({
+    ...workspaceCredentialListOptions(wsId),
+    // A member would only collect a 403; the notice below says why instead.
+    enabled: canManage,
+  });
+  const upsert = useUpsertWorkspaceCredential(wsId);
+  const remove = useDeleteWorkspaceCredential(wsId);
+  const reveal = useRevealWorkspaceCredential(wsId);
+
+  const rows = useMemo(() => listQuery.data ?? [], [listQuery.data]);
+  const existingKeys = useMemo(() => new Set(rows.map((row) => row.key)), [rows]);
+
+  const [adding, setAdding] = useState(false);
+  const [draftKey, setDraftKey] = useState("");
+  const [draftValue, setDraftValue] = useState("");
+  const [draftError, setDraftError] = useState("");
+  // Per-key editing state. A value is never prefilled: replacing a credential
+  // means typing a new one, exactly like the agent env tab.
+  const [editValues, setEditValues] = useState<Record<string, string>>({});
+  const [editErrors, setEditErrors] = useState<Record<string, string>>({});
+  const [revealed, setRevealed] = useState<Record<string, string>>({});
+  const [revealing, setRevealing] = useState<Record<string, boolean>>({});
+  const [pending, setPending] = useState<Record<string, boolean>>({});
+
+  // The tab can unmount while a write is in flight (a settings tab switch).
+  // The toast is attached to the promise so the outcome still reaches the
+  // user; local state is only touched while this component is still mounted.
+  const mounted = useRef(true);
+  useEffect(
+    () => () => {
+      mounted.current = false;
+    },
+    [],
+  );
+
+  const markPending = (row: string, value: boolean) => {
+    if (!mounted.current) return;
+    setPending((current) => {
+      if (!!current[row] === value) return current;
+      return value ? { ...current, [row]: true } : without(current, row);
+    });
+  };
+
+  const runWrite = (
+    row: string,
+    promise: Promise<unknown>,
+    okMessage: string,
+    failMessage: string,
+    onSaved?: () => void,
+  ) => {
+    markPending(row, true);
+    void promise.then(
+      () => {
+        markPending(row, false);
+        toast.success(okMessage);
+        if (mounted.current) onSaved?.();
+      },
+      (error: unknown) => {
+        markPending(row, false);
+        toast.error(errorMessage(error, failMessage));
+      },
+    );
+  };
+
+  const validateKey = (key: string): string => {
+    if (key === "") return t(($) => $.credentials.key_required);
+    if (key.length > MAX_KEY_LENGTH) return t(($) => $.credentials.key_too_long);
+    if (!KEY_PATTERN.test(key)) return t(($) => $.credentials.key_invalid);
+    return "";
+  };
+
+  const validateValue = (value: string): string => {
+    if (value === "") return t(($) => $.credentials.value_required);
+    if (byteLength(value) > MAX_VALUE_BYTES) {
+      return t(($) => $.credentials.value_too_long);
+    }
+    return "";
+  };
+
+  const openDraft = () => {
+    setAdding(true);
+    setDraftKey("");
+    setDraftValue("");
+    setDraftError("");
+  };
+
+  const cancelDraft = () => {
+    if (pending[DRAFT_ROW]) return;
+    setAdding(false);
+    setDraftKey("");
+    setDraftValue("");
+    setDraftError("");
+  };
+
+  const submitDraft = () => {
+    if (pending[DRAFT_ROW]) return;
+    const key = draftKey.trim();
+    const keyError = validateKey(key);
+    if (keyError) {
+      setDraftError(keyError);
+      return;
+    }
+    if (existingKeys.has(key)) {
+      setDraftError(t(($) => $.credentials.key_duplicate));
+      return;
+    }
+    const valueError = validateValue(draftValue);
+    if (valueError) {
+      setDraftError(valueError);
+      return;
+    }
+    setDraftError("");
+    runWrite(
+      DRAFT_ROW,
+      upsert.mutateAsync({ key, value: draftValue }),
+      t(($) => $.credentials.saved_toast),
+      t(($) => $.credentials.save_failed_toast),
+      () => {
+        setAdding(false);
+        setDraftKey("");
+        setDraftValue("");
+      },
+    );
+  };
+
+  const startEdit = (row: string) => {
+    if (pending[row]) return;
+    setEditValues((current) => ({ ...current, [row]: "" }));
+    setEditErrors((current) => without(current, row));
+    // The plaintext on screen is the value being replaced; keep it out of
+    // sight next to an empty replacement field.
+    setRevealed((current) => without(current, row));
+  };
+
+  const cancelEdit = (row: string) => {
+    if (pending[row]) return;
+    setEditValues((current) => without(current, row));
+    setEditErrors((current) => without(current, row));
+  };
+
+  const submitEdit = (row: string) => {
+    if (pending[row]) return;
+    const value = editValues[row] ?? "";
+    const valueError = validateValue(value);
+    if (valueError) {
+      setEditErrors((current) => ({ ...current, [row]: valueError }));
+      return;
+    }
+    setEditErrors((current) => without(current, row));
+    runWrite(
+      row,
+      upsert.mutateAsync({ key: row, value }),
+      t(($) => $.credentials.saved_toast),
+      t(($) => $.credentials.save_failed_toast),
+      () => {
+        setEditValues((current) => without(current, row));
+        setRevealed((current) => without(current, row));
+      },
+    );
+  };
+
+  const toggleReveal = (row: string) => {
+    if (row in revealed) {
+      setRevealed((current) => without(current, row));
+      return;
+    }
+    if (revealing[row]) return;
+    setRevealing((current) => ({ ...current, [row]: true }));
+    void reveal.mutateAsync(row).then(
+      (value) => {
+        if (!mounted.current) return;
+        setRevealing((current) => without(current, row));
+        setRevealed((current) => ({ ...current, [row]: value.value }));
+      },
+      (error: unknown) => {
+        if (mounted.current) setRevealing((current) => without(current, row));
+        toast.error(
+          errorMessage(error, t(($) => $.credentials.reveal_failed_toast)),
+        );
+      },
+    );
+  };
+
+  const handleDelete = (row: string) => {
+    runWrite(
+      row,
+      remove.mutateAsync(row),
+      t(($) => $.credentials.removed_toast),
+      t(($) => $.credentials.remove_failed_toast),
+      () => {
+        setEditValues((current) => without(current, row));
+        setEditErrors((current) => without(current, row));
+        setRevealed((current) => without(current, row));
+      },
+    );
+  };
+
+  return (
+    <SettingsTab
+      title={t(($) => $.page.tabs.credentials)}
+      description={t(($) => $.credentials.description)}
+      scope="workspace"
+    >
+      {!canManage && !currentMember.isLoading ? (
+        <SettingsReadOnlyNotice wsId={wsId} />
+      ) : null}
+      {canManage ? (
+        <SettingsSection
+          title={t(($) => $.credentials.section_title)}
+          description={t(($) => $.credentials.section_description)}
+          action={
+            <Button size="sm" disabled={adding} onClick={openDraft}>
+              <Plus className="h-4 w-4" />
+              {t(($) => $.credentials.add_action)}
+            </Button>
+          }
+        >
+          <SettingsCard>
+            {listQuery.isLoading ? (
+              <div className="flex items-center justify-center py-8 text-muted-foreground">
+                <Loader2 className="h-4 w-4 animate-spin" />
+              </div>
+            ) : listQuery.isError ? (
+              <p className="px-4 py-6 text-caption text-destructive">
+                {t(($) => $.credentials.load_failed)}
+              </p>
+            ) : rows.length === 0 && !adding ? (
+              <div className="px-4 py-8 text-center">
+                <KeyRound className="mx-auto h-5 w-5 text-muted-foreground" />
+                <p className="mt-3 text-body font-medium">
+                  {t(($) => $.credentials.empty_title)}
+                </p>
+                <p className="mt-1 text-caption text-muted-foreground">
+                  {t(($) => $.credentials.empty_description)}
+                </p>
+              </div>
+            ) : (
+              <ul className="divide-y divide-surface-border">
+                {rows.map((row) => {
+                  const editing = row.key in editValues;
+                  const plaintext = revealed[row.key];
+                  const busy = !!pending[row.key];
+                  const showing = revealing[row.key] === true;
+                  return (
+                    <li key={row.key} className="px-4 py-3.5">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="min-w-0 basis-full break-all font-mono text-caption sm:basis-64 sm:shrink-0">
+                          {row.key}
+                        </span>
+                        <div className="flex min-w-0 flex-1 items-center gap-2">
+                          {editing ? (
+                            <Input
+                              type="password"
+                              value={editValues[row.key] ?? ""}
+                              onChange={(event) => {
+                                const next = event.target.value;
+                                setEditValues((current) => ({
+                                  ...current,
+                                  [row.key]: next,
+                                }));
+                              }}
+                              placeholder={t(($) => $.credentials.value_placeholder)}
+                              aria-label={t(($) => $.credentials.value_label)}
+                              disabled={busy}
+                              className="font-mono text-caption"
+                            />
+                          ) : plaintext !== undefined ? (
+                            <Input
+                              readOnly
+                              value={plaintext}
+                              aria-label={t(($) => $.credentials.value_label)}
+                              className="font-mono text-caption"
+                            />
+                          ) : (
+                            <div className="flex h-8 min-w-0 flex-1 items-center rounded-input border border-input bg-muted/40 px-2.5 font-mono text-caption text-muted-foreground">
+                              {row.has_value
+                                ? MASKED_VALUE
+                                : t(($) => $.credentials.no_value)}
+                            </div>
+                          )}
+                        </div>
+                        <div className="flex shrink-0 items-center gap-1">
+                          {editing ? (
+                            <>
+                              <Button
+                                size="sm"
+                                disabled={busy}
+                                onClick={() => submitEdit(row.key)}
+                              >
+                                {busy ? (
+                                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                                ) : null}
+                                {t(($) => $.credentials.save_action)}
+                              </Button>
+                              <Button
+                                size="sm"
+                                variant="ghost"
+                                disabled={busy}
+                                onClick={() => cancelEdit(row.key)}
+                              >
+                                {t(($) => $.credentials.cancel_action)}
+                              </Button>
+                            </>
+                          ) : (
+                            <>
+                              <IconButton
+                                variant="ghost"
+                                size="icon-sm"
+                                disabled={busy || showing || !row.has_value}
+                                onClick={() => toggleReveal(row.key)}
+                                label={
+                                  plaintext !== undefined
+                                    ? t(($) => $.credentials.hide_action)
+                                    : t(($) => $.credentials.show_action)
+                                }
+                              >
+                                {showing ? (
+                                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                                ) : plaintext !== undefined ? (
+                                  <EyeOff className="h-3.5 w-3.5" />
+                                ) : (
+                                  <Eye className="h-3.5 w-3.5" />
+                                )}
+                              </IconButton>
+                              <IconButton
+                                variant="ghost"
+                                size="icon-sm"
+                                disabled={busy}
+                                onClick={() => startEdit(row.key)}
+                                label={t(($) => $.credentials.edit_action)}
+                              >
+                                <Pencil className="h-3.5 w-3.5" />
+                              </IconButton>
+                              <IconButton
+                                variant="ghost"
+                                size="icon-sm"
+                                disabled={busy}
+                                onClick={() => handleDelete(row.key)}
+                                className="text-muted-foreground hover:text-destructive"
+                                label={t(($) => $.credentials.remove_action)}
+                              >
+                                {busy ? (
+                                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                                ) : (
+                                  <Trash2 className="h-3.5 w-3.5" />
+                                )}
+                              </IconButton>
+                            </>
+                          )}
+                        </div>
+                      </div>
+                      {editErrors[row.key] ? (
+                        <p className="mt-1 text-caption text-destructive">
+                          {editErrors[row.key]}
+                        </p>
+                      ) : null}
+                    </li>
+                  );
+                })}
+                {adding ? (
+                  <li className="px-4 py-3.5">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <Input
+                        value={draftKey}
+                        onChange={(event) => {
+                          setDraftKey(event.target.value);
+                          setDraftError("");
+                        }}
+                        placeholder={t(($) => $.credentials.key_placeholder)}
+                        aria-label={t(($) => $.credentials.key_label)}
+                        disabled={!!pending[DRAFT_ROW]}
+                        className="basis-full font-mono text-caption sm:basis-64 sm:shrink-0"
+                      />
+                      <Input
+                        type="password"
+                        value={draftValue}
+                        onChange={(event) => {
+                          setDraftValue(event.target.value);
+                          setDraftError("");
+                        }}
+                        placeholder={t(($) => $.credentials.value_placeholder)}
+                        aria-label={t(($) => $.credentials.value_label)}
+                        disabled={!!pending[DRAFT_ROW]}
+                        className="min-w-0 flex-1 font-mono text-caption"
+                      />
+                      <div className="flex shrink-0 items-center gap-1">
+                        <Button
+                          size="sm"
+                          disabled={!!pending[DRAFT_ROW]}
+                          onClick={submitDraft}
+                        >
+                          {pending[DRAFT_ROW] ? (
+                            <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                          ) : null}
+                          {t(($) => $.credentials.save_action)}
+                        </Button>
+                        <Button
+                          size="sm"
+                          variant="ghost"
+                          disabled={!!pending[DRAFT_ROW]}
+                          onClick={cancelDraft}
+                        >
+                          {t(($) => $.credentials.cancel_action)}
+                        </Button>
+                      </div>
+                    </div>
+                    {draftError ? (
+                      <p className="mt-1 text-caption text-destructive">{draftError}</p>
+                    ) : null}
+                  </li>
+                ) : null}
+              </ul>
+            )}
+          </SettingsCard>
+          <p className="text-caption text-muted-foreground">
+            {t(($) => $.credentials.reserved_note)}
+          </p>
+        </SettingsSection>
+      ) : null}
+    </SettingsTab>
+  );
+}

@@ -19,6 +19,7 @@ const generatedDBPkg = "github.com/multica-ai/multica/server/pkg/db/generated"
 var guardedRowFields = map[string][]string{
 	"Agent":                         {"CustomEnv", "CustomArgs", "McpConfig", "CustomEnvSealed", "CustomArgsSealed", "McpConfigSealed"},
 	"WorkspaceMcpServer":            {"Config", "ConfigSealed"},
+	"WorkspaceCredential":           {"Value", "ValueSealed"},
 	"ListAgentMcpServersRow":        {"Config", "ConfigSealed"},
 	"ListEnabledAgentMcpServersRow": {"Config", "ConfigSealed"},
 }
@@ -26,20 +27,22 @@ var guardedRowFields = map[string][]string{
 // guardedParamFields are the query parameters that write those columns. The
 // write paths hand them the codec helpers' output.
 var guardedParamFields = map[string][]string{
-	"CreateAgentParams":              {"CustomEnv", "CustomArgs", "McpConfig", "CustomEnvSealed", "CustomArgsSealed", "McpConfigSealed"},
-	"UpdateAgentParams":              {"CustomArgs", "McpConfig", "CustomArgsSealed", "McpConfigSealed"},
-	"UpdateAgentCustomEnvParams":     {"CustomEnv", "CustomEnvSealed"},
-	"CreateWorkspaceMcpServerParams": {"Config", "ConfigSealed"},
-	"UpdateWorkspaceMcpServerParams": {"Config", "ConfigSealed"},
+	"CreateAgentParams":               {"CustomEnv", "CustomArgs", "McpConfig", "CustomEnvSealed", "CustomArgsSealed", "McpConfigSealed"},
+	"UpdateAgentParams":               {"CustomArgs", "McpConfig", "CustomArgsSealed", "McpConfigSealed"},
+	"UpdateAgentCustomEnvParams":      {"CustomEnv", "CustomEnvSealed"},
+	"CreateWorkspaceMcpServerParams":  {"Config", "ConfigSealed"},
+	"UpdateWorkspaceMcpServerParams":  {"Config", "ConfigSealed"},
+	"UpsertWorkspaceCredentialParams": {"Value", "ValueSealed"},
 }
 
 const codecHelpersFile = "internal/handler/agent_secrets.go"
 
 // paramWriterFiles may set the write parameters, in addition to the helpers.
 var paramWriterFiles = map[string]bool{
-	"internal/handler/agent.go":             true,
-	"internal/handler/agent_env.go":         true,
-	"internal/handler/workspace_mcp_api.go": true,
+	"internal/handler/agent.go":                 true,
+	"internal/handler/agent_env.go":             true,
+	"internal/handler/workspace_mcp_api.go":     true,
+	"internal/handler/workspace_credentials.go": true,
 }
 
 func allowedAccess(file, typeName string) bool {

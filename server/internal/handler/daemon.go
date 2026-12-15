@@ -1371,6 +1371,61 @@ func (h *Handler) daemonCredentialSeesWorkspaceConfig(r *http.Request, workspace
 	return err == nil && !projectaccess.IsGuestRole(member.Role)
 }
 
+// daemonWorkspaceCredentialsResponse is the wire shape of the daemon
+// credential endpoint: the plaintext environment the daemon applies to its git
+// commands.
+type daemonWorkspaceCredentialsResponse struct {
+	Credentials map[string]string `json:"credentials"`
+}
+
+// GetDaemonWorkspaceCredentials returns the workspace credentials the daemon
+// applies to the git commands it runs to clone and fetch a repository. Agent
+// runs receive the same variables through their claim.
+func (h *Handler) GetDaemonWorkspaceCredentials(w http.ResponseWriter, r *http.Request) {
+	workspaceID := strings.TrimSpace(chi.URLParam(r, "workspaceId"))
+	if !h.requireDaemonWorkspaceAccess(w, r, workspaceID) {
+		return
+	}
+	if !h.daemonCredentialSeesWorkspaceSecrets(r, workspaceID) {
+		writeError(w, http.StatusNotFound, "not found")
+		return
+	}
+
+	idUUID, ok := parseUUIDOrBadRequest(w, workspaceID, "workspace id")
+	if !ok {
+		return
+	}
+	rows, err := h.Queries.ListWorkspaceCredentials(r.Context(), idUUID)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "failed to list workspace credentials")
+		return
+	}
+	credentials, err := h.openWorkspaceCredentials(rows)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "failed to read workspace credentials")
+		return
+	}
+	writeJSON(w, http.StatusOK, daemonWorkspaceCredentialsResponse{Credentials: credentials})
+}
+
+// daemonCredentialSeesWorkspaceSecrets reports whether a daemon request may
+// read the workspace credentials. They are stricter than the repositories and
+// settings: a token here can push to every repository the workspace uses, so
+// the person the credential acts for (a PAT or JWT user, or the owner a daemon
+// token is bound to) must hold owner or admin now. Qoder-managed and pre-owner
+// daemon tokens act for no person and keep their access.
+func (h *Handler) daemonCredentialSeesWorkspaceSecrets(r *http.Request, workspaceID string) bool {
+	userID := requestUserID(r)
+	if middleware.DaemonWorkspaceIDFromContext(r.Context()) != "" {
+		userID = middleware.DaemonTokenOwnerIDFromContext(r.Context())
+		if userID == "" {
+			return true
+		}
+	}
+	member, err := h.getWorkspaceMember(r.Context(), userID, workspaceID)
+	return err == nil && roleAllowed(member.Role, "owner", "admin")
+}
+
 // setRuntimeOffline flips a runtime offline, recording the daemon's reason when
 // it sent one. An absent or unusable reason falls back to the plain offline
 // write: a malformed payload must never cost the caller the state change it
@@ -3252,6 +3307,21 @@ func (h *Handler) buildClaimedTaskResponse(r *http.Request, task *db.AgentTaskQu
 	mcpConfig, mcpErr := h.agentMcpConfig(agent)
 	if err := errors.Join(envErr, argsErr, mcpErr); err != nil {
 		return resp, deliveredCommentIDs, issueSnapshot, agentSkillCount, builtinSkillCount, failSecretUnavailable(err)
+	}
+	// Layer the workspace credentials under the agent's own custom_env, so an
+	// agent that sets the same name keeps its value. A failed read leaves the
+	// agent config untouched — a broken credential list must not take away what
+	// the agent runs with today — while a sealed value that cannot be opened is
+	// a key problem and fails like the agent's own settings.
+	if rows, err := h.Queries.ListWorkspaceCredentials(r.Context(), agent.WorkspaceID); err != nil {
+		slog.Warn("daemon claim: load workspace credentials failed; agent runs without them",
+			"task_id", uuidToString(task.ID), "agent_id", uuidToString(agent.ID), "error", err)
+	} else if len(rows) > 0 {
+		workspaceEnv, err := h.openWorkspaceCredentials(rows)
+		if err != nil {
+			return resp, deliveredCommentIDs, issueSnapshot, agentSkillCount, builtinSkillCount, failSecretUnavailable(err)
+		}
+		customEnv = mergeWorkspaceCredentialEnv(workspaceEnv, customEnv)
 	}
 	// Fold in the workspace MCP servers this agent has been explicitly
 	// given (GH #6062). Only bound AND enabled servers are read, so a

@@ -56,11 +56,11 @@ func (r BackfillReport) Failed() int {
 	return n
 }
 
-// Backfill walks agent and workspace_mcp_server in id order and seals, opens
-// or reseals every stored value. Encrypt and Reencrypt use the newest key in
-// the key table. Each write is conditional on the row still holding what was
-// read, so it is safe to run against a live database and to rerun at any
-// point.
+// Backfill walks agent, workspace_mcp_server and workspace_credential in id
+// order and seals, opens or reseals every stored value. Encrypt and Reencrypt
+// use the newest key in the key table. Each write is conditional on the row
+// still holding what was read, so it is safe to run against a live database
+// and to rerun at any point.
 func Backfill(ctx context.Context, q *db.Queries, codec *Codec, dir Direction, batchSize int32) (BackfillReport, error) {
 	if !codec.Configured() {
 		return nil, ErrNotConfigured
@@ -80,6 +80,9 @@ func Backfill(ctx context.Context, q *db.Queries, codec *Codec, dir Direction, b
 		return report, err
 	}
 	if err := backfillWorkspaceMcpServers(ctx, q, codec, dir, batchSize, report); err != nil {
+		return report, err
+	}
+	if err := backfillWorkspaceCredentials(ctx, q, codec, dir, report); err != nil {
 		return report, err
 	}
 	if err := backfillTaskOverlays(ctx, q, codec, dir, report); err != nil {
@@ -245,6 +248,42 @@ func backfillWorkspaceMcpServers(ctx context.Context, q *db.Queries, codec *Code
 		}
 		after = rows[len(rows)-1].ID
 	}
+}
+
+// backfillWorkspaceCredentials handles the workspace credential list. It is
+// keyed by (workspace_id, key) rather than a surrogate id, so it runs in one
+// pass: the set is small and every write is conditional on the row still
+// holding what was read.
+func backfillWorkspaceCredentials(ctx context.Context, q *db.Queries, codec *Codec, dir Direction, report BackfillReport) error {
+	rows, err := q.ListWorkspaceCredentialSecrets(ctx)
+	if err != nil {
+		return fmt.Errorf("list workspace credentials: %w", err)
+	}
+	for _, row := range rows {
+		workspaceID := row.WorkspaceID
+		key := row.Key
+		err := backfillValue(codec, dir, workspaceID, FieldWorkspaceCredentialValue, []byte(row.Value), row.ValueSealed, []byte(""),
+			func(sealed, expected []byte) (int64, error) {
+				return q.SealWorkspaceCredentialValue(ctx, db.SealWorkspaceCredentialValueParams{
+					Sealed: sealed, WorkspaceID: workspaceID, Key: key, Expected: string(expected),
+				})
+			},
+			func(plain, expectedSealed []byte) (int64, error) {
+				return q.UnsealWorkspaceCredentialValue(ctx, db.UnsealWorkspaceCredentialValueParams{
+					Plain: string(plain), WorkspaceID: workspaceID, Key: key, ExpectedSealed: expectedSealed,
+				})
+			},
+			func(sealed, expectedSealed []byte) (int64, error) {
+				return q.ResealWorkspaceCredentialValue(ctx, db.ResealWorkspaceCredentialValueParams{
+					Sealed: sealed, WorkspaceID: workspaceID, Key: key, ExpectedSealed: expectedSealed,
+				})
+			},
+			report)
+		if err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // backfillValue handles one stored value. A nil placeholder means the

@@ -1,0 +1,1 @@
+ALTER TABLE workspace_credential ADD CONSTRAINT workspace_credential_pkey PRIMARY KEY USING INDEX workspace_credential_pkey_idx;

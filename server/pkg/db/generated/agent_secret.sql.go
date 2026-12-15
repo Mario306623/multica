@@ -24,19 +24,23 @@ SELECT
     (SELECT COUNT(*) FROM agent_task_queue
      WHERE status NOT IN ('completed', 'failed', 'cancelled')
        AND runtime_mcp_overlay IS NOT NULL
-       AND jsonb_typeof(runtime_mcp_overlay) <> 'string')::bigint AS task_overlay_plaintext
+       AND jsonb_typeof(runtime_mcp_overlay) <> 'string')::bigint AS task_overlay_plaintext,
+    (SELECT COUNT(*) FROM workspace_credential WHERE value_sealed IS NULL AND value <> '')::bigint AS workspace_credential_plaintext,
+    (SELECT COUNT(*) FROM workspace_credential WHERE value_sealed IS NOT NULL)::bigint AS workspace_credential_sealed
 `
 
 type CountAgentSecretStorageRow struct {
-	CustomEnvPlaintext    int64 `json:"custom_env_plaintext"`
-	CustomEnvSealed       int64 `json:"custom_env_sealed"`
-	CustomArgsPlaintext   int64 `json:"custom_args_plaintext"`
-	CustomArgsSealed      int64 `json:"custom_args_sealed"`
-	McpConfigPlaintext    int64 `json:"mcp_config_plaintext"`
-	McpConfigSealed       int64 `json:"mcp_config_sealed"`
-	WorkspaceMcpPlaintext int64 `json:"workspace_mcp_plaintext"`
-	WorkspaceMcpSealed    int64 `json:"workspace_mcp_sealed"`
-	TaskOverlayPlaintext  int64 `json:"task_overlay_plaintext"`
+	CustomEnvPlaintext           int64 `json:"custom_env_plaintext"`
+	CustomEnvSealed              int64 `json:"custom_env_sealed"`
+	CustomArgsPlaintext          int64 `json:"custom_args_plaintext"`
+	CustomArgsSealed             int64 `json:"custom_args_sealed"`
+	McpConfigPlaintext           int64 `json:"mcp_config_plaintext"`
+	McpConfigSealed              int64 `json:"mcp_config_sealed"`
+	WorkspaceMcpPlaintext        int64 `json:"workspace_mcp_plaintext"`
+	WorkspaceMcpSealed           int64 `json:"workspace_mcp_sealed"`
+	TaskOverlayPlaintext         int64 `json:"task_overlay_plaintext"`
+	WorkspaceCredentialPlaintext int64 `json:"workspace_credential_plaintext"`
+	WorkspaceCredentialSealed    int64 `json:"workspace_credential_sealed"`
 }
 
 // Plaintext counts exclude the placeholders a sealed row leaves behind.
@@ -53,6 +57,8 @@ func (q *Queries) CountAgentSecretStorage(ctx context.Context) (CountAgentSecret
 		&i.WorkspaceMcpPlaintext,
 		&i.WorkspaceMcpSealed,
 		&i.TaskOverlayPlaintext,
+		&i.WorkspaceCredentialPlaintext,
+		&i.WorkspaceCredentialSealed,
 	)
 	return i, err
 }
@@ -75,6 +81,10 @@ FROM (
     SELECT (get_byte(config_sealed, 1)::bigint << 24 | get_byte(config_sealed, 2) << 16
             | get_byte(config_sealed, 3) << 8 | get_byte(config_sealed, 4))::bigint
     FROM workspace_mcp_server WHERE length(config_sealed) >= 5
+    UNION ALL
+    SELECT (get_byte(value_sealed, 1)::bigint << 24 | get_byte(value_sealed, 2) << 16
+            | get_byte(value_sealed, 3) << 8 | get_byte(value_sealed, 4))::bigint
+    FROM workspace_credential WHERE length(value_sealed) >= 5
     UNION ALL
     -- Task overlays are JSON strings "multica-sealed:v1:<unpadded base64>";
     -- the first 8 base64 characters decode to the format byte and key id.
@@ -125,6 +135,8 @@ SELECT EXISTS (
     WHERE custom_env_sealed IS NOT NULL OR custom_args_sealed IS NOT NULL OR mcp_config_sealed IS NOT NULL
 ) OR EXISTS (
     SELECT 1 FROM workspace_mcp_server WHERE config_sealed IS NOT NULL
+) OR EXISTS (
+    SELECT 1 FROM workspace_credential WHERE value_sealed IS NOT NULL
 ) AS present
 `
 
@@ -225,6 +237,46 @@ func (q *Queries) ListTaskRuntimeMcpOverlays(ctx context.Context) ([]ListTaskRun
 	for rows.Next() {
 		var i ListTaskRuntimeMcpOverlaysRow
 		if err := rows.Scan(&i.ID, &i.WorkspaceID, &i.RuntimeMcpOverlay); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listWorkspaceCredentialSecrets = `-- name: ListWorkspaceCredentialSecrets :many
+SELECT workspace_id, key, value, value_sealed
+FROM workspace_credential
+ORDER BY workspace_id, key
+`
+
+type ListWorkspaceCredentialSecretsRow struct {
+	WorkspaceID pgtype.UUID `json:"workspace_id"`
+	Key         string      `json:"key"`
+	Value       string      `json:"value"`
+	ValueSealed []byte      `json:"value_sealed"`
+}
+
+// Every stored workspace credential with the workspace its value is sealed
+// for. One pass: the set is small, so no batching.
+func (q *Queries) ListWorkspaceCredentialSecrets(ctx context.Context) ([]ListWorkspaceCredentialSecretsRow, error) {
+	rows, err := q.db.Query(ctx, listWorkspaceCredentialSecrets)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListWorkspaceCredentialSecretsRow{}
+	for rows.Next() {
+		var i ListWorkspaceCredentialSecretsRow
+		if err := rows.Scan(
+			&i.WorkspaceID,
+			&i.Key,
+			&i.Value,
+			&i.ValueSealed,
+		); err != nil {
 			return nil, err
 		}
 		items = append(items, i)
@@ -356,6 +408,31 @@ func (q *Queries) ResealAgentMcpConfig(ctx context.Context, arg ResealAgentMcpCo
 	return result.RowsAffected(), nil
 }
 
+const resealWorkspaceCredentialValue = `-- name: ResealWorkspaceCredentialValue :execrows
+UPDATE workspace_credential SET value_sealed = $1::bytea
+WHERE workspace_id = $2 AND key = $3 AND value_sealed = $4::bytea
+`
+
+type ResealWorkspaceCredentialValueParams struct {
+	Sealed         []byte      `json:"sealed"`
+	WorkspaceID    pgtype.UUID `json:"workspace_id"`
+	Key            string      `json:"key"`
+	ExpectedSealed []byte      `json:"expected_sealed"`
+}
+
+func (q *Queries) ResealWorkspaceCredentialValue(ctx context.Context, arg ResealWorkspaceCredentialValueParams) (int64, error) {
+	result, err := q.db.Exec(ctx, resealWorkspaceCredentialValue,
+		arg.Sealed,
+		arg.WorkspaceID,
+		arg.Key,
+		arg.ExpectedSealed,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const resealWorkspaceMcpServerConfig = `-- name: ResealWorkspaceMcpServerConfig :execrows
 UPDATE workspace_mcp_server SET config_sealed = $1::bytea
 WHERE id = $2 AND config_sealed = $3::bytea
@@ -432,6 +509,31 @@ func (q *Queries) SealAgentMcpConfig(ctx context.Context, arg SealAgentMcpConfig
 	return result.RowsAffected(), nil
 }
 
+const sealWorkspaceCredentialValue = `-- name: SealWorkspaceCredentialValue :execrows
+UPDATE workspace_credential SET value = '', value_sealed = $1::bytea
+WHERE workspace_id = $2 AND key = $3 AND value_sealed IS NULL AND value = $4::text
+`
+
+type SealWorkspaceCredentialValueParams struct {
+	Sealed      []byte      `json:"sealed"`
+	WorkspaceID pgtype.UUID `json:"workspace_id"`
+	Key         string      `json:"key"`
+	Expected    string      `json:"expected"`
+}
+
+func (q *Queries) SealWorkspaceCredentialValue(ctx context.Context, arg SealWorkspaceCredentialValueParams) (int64, error) {
+	result, err := q.db.Exec(ctx, sealWorkspaceCredentialValue,
+		arg.Sealed,
+		arg.WorkspaceID,
+		arg.Key,
+		arg.Expected,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const sealWorkspaceMcpServerConfig = `-- name: SealWorkspaceMcpServerConfig :execrows
 UPDATE workspace_mcp_server SET config = NULL, config_sealed = $1::bytea
 WHERE id = $2 AND config_sealed IS NULL AND config = $3::jsonb
@@ -502,6 +604,31 @@ type UnsealAgentMcpConfigParams struct {
 
 func (q *Queries) UnsealAgentMcpConfig(ctx context.Context, arg UnsealAgentMcpConfigParams) (int64, error) {
 	result, err := q.db.Exec(ctx, unsealAgentMcpConfig, arg.Plain, arg.ID, arg.ExpectedSealed)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
+const unsealWorkspaceCredentialValue = `-- name: UnsealWorkspaceCredentialValue :execrows
+UPDATE workspace_credential SET value = $1::text, value_sealed = NULL
+WHERE workspace_id = $2 AND key = $3 AND value_sealed = $4::bytea
+`
+
+type UnsealWorkspaceCredentialValueParams struct {
+	Plain          string      `json:"plain"`
+	WorkspaceID    pgtype.UUID `json:"workspace_id"`
+	Key            string      `json:"key"`
+	ExpectedSealed []byte      `json:"expected_sealed"`
+}
+
+func (q *Queries) UnsealWorkspaceCredentialValue(ctx context.Context, arg UnsealWorkspaceCredentialValueParams) (int64, error) {
+	result, err := q.db.Exec(ctx, unsealWorkspaceCredentialValue,
+		arg.Plain,
+		arg.WorkspaceID,
+		arg.Key,
+		arg.ExpectedSealed,
+	)
 	if err != nil {
 		return 0, err
 	}

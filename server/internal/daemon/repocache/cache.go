@@ -24,51 +24,6 @@ import (
 	"github.com/multica-ai/multica/server/pkg/redact"
 )
 
-// gitEnv returns an environment for git subprocesses that contact remotes.
-// It passes the full daemon environment so credential helpers (e.g. gh) can
-// locate their config, and disables TTY prompting so auth failures produce
-// clear errors instead of blocking on a non-existent terminal.
-//
-// GIT_TERMINAL_PROMPT=0 does not stop GUI credential helpers: on Windows the
-// Git Credential Manager (credential.helper=manager) opens a login window —
-// for GitLab hosts a browser OAuth page — for every clone/fetch that has no
-// stored credential. Startup runs one sync goroutine per workspace in
-// parallel, so a first open on a fresh machine sprayed dozens of GCM dialogs
-// at once. GCM_INTERACTIVE=never keeps stored-credential lookup working but
-// makes GCM fail fast instead of prompting, so background sync reports a
-// clear error and the user authenticates deliberately once; the next sync
-// cycle picks up the stored credential automatically.
-//
-// safe.directory=* is set via GIT_CONFIG_* env vars so git trusts all
-// directories regardless of ownership. The daemon manages its own bare
-// caches and worktrees, so the ownership check adds no security value
-// and breaks CI environments where the runner UID differs from the
-// directory owner.
-func gitEnv() []string {
-	base := os.Environ()
-
-	// Find the existing GIT_CONFIG_COUNT so we append at the next index
-	// rather than overwriting any env-scoped git config (auth, URL
-	// rewrites, extra headers, etc.).
-	existing := 0
-	for _, e := range base {
-		if strings.HasPrefix(e, "GIT_CONFIG_COUNT=") {
-			if n, err := strconv.Atoi(strings.TrimPrefix(e, "GIT_CONFIG_COUNT=")); err == nil {
-				existing = n
-			}
-		}
-	}
-
-	idx := strconv.Itoa(existing)
-	return append(base,
-		"GIT_TERMINAL_PROMPT=0",
-		"GCM_INTERACTIVE=never",
-		"GIT_CONFIG_COUNT="+strconv.Itoa(existing+1),
-		"GIT_CONFIG_KEY_"+idx+"=safe.directory",
-		"GIT_CONFIG_VALUE_"+idx+"=*",
-	)
-}
-
 var agentGitExcludePatterns = []string{
 	".agent_context",
 	"CLAUDE.md",
@@ -86,15 +41,23 @@ var agentGitExcludePatterns = []string{
 
 const repoCacheGitTimeout = 10 * time.Minute
 
-func newGitCommand(args ...string) *exec.Cmd {
+// newGitCommandContext builds a git command whose environment is the daemon's
+// own plus the workspace credentials carried by ctx (see WithGitEnv). Callers
+// that reach a remote must pass the context they were given; the non-context
+// wrappers below start from context.Background() and therefore run without
+// workspace credentials.
+func newGitCommandContext(ctx context.Context, args ...string) *exec.Cmd {
 	cmd := exec.Command("git", args...)
 	// A daemon can outlive the checkout it was launched from. Run Git from the
 	// filesystem root instead of inheriting a cwd that may have been deleted.
 	cmd.Dir = filepath.VolumeName(os.TempDir()) + string(os.PathSeparator)
-	cmd.Env = gitEnv()
+	cmd.Env = gitEnvWith(gitEnvFrom(ctx))
 	return cmd
 }
 
+// The non-context wrappers exist for tests and local-only helpers. They carry
+// no workspace credential env, so a remote-touching production path must use
+// the *Context variants.
 func runGitCombinedOutput(args ...string) ([]byte, error) {
 	return runGitCombinedOutputContext(context.Background(), args...)
 }
@@ -107,7 +70,7 @@ func runGitCombinedOutputWithTimeoutContext(parent context.Context, timeout time
 	ctx, cancel := context.WithTimeout(parent, timeout)
 	defer cancel()
 
-	cmd := newGitCommand(args...)
+	cmd := newGitCommandContext(parent, args...)
 	out, err := processtree.CombinedOutput(ctx, cmd, 5*time.Second)
 	if ctx.Err() == context.DeadlineExceeded {
 		return out, fmt.Errorf("git command timed out after %s: %w", timeout, ctx.Err())
@@ -131,7 +94,7 @@ func runGitOutputWithTimeoutContext(parent context.Context, timeout time.Duratio
 	ctx, cancel := context.WithTimeout(parent, timeout)
 	defer cancel()
 
-	cmd := newGitCommand(args...)
+	cmd := newGitCommandContext(parent, args...)
 	out, err := processtree.Output(ctx, cmd, 5*time.Second)
 	if ctx.Err() == context.DeadlineExceeded {
 		return out, fmt.Errorf("git command timed out after %s: %w", timeout, ctx.Err())
@@ -151,7 +114,7 @@ func runGitWithTimeoutContext(parent context.Context, timeout time.Duration, arg
 	ctx, cancel := context.WithTimeout(parent, timeout)
 	defer cancel()
 
-	cmd := newGitCommand(args...)
+	cmd := newGitCommandContext(parent, args...)
 	err := processtree.Run(ctx, cmd, 5*time.Second)
 	if ctx.Err() == context.DeadlineExceeded {
 		return fmt.Errorf("git command timed out after %s: %w", timeout, ctx.Err())

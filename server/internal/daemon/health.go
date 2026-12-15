@@ -534,7 +534,11 @@ func (d *Daemon) repoCheckoutHandler() http.HandlerFunc {
 			return
 		}
 
-		registeredURL, err := d.ensureRepoReady(r.Context(), req.WorkspaceID, req.URL)
+		// Workspace credentials must be in the context before anything touches
+		// the remote: ensureRepoReady may clone, and creating the worktree
+		// always fetches.
+		ctx := repocache.WithGitEnv(r.Context(), d.workspaceGitEnv(r.Context(), req.WorkspaceID))
+		registeredURL, err := d.ensureRepoReady(ctx, req.WorkspaceID, req.URL)
 		if err != nil {
 			if r.Context().Err() != nil {
 				d.logger.Debug("repo checkout readiness cancelled", "url", req.URL, "error", err)
@@ -582,7 +586,7 @@ func (d *Daemon) repoCheckoutHandler() http.HandlerFunc {
 		if cache, ok := d.repoCache.(interface {
 			CreateWorktreeContext(context.Context, repocache.WorktreeParams) (*repocache.WorktreeResult, error)
 		}); ok {
-			result, err = cache.CreateWorktreeContext(r.Context(), params)
+			result, err = cache.CreateWorktreeContext(ctx, params)
 		} else {
 			result, err = d.repoCache.CreateWorktree(params)
 		}

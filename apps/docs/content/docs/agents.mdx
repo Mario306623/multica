@@ -76,6 +76,21 @@ To let the team run an agent without exposing tool inputs and outputs in its run
 
 Configuration that may contain credentials, such as environment variables and MCP, has stricter read rules. See [Create and configure an agent](/agents-create#environment-variables-and-credentials).
 
+## Workspace credentials
+
+**Settings → Workspace → Connections & extensions → Credentials** stores the secrets a whole workspace shares, so a token no longer has to be pasted into every agent. Only workspace `owner`s and `admin`s can open the page or change anything on it.
+
+A credential reaches two places:
+
+- **The agent process** — every run in the workspace starts with the variable in its environment.
+- **The daemon's git commands** — the clone and fetch that check out a repository use it too, so a token can push a branch without ever being written to disk.
+
+An agent that sets the same name in its own environment variables keeps its own value; a workspace credential only fills in what the agent leaves unset.
+
+Values are encrypted at rest and never appear in the list. Showing one is a separate request, and the server records it in the activity log.
+
+Names the agent runtime reserves are rejected, because the daemon would drop them before the process starts: every `MULTICA_*` variable, `HOME`, `PATH`, `USER`, `SHELL`, `TERM`, `TMPDIR`, `TMP`, `TEMP`, `CODEX_HOME`, `REASONIX_STATE_HOME`, `CURSOR_DATA_DIR`, `CURSOR_MCP_AUTH_SOURCE`, `OPENCLAW_CONFIG_PATH`, and `OPENCLAW_INCLUDE_ROOTS`.
+
 ## Online, offline, and workload status
 
 The agent list shows two kinds of status side by side:

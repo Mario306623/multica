@@ -2397,6 +2397,17 @@ type WorkspaceComposioConnection struct {
 	UpdatedAt          pgtype.Timestamptz `json:"updated_at"`
 }
 
+type WorkspaceCredential struct {
+	WorkspaceID pgtype.UUID `json:"workspace_id"`
+	Key         string      `json:"key"`
+	// Plaintext credential while writes are unsealed; an inert empty string once value_sealed is authoritative.
+	Value string `json:"value"`
+	// AES-256-GCM sealed value (agentsecret v1, field workspace_credential.value). Authoritative when non-NULL.
+	ValueSealed []byte             `json:"value_sealed"`
+	CreatedAt   pgtype.Timestamptz `json:"created_at"`
+	UpdatedAt   pgtype.Timestamptz `json:"updated_at"`
+}
+
 type WorkspaceInvitation struct {
 	ID            pgtype.UUID        `json:"id"`
 	WorkspaceID   pgtype.UUID        `json:"workspace_id"`

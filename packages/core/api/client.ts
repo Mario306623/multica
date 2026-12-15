@@ -639,6 +639,12 @@ import {
   EMPTY_JOIN_SHARE_LINK_RESPONSE,
   WorkspaceListItemSchema,
   WorkspacePinnedSchema,
+  WorkspaceCredentialSchema,
+  WorkspaceCredentialListResponseSchema,
+  WorkspaceCredentialValueSchema,
+  EMPTY_WORKSPACE_CREDENTIALS,
+  type WorkspaceCredential,
+  type WorkspaceCredentialValue,
   type IssueView,
   type IssueViewPreference,
   type CreateIssueViewRequest,
@@ -2781,6 +2787,66 @@ export class ApiClient {
       AppCallUsageSchema,
       { action: "off", used: null, limit: null, reached: null, resetAt: null, members: [] },
       { endpoint: "GET /api/workspaces/:id/app-call-usage" },
+    );
+  }
+
+  // Workspace credentials — environment variables a workspace admin stores
+  // once for the whole workspace. They reach agent processes and the git
+  // commands the daemon uses to clone and fetch a repository.
+  //
+  // The list never carries a value: `has_value` only says whether one is
+  // stored. Only the reveal endpoint returns plaintext, and it writes an audit
+  // row server-side. A malformed list falls back to empty so an unreadable
+  // response can never make the UI claim credentials it cannot render.
+
+  async listWorkspaceCredentials(wsId: string): Promise<WorkspaceCredential[]> {
+    const raw = await this.fetch<unknown>(`/api/workspaces/${wsId}/credentials`);
+    const parsed = parseWithFallback(
+      raw,
+      WorkspaceCredentialListResponseSchema,
+      { credentials: EMPTY_WORKSPACE_CREDENTIALS },
+      { endpoint: "GET /api/workspaces/:id/credentials" },
+    );
+    return parsed.credentials;
+  }
+
+  async upsertWorkspaceCredential(
+    wsId: string,
+    key: string,
+    value: string,
+  ): Promise<WorkspaceCredential> {
+    const raw = await this.fetch<unknown>(
+      `/api/workspaces/${wsId}/credentials/${encodeURIComponent(key)}`,
+      { method: "PUT", body: JSON.stringify({ value }) },
+    );
+    return parseWithFallback<WorkspaceCredential>(
+      raw,
+      WorkspaceCredentialSchema,
+      { key, has_value: true, updated_at: "" },
+      { endpoint: "PUT /api/workspaces/:id/credentials/:key" },
+    );
+  }
+
+  async deleteWorkspaceCredential(wsId: string, key: string): Promise<void> {
+    await this.fetch<void>(
+      `/api/workspaces/${wsId}/credentials/${encodeURIComponent(key)}`,
+      { method: "DELETE" },
+    );
+  }
+
+  async revealWorkspaceCredential(
+    wsId: string,
+    key: string,
+  ): Promise<WorkspaceCredentialValue> {
+    const raw = await this.fetch<unknown>(
+      `/api/workspaces/${wsId}/credentials/${encodeURIComponent(key)}/reveal`,
+      { method: "POST" },
+    );
+    return parseWithFallback<WorkspaceCredentialValue>(
+      raw,
+      WorkspaceCredentialValueSchema,
+      { key, value: "" },
+      { endpoint: "POST /api/workspaces/:id/credentials/:key/reveal" },
     );
   }
 

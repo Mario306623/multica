@@ -289,9 +289,9 @@ func TestSetExtraCACertsRejectsInvalidPEM(t *testing.T) {
 func TestGitEnvDoesNotOverrideRepoConfig(t *testing.T) {
 	isolateGitConfig(t)
 	caState.Store(&caBundleState{path: "/tmp/managed/bundle.pem", active: true})
-	for _, kv := range gitEnv() {
+	for _, kv := range gitEnvWith(nil) {
 		if strings.Contains(kv, caBundleConfigKey) {
-			t.Fatalf("gitEnv must not set %s, which would override operator config: %s", caBundleConfigKey, kv)
+			t.Fatalf("gitEnvWith must not set %s, which would override operator config: %s", caBundleConfigKey, kv)
 		}
 	}
 }

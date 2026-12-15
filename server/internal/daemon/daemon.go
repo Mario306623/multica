@@ -30,6 +30,7 @@ import (
 	"golang.org/x/sync/errgroup"
 	"golang.org/x/sync/singleflight"
 
+	"github.com/multica-ai/multica/server/internal/agentenv"
 	"github.com/multica-ai/multica/server/internal/cli"
 	"github.com/multica-ai/multica/server/internal/daemon/execenv"
 	"github.com/multica-ai/multica/server/internal/daemon/localenv"
@@ -473,6 +474,12 @@ type Daemon struct {
 	// gitCALastErr is the last applyGitCACerts failure, so a persistent one
 	// (e.g. on Windows) is logged once rather than on every repo refresh.
 	gitCALastErr atomic.Pointer[string]
+
+	// gitEnvMu guards gitEnvCache: the workspace credentials the daemon last
+	// fetched for the git subprocesses the repo cache starts. It is separate
+	// from mu so a credential fetch never blocks workspace bookkeeping.
+	gitEnvMu    sync.Mutex
+	gitEnvCache map[string]workspaceGitEnvEntry
 
 	// terminalReports is the durable outbox for complete/fail callbacks. The
 	// sender hook is production-wired through Client and overridable in focused
@@ -3645,6 +3652,9 @@ func (d *Daemon) syncWorkspaceReposContext(ctx context.Context, workspaceID stri
 	if d.repoCache == nil {
 		return nil
 	}
+	// Credentials reach git only through the context: they override the daemon
+	// environment for these subprocesses and nothing else.
+	ctx = repocache.WithGitEnv(ctx, d.workspaceGitEnv(ctx, workspaceID))
 	var err error
 	if cache, ok := d.repoCache.(interface {
 		SyncContext(context.Context, string, []repocache.RepoInfo) error
@@ -11623,17 +11633,11 @@ func socketSafeTempBaseDir() string {
 
 // isBlockedEnvKey returns true if the key must not be overridden by user-
 // configured custom_env. This prevents accidental or malicious override of
-// daemon-internal variables and critical system paths.
+// daemon-internal variables and critical system paths. The rule lives in
+// internal/agentenv because the server applies the same one when it stores a
+// workspace credential.
 func isBlockedEnvKey(key string) bool {
-	upper := strings.ToUpper(key)
-	if strings.HasPrefix(upper, "MULTICA_") {
-		return true
-	}
-	switch upper {
-	case "HOME", "PATH", "USER", "SHELL", "TERM", "TMPDIR", "TMP", "TEMP", "CODEX_HOME", "REASONIX_STATE_HOME", "CURSOR_DATA_DIR", execenv.CursorMcpAuthSourceEnv, "OPENCLAW_CONFIG_PATH", "OPENCLAW_INCLUDE_ROOTS":
-		return true
-	}
-	return false
+	return agentenv.IsBlockedKey(key)
 }
 
 // layerCustomEnvAndHermesHome applies the agent's custom_env onto the child env

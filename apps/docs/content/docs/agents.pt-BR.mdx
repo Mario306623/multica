@@ -76,6 +76,21 @@ Para permitir que a equipe execute um agente sem expor as entradas e saídas de 
 
 Configurações que podem conter credenciais, como variáveis de ambiente e MCP, seguem regras de leitura mais restritas. Consulte [Criar e configurar um agente](/agents-create#environment-variables-and-credentials).
 
+## Credenciais do espaço de trabalho
+
+**Configurações → Espaço de trabalho → Conexões e extensões → Credenciais** guarda os segredos compartilhados por todo o espaço de trabalho, para que um token não precise ser colado em cada agente. Apenas `owner` e `admin` do espaço de trabalho podem abrir a página e alterar seu conteúdo.
+
+Uma credencial chega a dois lugares:
+
+- **O processo do agente** — toda execução do espaço de trabalho começa com a variável no ambiente.
+- **Os comandos git do daemon** — o clone e o fetch que obtêm um repositório também a usam, de modo que um token pode enviar uma branch sem nunca ser gravado em disco.
+
+Um agente que define o mesmo nome em suas próprias variáveis de ambiente mantém o próprio valor; a credencial do espaço de trabalho apenas preenche o que o agente deixa em aberto.
+
+Os valores são criptografados em repouso e nunca aparecem na lista. Mostrar um deles é uma requisição separada, que o servidor registra no log de atividades.
+
+Nomes reservados pelo runtime do agente são recusados, porque o daemon os descartaria antes de iniciar o processo: todas as variáveis `MULTICA_*`, `HOME`, `PATH`, `USER`, `SHELL`, `TERM`, `TMPDIR`, `TMP`, `TEMP`, `CODEX_HOME`, `REASONIX_STATE_HOME`, `CURSOR_DATA_DIR`, `CURSOR_MCP_AUTH_SOURCE`, `OPENCLAW_CONFIG_PATH` e `OPENCLAW_INCLUDE_ROOTS`.
+
 ## Status online, offline e carga de trabalho
 
 A lista de agentes exibe dois tipos de status lado a lado:

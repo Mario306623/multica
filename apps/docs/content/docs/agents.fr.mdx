@@ -76,6 +76,21 @@ Pour laisser l'équipe exécuter un agent sans exposer les entrées et sorties d
 
 Les éléments de configuration susceptibles de contenir des identifiants, comme les variables d'environnement et MCP, obéissent à des règles de lecture plus strictes : voir [Créer et configurer un agent](/agents-create#variables-denvironnement-et-identifiants).
 
+## Identifiants de l'espace de travail
+
+**Paramètres → Espace de travail → Connexions et extensions → Identifiants** conserve les secrets partagés par tout l'espace de travail, pour qu'un jeton n'ait plus à être collé dans chaque agent. Seuls les `owner` et les `admin` de l'espace de travail peuvent ouvrir la page et la modifier.
+
+Un identifiant atteint deux endroits :
+
+- **Le processus de l'agent** — chaque exécution de l'espace de travail démarre avec la variable dans son environnement.
+- **Les commandes git du daemon** — le clone et le fetch qui récupèrent un dépôt l'utilisent aussi, si bien qu'un jeton peut pousser une branche sans jamais être écrit sur disque.
+
+Un agent qui définit le même nom dans ses propres variables d'environnement conserve sa valeur : l'identifiant de l'espace de travail ne remplit que ce que l'agent laisse vide.
+
+Les valeurs sont chiffrées au repos et n'apparaissent jamais dans la liste. En afficher une est une requête à part, que le serveur consigne dans le journal d'activité.
+
+Les noms réservés par le runtime de l'agent sont refusés, car le daemon les supprimerait avant le démarrage du processus : toutes les variables `MULTICA_*`, `HOME`, `PATH`, `USER`, `SHELL`, `TERM`, `TMPDIR`, `TMP`, `TEMP`, `CODEX_HOME`, `REASONIX_STATE_HOME`, `CURSOR_DATA_DIR`, `CURSOR_MCP_AUTH_SOURCE`, `OPENCLAW_CONFIG_PATH` et `OPENCLAW_INCLUDE_ROOTS`.
+
 ## En ligne, hors ligne et charge
 
 La liste des agents affiche deux types de statut côte à côte :

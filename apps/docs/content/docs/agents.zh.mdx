@@ -76,6 +76,21 @@ import { AgentAccessDemo } from "@/components/demos/agent-access-demo";
 
 环境变量和 MCP 等可能包含凭据的配置有更严格的读取规则，见[创建和配置智能体](/agents-create#环境变量与凭据)。
 
+## 工作区凭据
+
+**设置 → 工作区 → 连接与扩展 → 凭据** 保存整个工作区共用的密钥，不必再把同一个 token 粘贴到每个智能体里。只有工作区 `owner` 和 `admin` 可以打开这个页面并修改其中的内容。
+
+凭据会进入两处：
+
+- **智能体进程**：工作区内的每次运行都会在环境变量中带上它。
+- **守护进程的 git 命令**：检出仓库时的 clone 和 fetch 同样使用它，因此 token 不需要落盘就能推送分支。
+
+如果智能体在自己的环境变量里设置了同名变量，它自己的值优先；工作区凭据只补上智能体没有设置的部分。
+
+值在数据库中加密存储，不会出现在列表里。查看某个值是一次单独的请求，服务端会把它记入活动日志。
+
+运行时保留的变量名会被拒绝，因为守护进程会在进程启动前丢弃它们：所有 `MULTICA_*` 变量、`HOME`、`PATH`、`USER`、`SHELL`、`TERM`、`TMPDIR`、`TMP`、`TEMP`、`CODEX_HOME`、`REASONIX_STATE_HOME`、`CURSOR_DATA_DIR`、`CURSOR_MCP_AUTH_SOURCE`、`OPENCLAW_CONFIG_PATH` 和 `OPENCLAW_INCLUDE_ROOTS`。
+
 ## 在线、离线和工作状态
 
 智能体列表会同时展示两类状态：

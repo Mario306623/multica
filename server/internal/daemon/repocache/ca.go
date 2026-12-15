@@ -69,6 +69,13 @@ func (c *Cache) caBundlePath() string {
 // the machine's trust alone and each repository drops the reference the next
 // time this cache configures it.
 func (c *Cache) SetExtraCACerts(pemCerts string) error {
+	return c.SetExtraCACertsContext(context.Background(), pemCerts)
+}
+
+// SetExtraCACertsContext is SetExtraCACerts with the caller's context, so the
+// git subprocesses it starts inherit the workspace credentials attached to it
+// and cancel with it.
+func (c *Cache) SetExtraCACertsContext(ctx context.Context, pemCerts string) error {
 	c.caMu.Lock()
 	defer c.caMu.Unlock()
 
@@ -83,7 +90,7 @@ func (c *Cache) SetExtraCACerts(pemCerts string) error {
 		if _, err := os.Stat(path); err != nil {
 			return nil
 		}
-		base, err := machineCATrust(path)
+		base, err := machineCATrust(ctx, path)
 		if err != nil {
 			// Keep the previous bundle: stale trust beats a missing file.
 			return fmt.Errorf("refresh CA bundle after removal: %w", err)
@@ -96,7 +103,7 @@ func (c *Cache) SetExtraCACerts(pemCerts string) error {
 		// its OpenSSL backend ships its own bundle we would have to locate.
 		return errors.New("private CA certificates from the server are not applied on Windows; add them to the Windows certificate store")
 	}
-	base, err := machineCATrust(path)
+	base, err := machineCATrust(ctx, path)
 	if err != nil {
 		return err
 	}
@@ -112,8 +119,8 @@ func (c *Cache) SetExtraCACerts(pemCerts string) error {
 // http.sslCAInfo in the system or global config (or GIT_CONFIG_* env), so an
 // operator's own internal CAs stay trusted, or else the system bundle.
 // ownPath is skipped so the bundle never feeds on itself.
-func machineCATrust(ownPath string) ([]byte, error) {
-	out, err := runGitOutputWithTimeout(gitConfigReadTimeout, "config", "--type=path", "--get", caBundleConfigKey)
+func machineCATrust(ctx context.Context, ownPath string) ([]byte, error) {
+	out, err := runGitOutputWithTimeoutContext(ctx, gitConfigReadTimeout, "config", "--type=path", "--get", caBundleConfigKey)
 	if configured := strings.TrimSpace(string(out)); err == nil && configured != "" && filepath.Clean(configured) != filepath.Clean(ownPath) {
 		data, err := os.ReadFile(configured)
 		if err != nil {

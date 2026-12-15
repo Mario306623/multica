@@ -20,6 +20,17 @@ const workflow: IssueWorkflow = {
   updated_at: "",
 };
 
+const reviewWorkflow: IssueWorkflow = {
+  ...workflow,
+  id: "wf-2",
+  name: "Delivery with review",
+  steps: ["todo", "coding", "in_review", "building", "blocked", "done"].map((status_key) => ({
+    status_key,
+    handler: { type: "none" as const },
+    instructions: "",
+  })),
+};
+
 const { defaultWithoutBlocked } = vi.hoisted(() => ({
   defaultWithoutBlocked: {
     id: "default",
@@ -62,6 +73,38 @@ describe("workflowColumns (MUL-7420)", () => {
   it("keeps hidden columns hidden", () => {
     expect(workflowColumns(["todo", "done"], workflow)).toEqual(["todo", "done"]);
     expect(workflowColumns(null, workflow)).toEqual(["todo", "code_review", "in_progress", "done"]);
+  });
+
+  it("shows blocked directly behind in_review, wherever the workflow lists it", () => {
+    expect(workflowColumns(null, reviewWorkflow)).toEqual([
+      "todo",
+      "coding",
+      "in_review",
+      "blocked",
+      "building",
+      "done",
+    ]);
+  });
+
+  it("keeps blocked behind in_review after narrowing to visible columns", () => {
+    expect(workflowColumns(["coding", "in_review", "blocked", "done"], reviewWorkflow)).toEqual([
+      "coding",
+      "in_review",
+      "blocked",
+      "done",
+    ]);
+  });
+
+  it("keeps the workflow order when it lists no in_review column", () => {
+    const withoutReview: IssueWorkflow = {
+      ...reviewWorkflow,
+      steps: ["todo", "coding", "blocked", "done"].map((status_key) => ({
+        status_key,
+        handler: { type: "none" as const },
+        instructions: "",
+      })),
+    };
+    expect(workflowColumns(null, withoutReview)).toEqual(["todo", "coding", "blocked", "done"]);
   });
 });
 
