@@ -248,7 +248,10 @@ export function openLink(
   if (internalPath) {
     let path = internalPath;
     if (currentSlug && !isGlobalPath(path)) {
-      const firstSegment = path.split("/")[1];
+      // Only the pathname decides whether this is a slug-less workspace route:
+      // a query string or fragment rides on the first segment otherwise, and
+      // `/settings?tab=credentials` would stop looking like `/settings`.
+      const firstSegment = path.split("/")[1]?.split(/[?#]/)[0];
       if (
         firstSegment &&
         WORKSPACE_ROUTE_SEGMENTS.has(firstSegment) &&

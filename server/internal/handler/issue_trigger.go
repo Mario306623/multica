@@ -164,6 +164,12 @@ func (h *Handler) resolveIssueRun(r *http.Request, issue db.Issue, trigger servi
 		locale := h.IssueService.RepoNoticeLocale(r.Context(), issue, actorType, actorID)
 		h.noteTriggerFailure(r.Context(), issue, service.ProjectRepoMissingNotice(trigger.RepoGap, locale, uuidToString(issue.ProjectID)), pgtype.UUID{})
 	}
+	// The same receipt for a credential the run's text declares and the
+	// workspace never stored: the fix is a workspace setting, not a retry.
+	if trigger.DeclineReason == ReasonWorkspaceCredentialMissing && !suppressRun {
+		locale := h.IssueService.RepoNoticeLocale(r.Context(), issue, actorType, actorID)
+		h.noteTriggerFailure(r.Context(), issue, service.WorkspaceCredentialMissingNotice(trigger.CredentialGap, locale), pgtype.UUID{})
+	}
 	if !h.callerCanInvokeIssueAssignee(r, issue, actorType, actorID, workspaceID) {
 		status, reason = DispatchBlocked, ReasonInvocationNotAllowed
 	}

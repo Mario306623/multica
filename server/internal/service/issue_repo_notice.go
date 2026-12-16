@@ -93,12 +93,10 @@ func (s *IssueService) userLocale(ctx context.Context, userID pgtype.UUID) strin
 	return strings.TrimSpace(user.Language.String)
 }
 
-// createRunRepoGap is the create-path wrapper around the gate: it resolves the
-// agent that would run (the assignee, or a squad's leader) and reports the
-// project-repo placeholders the prospective run's text cannot resolve. Read
-// failures on the assignee rows fail open, like the resource read in
-// ProjectRepoGap.
-func (s *IssueService) createRunRepoGap(ctx context.Context, issue db.Issue, stepInstructions string) *RepoPlaceholderGap {
+// createRunAgent resolves the agent a create-path run would use: the assignee,
+// or a squad's leader. A read failure resolves to no agent, which both create
+// gates treat as "nothing to judge" rather than as a refusal.
+func (s *IssueService) createRunAgent(ctx context.Context, issue db.Issue) (db.Agent, bool) {
 	var agentID pgtype.UUID
 	switch issue.AssigneeType.String {
 	case "agent":
@@ -106,22 +104,41 @@ func (s *IssueService) createRunRepoGap(ctx context.Context, issue db.Issue, ste
 	case "squad":
 		squad, err := s.Queries.GetSquadInWorkspace(ctx, db.GetSquadInWorkspaceParams{ID: issue.AssigneeID, WorkspaceID: issue.WorkspaceID})
 		if err != nil {
-			return nil
+			return db.Agent{}, false
 		}
 		agentID = squad.LeaderID
 	default:
-		return nil
+		return db.Agent{}, false
 	}
 	agent, err := s.Queries.GetAgent(ctx, agentID)
 	if err != nil {
+		return db.Agent{}, false
+	}
+	return agent, true
+}
+
+// createRunRepoGap is the create-path wrapper around the gate: it resolves the
+// agent that would run (the assignee, or a squad's leader) and reports the
+// project-repo placeholders the prospective run's text cannot resolve. Read
+// failures on the assignee rows fail open, like the resource read in
+// ProjectRepoGap.
+func (s *IssueService) createRunRepoGap(ctx context.Context, issue db.Issue, stepInstructions string) *RepoPlaceholderGap {
+	agent, ok := s.createRunAgent(ctx, issue)
+	if !ok {
 		return nil
 	}
 	return s.ProjectRepoGap(ctx, issue, stepInstructions, agent.Instructions)
 }
 
-// noteProjectRepoMissing leaves the refusal on the issue, in locale. Best-effort
-// like noteRuntimeUnusable: the run is declined whether or not the note lands.
+// noteProjectRepoMissing leaves the refusal on the issue, in locale.
 func (s *IssueService) noteProjectRepoMissing(ctx context.Context, issue db.Issue, gap *RepoPlaceholderGap, locale string) {
+	s.noteSystemNotice(ctx, issue, ProjectRepoMissingNotice(gap, locale, util.UUIDToString(issue.ProjectID)), "project repo missing notice")
+}
+
+// noteSystemNotice leaves a refusal on the issue as a system comment and
+// broadcasts it. Best-effort like noteRuntimeUnusable: the run is declined
+// whether or not the note lands.
+func (s *IssueService) noteSystemNotice(ctx context.Context, issue db.Issue, content, what string) {
 	// author_type='system', author_id=zero UUID — the shape clients branch on.
 	created, err := s.Queries.CreateComment(ctx, db.CreateCommentParams{
 		ID:          dbid.NewV7(),
@@ -129,12 +146,12 @@ func (s *IssueService) noteProjectRepoMissing(ctx context.Context, issue db.Issu
 		WorkspaceID: issue.WorkspaceID,
 		AuthorType:  "system",
 		AuthorID:    pgtype.UUID{Valid: true},
-		Content:     ProjectRepoMissingNotice(gap, locale, util.UUIDToString(issue.ProjectID)),
+		Content:     content,
 		Type:        "system",
 		ParentID:    pgtype.UUID{Valid: false},
 	})
 	if err != nil {
-		slog.Warn("project repo missing notice: create system comment failed",
+		slog.Warn(what+": create system comment failed",
 			"error", err, "issue_id", util.UUIDToString(issue.ID))
 		return
 	}

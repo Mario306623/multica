@@ -2189,6 +2189,14 @@ func (h *Handler) resolveCommentTriggerEnqueue(ctx context.Context, issue db.Iss
 		h.noteTriggerFailure(ctx, issue, service.ProjectRepoMissingNotice(gap, locale, uuidToString(issue.ProjectID)), pgtype.UUID{})
 		return DispatchBlocked, ReasonProjectRepoMissing
 	}
+	// Same shape for the workspace credentials the run's text declares: no task
+	// is created, folded into or deferred while the workspace stores no value
+	// for one of them.
+	if gap := h.commentRunCredentialGap(ctx, issue, trigger.Agent); gap != nil {
+		locale := h.commentNoticeLocale(ctx, issue, triggerCommentID)
+		h.noteTriggerFailure(ctx, issue, service.WorkspaceCredentialMissingNotice(gap, locale), pgtype.UUID{})
+		return DispatchBlocked, ReasonWorkspaceCredentialMissing
+	}
 	pending := trigger.AlreadyPending
 	lostRace := false
 	// Resolve the reviewed HEAD lazily and at most once — the common

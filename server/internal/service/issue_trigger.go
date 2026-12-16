@@ -68,7 +68,8 @@ type IssueTriggerInput struct {
 	// HandoffInstructions is the entered handoff step's instructions text, if
 	// any. Together with the running agent's own instructions it decides
 	// whether the run needs the project's git repository (the
-	// {{repo_url}} / {{work_branch}} / {{base_branch}} placeholders).
+	// {{repo_url}} / {{work_branch}} / {{base_branch}} placeholders) or a
+	// workspace credential (the {{credential:KEY}} declarations).
 	HandoffInstructions string
 }
 
@@ -84,6 +85,10 @@ type IssueTriggerInput struct {
 // RepoGap carries what the project could not answer when the decline is
 // ReasonProjectRepoMissing, so the notice left on the issue can name the
 // missing branch fields instead of a generic "no repository".
+//
+// CredentialGap carries the declared keys the workspace stores no value for
+// when the decline is ReasonWorkspaceCredentialMissing, so the notice can name
+// exactly what to store.
 type IssueRunTrigger struct {
 	IssueID         pgtype.UUID
 	AgentID         pgtype.UUID
@@ -92,6 +97,7 @@ type IssueRunTrigger struct {
 	WorkflowHandoff bool
 	DeclineReason   dispatch.ReasonCode
 	RepoGap         *RepoPlaceholderGap
+	CredentialGap   *CredentialGap
 }
 
 func declineRun(reason dispatch.ReasonCode) (IssueRunTrigger, bool) {
@@ -209,6 +215,9 @@ func (s *IssueService) WillEnqueueRun(ctx context.Context, in IssueTriggerInput,
 		if gap := s.ProjectRepoGap(ctx, issue, in.HandoffInstructions, agent.Instructions); gap != nil {
 			return IssueRunTrigger{DeclineReason: dispatch.ReasonProjectRepoMissing, RepoGap: gap}, false
 		}
+		if gap := s.WorkspaceCredentialGap(ctx, issue, in.HandoffInstructions, agent.Instructions); gap != nil {
+			return IssueRunTrigger{DeclineReason: dispatch.ReasonWorkspaceCredentialMissing, CredentialGap: gap}, false
+		}
 		return IssueRunTrigger{
 			IssueID:      issue.ID,
 			AgentID:      issue.AssigneeID,
@@ -252,6 +261,9 @@ func (s *IssueService) WillEnqueueRun(ctx context.Context, in IssueTriggerInput,
 		}
 		if gap := s.ProjectRepoGap(ctx, issue, in.HandoffInstructions, leader.Instructions); gap != nil {
 			return IssueRunTrigger{DeclineReason: dispatch.ReasonProjectRepoMissing, RepoGap: gap}, false
+		}
+		if gap := s.WorkspaceCredentialGap(ctx, issue, in.HandoffInstructions, leader.Instructions); gap != nil {
+			return IssueRunTrigger{DeclineReason: dispatch.ReasonWorkspaceCredentialMissing, CredentialGap: gap}, false
 		}
 		return IssueRunTrigger{
 			IssueID:         issue.ID,

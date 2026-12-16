@@ -21,6 +21,17 @@ func (h *Handler) commentRunRepoGap(ctx context.Context, issue db.Issue, agent d
 	return h.IssueService.ProjectRepoGap(ctx, issue, h.currentStepInstructions(ctx, issue), agent.Instructions)
 }
 
+// commentRunCredentialGap reports the workspace credentials a comment-triggered
+// run would read and the workspace stores no value for. It scans the same two
+// texts the claim-time brief renders.
+//
+// Comment triggers do not pass through WillEnqueueRun, so this is the only place
+// that keeps a comment from starting an agent whose instructions declare a
+// credential the workspace never got.
+func (h *Handler) commentRunCredentialGap(ctx context.Context, issue db.Issue, agent db.Agent) *service.CredentialGap {
+	return h.IssueService.WorkspaceCredentialGap(ctx, issue, h.currentStepInstructions(ctx, issue), agent.Instructions)
+}
+
 // commentNoticeLocale resolves the language a comment-triggered refusal is
 // written in: the comment's author when a member wrote it, otherwise the
 // issue's creator. A read failure falls through to the same creator fallback.

@@ -122,6 +122,13 @@ describe("openLink", () => {
     expect(navigatedPaths()).toEqual(["/acme/issues/MUL-1"]);
   });
 
+  // The settings tabs a notice links to are addressed by query string, so the
+  // route segment has to be read off the pathname alone.
+  it("prefixes the current slug on a slugless path that carries a query string", () => {
+    openLink("/settings?tab=credentials", "acme", APP_ORIGIN);
+    expect(navigatedPaths()).toEqual(["/acme/settings?tab=credentials"]);
+  });
+
   it("leaves a path that already carries a slug alone", () => {
     openLink("/other/issues/MUL-1", "acme", APP_ORIGIN);
     expect(navigatedPaths()).toEqual(["/other/issues/MUL-1"]);

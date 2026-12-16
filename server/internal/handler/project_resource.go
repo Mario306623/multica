@@ -1034,9 +1034,10 @@ type claimProjectContext struct {
 // applyTo copies the resolved context onto a claim response. Callers assign the
 // whole context or none of it, so a claim can never carry a project's title
 // without its resources. As the single point where a claim's project context
-// lands on the response, it also resolves the project-repo placeholders in the
-// agent instructions the daemon will inject — every claim path (issue, chat,
-// autopilot, quick-create) hands the agent its repo through the project.
+// lands on the response, it also resolves the project-repo placeholders and the
+// workspace-credential declarations in the agent instructions the daemon will
+// inject — every claim path (issue, chat, autopilot, quick-create) hands the
+// agent its repo through the project.
 func (c claimProjectContext) applyTo(resp *AgentTaskResponse) {
 	resp.ProjectID = c.ProjectID
 	resp.ProjectTitle = c.Title
@@ -1046,8 +1047,14 @@ func (c claimProjectContext) applyTo(resp *AgentTaskResponse) {
 		resp.ProjectResources = c.Resources
 	}
 	resp.Repos = c.Repos
-	if resp.Agent != nil && c.Repo != nil {
-		resp.Agent.Instructions = issueworkflow.ResolveRepoPlaceholders(resp.Agent.Instructions, c.Repo)
+	if resp.Agent != nil {
+		instructions := resp.Agent.Instructions
+		if c.Repo != nil {
+			instructions = issueworkflow.ResolveRepoPlaceholders(instructions, c.Repo)
+		}
+		// Credential declarations render regardless of the project: they name a
+		// workspace credential, which exists whether or not a repository does.
+		resp.Agent.Instructions = issueworkflow.ResolveCredentialPlaceholders(instructions)
 	}
 }
 

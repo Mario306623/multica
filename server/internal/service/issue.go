@@ -992,6 +992,15 @@ func (s *IssueService) maybeEnqueueOnAssign(ctx context.Context, issue db.Issue,
 		}
 		return pgtype.UUID{}
 	}
+	// Workspace-credential declarations: a run whose step or agent instructions
+	// declare a credential the workspace stores no value for is refused for the
+	// same reason, and explains itself on the issue the same way.
+	if gap := s.createRunCredentialGap(ctx, issue, stepInstructions); gap != nil {
+		if admitted || s.shouldEnqueueSquadLeaderOnAssign(ctx, issue) {
+			s.noteWorkspaceCredentialMissing(ctx, issue, gap, s.RepoNoticeLocale(ctx, issue, creatorType, actorID))
+		}
+		return pgtype.UUID{}
+	}
 	if admitted {
 		var task db.AgentTaskQueue
 		var err error

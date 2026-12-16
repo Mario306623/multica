@@ -112,6 +112,12 @@ const (
 	// fix is a project setting the caller can see, so like issue_in_triage this
 	// is a property of the ISSUE, not of the target.
 	ReasonProjectRepoMissing ReasonCode = "project_repo_missing"
+	// ReasonWorkspaceCredentialMissing: the run's instructions declare a
+	// workspace credential through {{credential:KEY}} but the workspace stores
+	// no value for that key, so the run would start without a secret it needs.
+	// The fix is a workspace setting the caller can see, so like issue_in_triage
+	// this is a property of the ISSUE's workspace, not of the target.
+	ReasonWorkspaceCredentialMissing ReasonCode = "workspace_credential_missing"
 	// ReasonQuotaExceeded is a policy-neutral refusal for an exhausted
 	// Cloud-provided autopilot interval.
 	ReasonQuotaExceeded ReasonCode = "quota_exceeded"

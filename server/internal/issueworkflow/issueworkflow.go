@@ -956,7 +956,7 @@ func writeTerminalIntro(b *strings.Builder, in BriefInput) {
 }
 
 func writeStepInstructions(b *strings.Builder, in BriefInput, step Step) {
-	instructions := briefText(ResolveRepoPlaceholders(step.Instructions, in.Repo))
+	instructions := briefText(ResolveCredentialPlaceholders(ResolveRepoPlaceholders(step.Instructions, in.Repo)))
 	if instructions == "" {
 		return
 	}

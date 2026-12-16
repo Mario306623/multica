@@ -43,25 +43,31 @@ func (c repoNoticeCopy) field(token string) string {
 	return token
 }
 
-// repoNoticeCopyFor resolves a stored or browser-shaped locale to the copy
-// that serves it. Unset, unknown and unsupported values fall back to English,
+// noticeLocaleKey resolves a stored or browser-shaped locale to the key the
+// notice copy maps use. Unset, unknown and unsupported values resolve to "en",
 // the product default, the same way chatNoticeLocale resolves an IM reader.
-func repoNoticeCopyFor(locale string) repoNoticeCopy {
+func noticeLocaleKey(locale string) string {
 	locale = strings.ToLower(strings.TrimSpace(locale))
 	switch locale {
 	case "":
-		return repoNoticeCopies["en"]
+		return "en"
 	case "zh-hant", "zh-tw", "zh-hk", "zh-mo":
-		return repoNoticeCopies["zh-Hant"]
+		return "zh-Hant"
 	}
 	if strings.HasPrefix(locale, "zh-hant-") {
-		return repoNoticeCopies["zh-Hant"]
+		return "zh-Hant"
 	}
 	language, _, _ := strings.Cut(locale, "-")
 	if language == "zh" {
-		return repoNoticeCopies["zh-Hans"]
+		return "zh-Hans"
 	}
-	if copy, ok := repoNoticeCopies[language]; ok {
+	return language
+}
+
+// repoNoticeCopyFor resolves a locale to the copy that serves it, falling back
+// to English for a language no copy covers.
+func repoNoticeCopyFor(locale string) repoNoticeCopy {
+	if copy, ok := repoNoticeCopies[noticeLocaleKey(locale)]; ok {
 		return copy
 	}
 	return repoNoticeCopies["en"]
