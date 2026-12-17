@@ -57,9 +57,9 @@ export function StageAdvanceSection({ issue }: { issue: StageIssue }) {
         {busy ? (
           <Loader2 className="size-3.5 shrink-0 animate-spin text-muted-foreground" />
         ) : kind === "accept" ? (
-          <CircleCheck className="size-3.5 shrink-0 text-muted-foreground" />
+          <CircleCheck className="size-3.5 shrink-0 text-success" />
         ) : (
-          <XCircle className="size-3.5 shrink-0 text-muted-foreground" />
+          <XCircle className="size-3.5 shrink-0 text-destructive" />
         )}
         <span className="min-w-0 flex-1 truncate">
           {kind === "accept" ? t(($) => $.detail.stage_accept) : t(($) => $.detail.stage_reject)}
@@ -109,13 +109,13 @@ export function StageAdvanceMenuItems({ issue, primitives: P }: { issue: StageIs
     <>
       {targets.accept && (
         <P.Item disabled={busy} onClick={() => void advance("accept")}>
-          <CircleCheck className="h-3.5 w-3.5" />
+          <CircleCheck className="h-3.5 w-3.5 text-success" />
           {t(($) => $.actions.stage_accept, { status: labelOf(targets.accept) })}
         </P.Item>
       )}
       {targets.reject && (
         <P.Item disabled={busy} onClick={() => void advance("reject")}>
-          <XCircle className="h-3.5 w-3.5" />
+          <XCircle className="h-3.5 w-3.5 text-destructive" />
           {t(($) => $.actions.stage_reject, { status: labelOf(targets.reject) })}
         </P.Item>
       )}

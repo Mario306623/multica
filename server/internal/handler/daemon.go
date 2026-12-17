@@ -1380,7 +1380,10 @@ type daemonWorkspaceCredentialsResponse struct {
 
 // GetDaemonWorkspaceCredentials returns the workspace credentials the daemon
 // applies to the git commands it runs to clone and fetch a repository. Agent
-// runs receive the same variables through their claim.
+// runs receive the same variables through their claim. A workspace that stores
+// GITLAB_TOKEN has its git Authorization header and GITLAB_API_URL derived here
+// from that token and its repository URLs, so the token stays the only git
+// credential an admin keeps.
 func (h *Handler) GetDaemonWorkspaceCredentials(w http.ResponseWriter, r *http.Request) {
 	workspaceID := strings.TrimSpace(chi.URLParam(r, "workspaceId"))
 	if !h.requireDaemonWorkspaceAccess(w, r, workspaceID) {
@@ -1405,6 +1408,7 @@ func (h *Handler) GetDaemonWorkspaceCredentials(w http.ResponseWriter, r *http.R
 		writeError(w, http.StatusInternalServerError, "failed to read workspace credentials")
 		return
 	}
+	credentials = h.withWorkspaceGitAuth(r.Context(), idUUID, credentials)
 	writeJSON(w, http.StatusOK, daemonWorkspaceCredentialsResponse{Credentials: credentials})
 }
 
@@ -3321,6 +3325,7 @@ func (h *Handler) buildClaimedTaskResponse(r *http.Request, task *db.AgentTaskQu
 		if err != nil {
 			return resp, deliveredCommentIDs, issueSnapshot, agentSkillCount, builtinSkillCount, failSecretUnavailable(err)
 		}
+		workspaceEnv = h.withWorkspaceGitAuth(r.Context(), agent.WorkspaceID, workspaceEnv)
 		customEnv = mergeWorkspaceCredentialEnv(workspaceEnv, customEnv)
 	}
 	// Fold in the workspace MCP servers this agent has been explicitly

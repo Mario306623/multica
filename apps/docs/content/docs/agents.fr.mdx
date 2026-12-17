@@ -85,6 +85,8 @@ Un identifiant atteint deux endroits :
 - **Le processus de l'agent** — chaque exécution de l'espace de travail démarre avec la variable dans son environnement.
 - **Les commandes git du daemon** — le clone et le fetch qui récupèrent un dépôt l'utilisent aussi, si bien qu'un jeton peut pousser une branche sans jamais être écrit sur disque.
 
+Un espace de travail qui stocke `GITLAB_TOKEN` obtient son en-tête d'autorisation git et son `GITLAB_API_URL` dérivés de ce jeton et des URL de dépôt de l'espace de travail : aucun des deux n'a besoin d'être stocké comme identifiant. L'en-tête n'est dérivé que si tous les dépôts http(s) de l'espace de travail partagent la même origine ; un espace de travail qui mélange les hôtes n'obtient aucun en-tête dérivé. Un identifiant `GIT_CONFIG_*` ou `GITLAB_API_URL` que vous définissez vous-même n'est jamais remplacé.
+
 Un agent qui définit le même nom dans ses propres variables d'environnement conserve sa valeur : l'identifiant de l'espace de travail ne remplit que ce que l'agent laisse vide.
 
 Les valeurs sont chiffrées au repos et n'apparaissent jamais dans la liste. En afficher une est une requête à part, que le serveur consigne dans le journal d'activité.
