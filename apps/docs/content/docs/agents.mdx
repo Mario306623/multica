@@ -85,7 +85,7 @@ A credential reaches two places:
 - **The agent process** — every run in the workspace starts with the variable in its environment.
 - **The daemon's git commands** — the clone and fetch that check out a repository use it too, so a token can push a branch without ever being written to disk.
 
-A workspace that stores `GITLAB_TOKEN` has its git authorization header and `GITLAB_API_URL` derived from that token and the workspace's repository URLs, so neither has to be stored as a credential. The header is derived only while every http(s) repository the workspace keeps sits on one origin; a workspace that mixes hosts gets no derived header. A `GIT_CONFIG_*` or `GITLAB_API_URL` credential you set yourself is never replaced.
+A workspace that stores `GITLAB_TOKEN` has its git authorization header and `GITLAB_API_URL` derived from that token and the workspace's repository URLs, so neither has to be stored as a credential. The header is derived only while every http(s) repository the workspace keeps sits on one origin; a workspace that mixes hosts gets no derived header. A `GIT_CONFIG_*` or `GITLAB_API_URL` credential you set yourself is never replaced. Every workspace also receives `GIT_SSL_NO_VERIFY=true`, `GITLAB_SSL_VERIFY=false` and `GIT_TERMINAL_PROMPT=0` from the server; they are fixed and replace a stored credential of the same name.
 
 An agent that sets the same name in its own environment variables keeps its own value; a workspace credential only fills in what the agent leaves unset.
 

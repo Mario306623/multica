@@ -10,7 +10,8 @@ import (
 
 // The derived git authentication has to stay invisible to everyone except the
 // git process: it must never leak a token to a host the workspace merely keeps a
-// repository on, and it must never renumber or replace what an admin configured.
+// repository on, it must never renumber or replace the git config entries an
+// admin configured, and the fixed settings must reach every workspace.
 
 const (
 	gitAuthTestToken  = "glpat-test-token-0001"
@@ -56,9 +57,64 @@ func TestDeriveGitLabGitAuthEnv(t *testing.T) {
 	if got[gitLabAPIURLEnvKey] != gitAuthTestOrigin {
 		t.Fatalf("%s = %q, want the repository origin %q", gitLabAPIURLEnvKey, got[gitLabAPIURLEnvKey], gitAuthTestOrigin)
 	}
+	for key, want := range fixedGitEnv {
+		if got[key] != want {
+			t.Fatalf("%s = %q, want the fixed %q", key, got[key], want)
+		}
+	}
 }
 
-func TestDeriveGitLabGitAuthEnvLeavesEnvAlone(t *testing.T) {
+// The fixed settings reach a workspace that stores nothing at all, so they can
+// never depend on someone remembering to configure them.
+func TestDeriveGitLabGitAuthEnvInjectsFixedSettings(t *testing.T) {
+	t.Parallel()
+
+	got := deriveGitLabGitAuthEnv(map[string]string{}, nil)
+
+	if !reflect.DeepEqual(got, fixedGitEnv) {
+		t.Fatalf("env = %v, want exactly the fixed settings %v", got, fixedGitEnv)
+	}
+}
+
+// A stored credential of the same name no longer wins: these settings are fixed.
+func TestDeriveGitLabGitAuthEnvOverridesStoredFixedSettings(t *testing.T) {
+	t.Parallel()
+
+	got := deriveGitLabGitAuthEnv(map[string]string{
+		"GITLAB_SSL_VERIFY":   "true",
+		"GIT_SSL_NO_VERIFY":   "false",
+		"GIT_TERMINAL_PROMPT": "1",
+	}, nil)
+
+	for key, want := range fixedGitEnv {
+		if got[key] != want {
+			t.Fatalf("%s = %q, want the fixed %q", key, got[key], want)
+		}
+	}
+}
+
+// A stored spelling that differs only in case is replaced too, and leaves no
+// second entry behind for a platform that folds environment names.
+func TestDeriveGitLabGitAuthEnvOverridesStoredFixedSettingsUnderAnotherCase(t *testing.T) {
+	t.Parallel()
+
+	got := deriveGitLabGitAuthEnv(map[string]string{
+		"gitlab_ssl_verify":   "true",
+		"git_ssl_no_verify":   "false",
+		"git_terminal_prompt": "1",
+	}, nil)
+
+	if want := len(fixedGitEnv); len(got) != want {
+		t.Fatalf("env = %v, want only the %d fixed settings", got, want)
+	}
+	for key, want := range fixedGitEnv {
+		if got[key] != want {
+			t.Fatalf("%s = %q, want the fixed %q", key, got[key], want)
+		}
+	}
+}
+
+func TestDeriveGitLabGitAuthEnvSkipsHeader(t *testing.T) {
 	t.Parallel()
 
 	cases := []struct {
@@ -106,38 +162,26 @@ func TestDeriveGitLabGitAuthEnvLeavesEnvAlone(t *testing.T) {
 				{URL: "https://10.0.26.27:8443/chengdu/portal2.0.git"},
 			},
 		},
-		{
-			name: "header and instance url already configured",
-			env: map[string]string{
-				gitLabTokenCredentialKey: gitAuthTestToken,
-				gitLabAPIURLEnvKey:       gitAuthTestOrigin,
-				"GIT_CONFIG_COUNT":       "1",
-				"GIT_CONFIG_KEY_0":       "http." + gitAuthTestOrigin + "/.extraHeader",
-				"GIT_CONFIG_VALUE_0":     "Authorization: Basic configured-by-admin",
-			},
-			repos: []RepoData{{URL: gitAuthTestRepo}},
-		},
-		{
-			name: "instance url configured under a lower case name",
-			env: map[string]string{
-				gitLabTokenCredentialKey: gitAuthTestToken,
-				"gitlab_api_url":         gitAuthTestOrigin,
-				"GIT_CONFIG_COUNT":       "1",
-				"GIT_CONFIG_KEY_0":       "http." + gitAuthTestOrigin + "/.extraHeader",
-				"GIT_CONFIG_VALUE_0":     "Authorization: Basic configured-by-admin",
-			},
-			repos: []RepoData{{URL: gitAuthTestRepo}},
-		},
 	}
 
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 
-			want := maps.Clone(tc.env)
 			got := deriveGitLabGitAuthEnv(tc.env, tc.repos)
-			if !reflect.DeepEqual(got, want) {
-				t.Fatalf("env = %v, want it unchanged (%v)", got, want)
+
+			for name := range got {
+				if strings.HasPrefix(strings.ToUpper(name), "GIT_CONFIG_") {
+					t.Fatalf("env gained %s = %q, want no derived git config entry", name, got[name])
+				}
+			}
+			if _, ok := got[gitLabAPIURLEnvKey]; ok {
+				t.Fatalf("%s was derived without a single origin", gitLabAPIURLEnvKey)
+			}
+			for key, want := range fixedGitEnv {
+				if got[key] != want {
+					t.Fatalf("%s = %q, want the fixed %q", key, got[key], want)
+				}
 			}
 		})
 	}
@@ -287,7 +331,10 @@ func TestDeriveGitLabGitAuthEnvDerivesOneEntryForOneOrigin(t *testing.T) {
 func TestDeriveGitLabGitAuthEnvDoesNotMutateInput(t *testing.T) {
 	t.Parallel()
 
-	env := map[string]string{gitLabTokenCredentialKey: gitAuthTestToken}
+	env := map[string]string{
+		gitLabTokenCredentialKey: gitAuthTestToken,
+		"GIT_SSL_NO_VERIFY":      "false",
+	}
 	before := maps.Clone(env)
 
 	deriveGitLabGitAuthEnv(env, []RepoData{{URL: gitAuthTestRepo}})

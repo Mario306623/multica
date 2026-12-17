@@ -85,7 +85,7 @@ Uma credencial chega a dois lugares:
 - **O processo do agente** — toda execução do espaço de trabalho começa com a variável no ambiente.
 - **Os comandos git do daemon** — o clone e o fetch que obtêm um repositório também a usam, de modo que um token pode enviar uma branch sem nunca ser gravado em disco.
 
-Um espaço de trabalho que armazena `GITLAB_TOKEN` tem o cabeçalho de autorização do git e o `GITLAB_API_URL` derivados desse token e das URLs de repositório do espaço de trabalho, então nenhum dos dois precisa ser armazenado como credencial. O cabeçalho só é derivado enquanto todos os repositórios http(s) do espaço de trabalho compartilham a mesma origem; um espaço de trabalho que mistura hosts não recebe cabeçalho derivado. Uma credencial `GIT_CONFIG_*` ou `GITLAB_API_URL` que você mesmo define nunca é substituída.
+Um espaço de trabalho que armazena `GITLAB_TOKEN` tem o cabeçalho de autorização do git e o `GITLAB_API_URL` derivados desse token e das URLs de repositório do espaço de trabalho, então nenhum dos dois precisa ser armazenado como credencial. O cabeçalho só é derivado enquanto todos os repositórios http(s) do espaço de trabalho compartilham a mesma origem; um espaço de trabalho que mistura hosts não recebe cabeçalho derivado. Uma credencial `GIT_CONFIG_*` ou `GITLAB_API_URL` que você mesmo define nunca é substituída. Todo espaço de trabalho também recebe do servidor `GIT_SSL_NO_VERIFY=true`, `GITLAB_SSL_VERIFY=false` e `GIT_TERMINAL_PROMPT=0`; esses valores são fixos e substituem uma credencial armazenada com o mesmo nome.
 
 Um agente que define o mesmo nome em suas próprias variáveis de ambiente mantém o próprio valor; a credencial do espaço de trabalho apenas preenche o que o agente deixa em aberto.
 

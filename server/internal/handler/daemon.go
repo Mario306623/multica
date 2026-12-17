@@ -3316,18 +3316,22 @@ func (h *Handler) buildClaimedTaskResponse(r *http.Request, task *db.AgentTaskQu
 	// agent that sets the same name keeps its value. A failed read leaves the
 	// agent config untouched — a broken credential list must not take away what
 	// the agent runs with today — while a sealed value that cannot be opened is
-	// a key problem and fails like the agent's own settings.
+	// a key problem and fails like the agent's own settings. The fixed git
+	// settings come from the server rather than from a row, so they are layered
+	// whether or not the workspace stores a credential at all.
+	workspaceEnv := map[string]string{}
 	if rows, err := h.Queries.ListWorkspaceCredentials(r.Context(), agent.WorkspaceID); err != nil {
 		slog.Warn("daemon claim: load workspace credentials failed; agent runs without them",
 			"task_id", uuidToString(task.ID), "agent_id", uuidToString(agent.ID), "error", err)
 	} else if len(rows) > 0 {
-		workspaceEnv, err := h.openWorkspaceCredentials(rows)
+		opened, err := h.openWorkspaceCredentials(rows)
 		if err != nil {
 			return resp, deliveredCommentIDs, issueSnapshot, agentSkillCount, builtinSkillCount, failSecretUnavailable(err)
 		}
-		workspaceEnv = h.withWorkspaceGitAuth(r.Context(), agent.WorkspaceID, workspaceEnv)
-		customEnv = mergeWorkspaceCredentialEnv(workspaceEnv, customEnv)
+		workspaceEnv = opened
 	}
+	workspaceEnv = h.withWorkspaceGitAuth(r.Context(), agent.WorkspaceID, workspaceEnv)
+	customEnv = mergeWorkspaceCredentialEnv(workspaceEnv, customEnv)
 	// Fold in the workspace MCP servers this agent has been explicitly
 	// given (GH #6062). Only bound AND enabled servers are read, so a
 	// workspace library entry nobody added reaches nothing. Read on every
