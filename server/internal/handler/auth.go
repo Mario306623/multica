@@ -66,13 +66,6 @@ const (
 var supportedLanguages = map[string]struct{}{
 	"en":      {},
 	"zh-Hans": {},
-	"zh-Hant": {},
-	"ko":      {},
-	"ja":      {},
-	"fr":      {},
-	"es":      {},
-	"ru":      {},
-	"pt-BR":   {},
 }
 
 type UserResponse struct {

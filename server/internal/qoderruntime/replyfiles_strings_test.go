@@ -10,10 +10,7 @@ import (
 func TestReplyFileNoticeLocaleSurvivesClaimAndJournal(t *testing.T) {
 	for _, tc := range []struct{ locale, title string }{
 		{"zh-Hans", "附件发送提示："},
-		{"zh-Hant", "附件傳送提示："},
-		{"ja", "添付ファイルの送信状況："},
-		{"ko", "첨부 파일 전송 안내:"},
-		{"fr", "État de l’envoi des pièces jointes :"},
+		{"zh-Hant", "附件发送提示："},
 		{"en", "Attachment delivery notice:"},
 		{"", "Attachment delivery notice:"},
 		{"unknown", "Attachment delivery notice:"},

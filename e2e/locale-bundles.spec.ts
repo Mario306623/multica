@@ -24,16 +24,16 @@ const markers = SUPPORTED_LOCALES.map((locale) => {
   return { locale, marker };
 });
 
-test.use({ locale: "ru-RU" });
+test.use({ locale: "zh-CN" });
 
-test("Russian login keeps translations out of HTML and downloads only its language bundle", async ({
+test("Chinese login keeps translations out of HTML and downloads only its language bundle", async ({
   page,
   context,
   baseURL,
 }) => {
   if (!baseURL) throw new Error("Locale bundle regression requires a baseURL");
   await context.addCookies([
-    { name: "multica-locale", value: "ru", url: baseURL },
+    { name: "multica-locale", value: "zh-Hans", url: baseURL },
   ]);
   // Exercise the real page and providers with a deterministic logged-out API.
   await context.route("**/api/config", (route) => route.fulfill({
@@ -63,11 +63,11 @@ test("Russian login keeps translations out of HTML and downloads only its langua
   const response = await page.goto("/login", { waitUntil: "load" });
   expect(response?.status()).toBe(200);
   const html = await response!.text();
-  expect(html).toContain("Вход в Multica");
+  expect(html).toContain("登录 Multica");
   expect(html).not.toContain('\\"resources\\":');
   expect(html).not.toContain('\\"runtimes\\":');
-  await expect(page.locator("html")).toHaveAttribute("lang", "ru");
-  await expect(page.locator('[data-slot="card-title"]')).toHaveText("Вход в Multica");
+  await expect(page.locator("html")).toHaveAttribute("lang", "zh-CN");
+  await expect(page.locator('[data-slot="card-title"]')).toHaveText("登录 Multica");
   await page.locator("#login-email").fill("locale-regression@example.com");
   await expect(page.locator('button[type="submit"][form="login-form"]')).toBeEnabled();
 
@@ -75,8 +75,8 @@ test("Russian login keeps translations out of HTML and downloads only its langua
   const downloadedLocales = markers
     .filter(({ marker }) => bodies.some((body) => body.includes(marker)))
     .map(({ locale }) => locale);
-  expect(downloadedLocales).toEqual(["ru"]);
-  const russian = markers.find(({ locale }) => locale === "ru")!;
-  expect(bodies.filter((body) => body.includes(russian.marker))).toHaveLength(1);
+  expect(downloadedLocales).toEqual(["zh-Hans"]);
+  const chinese = markers.find(({ locale }) => locale === "zh-Hans")!;
+  expect(bodies.filter((body) => body.includes(chinese.marker))).toHaveLength(1);
   expect(errors).toEqual([]);
 });

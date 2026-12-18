@@ -69,20 +69,18 @@ export const RESERVED_SLUGS: ReadonlySet<string> = new Set([
   "customers",
 
   // Marketing site language prefixes
-  // The marketing pages in other languages live under `/zh`, `/ko` and `/ja`
+  // The marketing pages in Simplified Chinese live under `/zh`
   // (apps/web/lib/landing-locale-path.ts), matching the docs. A workspace with
-  // one of these slugs would have its root shadowed by that language's homepage.
+  // this slug would have its root shadowed by that language's homepage.
   "zh",
-  "ko",
-  "ja",
 
   // Future marketing site languages
   // Every ISO 639-1 language code, plus the script and region tags a language
   // URL is likely to use (`zh-hant`, `pt-br`, ...), so a new language prefix
-  // like `/de` or `/zh-hant` never has to take a slug from a workspace. `zh`,
-  // `ko` and `ja` are in the group above because they are already live.
-  // Workspaces created with one of these slugs before they were reserved keep
-  // them: reservation only blocks creation.
+  // like `/de` or `/zh-hant` never has to take a slug from a workspace. `zh` is
+  // in the group above because it is already live. Workspaces created with one
+  // of these slugs before they were reserved keep them: reservation only blocks
+  // creation.
   "aa",
   "ab",
   "ae",
@@ -156,6 +154,7 @@ export const RESERVED_SLUGS: ReadonlySet<string> = new Set([
   "is",
   "it",
   "iu",
+  "ja",
   "jv",
   "ka",
   "kg",
@@ -165,6 +164,7 @@ export const RESERVED_SLUGS: ReadonlySet<string> = new Set([
   "kl",
   "km",
   "kn",
+  "ko",
   "kr",
   "ks",
   "ku",

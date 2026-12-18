@@ -17,7 +17,7 @@ function filterFiles(files) {
 
 for (const [name, files, selected] of [
   ["readme only", ["README.md"], ["docs"]],
-  ["translated readme", ["README.ja.md"], ["docs"]],
+  ["translated readme", ["README.zh.md"], ["docs"]],
   ["stable release promotion", [".github/workflows/promote-release.yml"], ["scripts"]],
   ["release orchestration", [".github/workflows/release.yml"], ["scripts"]],
   ["release creation", [".goreleaser.yml"], ["scripts"]],
@@ -27,7 +27,7 @@ for (const [name, files, selected] of [
   ["self-hosting guide for agents", ["SELF_HOSTING_AI.md"], ["docs"]],
   ["Vercel upload filter", [".vercelignore"], ["docs"]],
   ["web changelog", ["apps/web/features/landing/i18n/en.ts"], ["frontend", "quality", "docs", "e2e"]],
-  ["landing site copy", ["apps/web/features/landing/i18n/site-ko.ts"], ["frontend", "quality", "docs", "e2e"]],
+  ["landing site copy", ["apps/web/features/landing/i18n/site-zh.ts"], ["frontend", "quality", "docs", "e2e"]],
   ["cloud page", ["apps/web/features/landing/site/cloud-page.tsx"], ["frontend", "quality", "docs", "e2e"]],
   ["landing demo copy", ["apps/web/features/landing/i18n/demo-en.ts"], ["frontend", "quality", "e2e"]],
   ["mobile UI", ["apps/mobile/app/index.tsx"], ["quality"]],

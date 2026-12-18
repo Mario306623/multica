@@ -116,16 +116,16 @@ Multica's product nouns split into two categories:
 - **Everyday noun** — the word a user would say out loud for it. **Translate fully**, whether or not it is a database entity: `issue` → 任务, `workspace` → 工作区, `project` → 项目.
 - **Multica-specific term** — a concept no local word carries (`skill`), or a schema-level identifier a user may have to type or match (`todo`, `in_progress`, `task_id`). Render as **lowercase English** so it reads like a type name.
 
-The Chinese pages under `apps/docs/content/docs/*.zh.mdx` are the de facto voice standard for everything else on this page. The `*.zh.mdx`, `*.ja.mdx`, and `*.ko.mdx` prose now follows the table below as well.
+The Chinese pages under `apps/docs/content/docs/*.zh.mdx` are the de facto voice standard for everything else on this page. The `*.zh.mdx` prose now follows the table below as well.
 
 ### `issue` is the product's task — translate it
 
 `issue` is the English product name for the thing a user files and an agent works on. In every other locale it is **the everyday word for "task"**:
 
-| Entity | en | zh-Hans | zh-Hant | ja | ko | fr | es | ru | pt-BR |
-| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| the tracked unit of work (`issue`) | Issue | **任务** | **任務** | **タスク** | **태스크** | **Tâche** | **Tarea** | **Задача** | **Tarefa** |
-| one agent execution record (`task` in API / DB) | **Run** | **运行** | **執行** | **実行** | **실행** | **Exécution** | **Ejecución** | **Запуск** | **Execução** |
+| Entity | en | zh-Hans |
+| --- | --- | --- |
+| the tracked unit of work (`issue`) | Issue | **任务** |
+| one agent execution record (`task` in API / DB) | **Run** | **运行** |
 
 Both concepts are user-visible and they are **not** the same thing — an issue can carry many runs. Never let one locale spell both with the same word. `Task` is no longer a user-facing product noun for an agent run; it remains only as the established internal identifier.
 
@@ -134,9 +134,9 @@ What does not move:
 - **API / DB fields** stay `issue` / `task` / `skill` everywhere: `issue_status`, `task_id`, `skill_uuid`. Developer prose calls the product object a Run and may clarify it as “Run (`task_id` in the API)” when the identifier matters.
 - **Code references and literal commands** stay English: `multica issue ...`, the `/issue` Slack and Lark slash command.
 - **`skill`** keeps lowercase English in Chinese text — a Multica-specific concept with no established Chinese term; titles may capitalize as `Skills`.
-- **`issue` in the "problem" sense** (runtime health) is a plain noun, not the entity: `{{count}} issues` on a machine card is `{{count}} 个异常` / `問題 {{count}} 件` / `문제 {{count}}개`, never the entity word.
+- **`issue` in the "problem" sense** (runtime health) is a plain noun, not the entity: `{{count}} issues` on a machine card is `{{count}} 个异常`, never the entity word.
 
-**Why `issue` is translated while `skill` is not**: users file and read issues all day, and "issue" has no meaning in Chinese, Japanese, or Korean outside of dev jargon. The everyday task word is what people already say for this. `skill` is a Multica-specific concept where no local word carries the meaning.
+**Why `issue` is translated while `skill` is not**: users file and read issues all day, and "issue" has no meaning in Chinese outside of dev jargon. The everyday task word is what people already say for this. `skill` is a Multica-specific concept where no local word carries the meaning.
 
 Other product nouns follow the same "translate what has a settled local word" test:
 
@@ -173,7 +173,7 @@ Introduce its credential as a **Qoder personal access token (PAT)** in explanato
 | Settings | **设置** |
 | Onboarding | **上手引导** |
 
-For Agent, use **智能体** in Simplified Chinese (`zh-Hans`) and **AI 代理** in Traditional Chinese (`zh-Hant`). Keep a single space between AI and adjacent Chinese text, for example **新建 AI 代理**. If the source already includes AI, write it once: **讓 AI 代理幫我寫程式碼**.
+For Agent, use **智能体** in Simplified Chinese (`zh-Hans`). Keep a single space between AI and adjacent Chinese text, for example **新建 AI 代理**. If the source already includes AI, write it once: **让 AI 代理帮我写代码**.
 
 ### Translate fully — generic UI words
 
@@ -304,7 +304,7 @@ See `auth.json` for the canonical example (the `web` section contains `prefer_de
 - Quotes: straight double quotes `"..."` to match the English source. Do not use `「」` or curly quotes.
 - Ellipsis: three dots `...` not the single character `…`. Match the English source.
 - Mixed Chinese-English: a single space on each side of the English word (see Word combination rules).
-- Bold next to punctuation: a closing `**` that follows punctuation and runs straight into text does not close, so the asterisks show on the page. Chinese, Japanese, and Korean text often runs from bold into the next word with no space. Move the punctuation outside the bold (`**问题（Problem）**和` → `**问题**（Problem）和`), or add a space when the punctuation belongs to a label (`点击 **+**添加` → `点击 **+** 添加`). `apps/docs/lib/unrendered-bold.test.ts` fails on any `**` left unrendered in the docs.
+- Bold next to punctuation: a closing `**` that follows punctuation and runs straight into text does not close, so the asterisks show on the page. Chinese text often runs from bold into the next word with no space. Move the punctuation outside the bold (`**问题（Problem）**和` → `**问题**（Problem）和`), or add a space when the punctuation belongs to a label (`点击 **+**添加` → `点击 **+** 添加`). `apps/docs/lib/unrendered-bold.test.ts` fails on any `**` left unrendered in the docs.
 
 ### Style principles
 

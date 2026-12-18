@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 import { beforeEach, describe, expect, it } from "vitest";
+import { SUPPORTED_LOCALES } from "../i18n";
 import {
   APPEARANCE_STORAGE_KEY,
   BUILT_IN_THEMES,
@@ -281,11 +282,11 @@ describe("built-in themes", () => {
 
   it("give Pop's options a label in every locale the app ships", () => {
     for (const option of pop.options ?? []) {
-      for (const locale of ["en", "zh-Hans", "zh-Hant", "ja", "ko", "es", "fr"]) {
+      for (const locale of SUPPORTED_LOCALES) {
         expect(localizedText(option.label, locale)).not.toBe("");
       }
     }
-    expect(localizedText(pop.options![0]!.label, "zh-Hant")).toBe("信號色");
+    expect(localizedText(pop.options![0]!.label, "zh-Hans")).toBe("信号色");
     expect(localizedText(pop.options![0]!.label, "de")).toBe("Signal color");
   });
 });

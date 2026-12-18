@@ -41,7 +41,8 @@ function placeholdersOf(text: string): string[] {
 }
 
 describe("mobile i18n resources", () => {
-  describe.each(["zh-Hans", "zh-Hant"])("%s", (locale) => {
+  describe("zh-Hans", () => {
+    const locale = "zh-Hans";
     it("has the same namespaces as English", () => {
       const enNamespaces = fs
         .readdirSync(path.join(LOCALES_ROOT, "en"))

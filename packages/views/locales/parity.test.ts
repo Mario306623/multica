@@ -88,7 +88,7 @@ describe("locale bundle parity", () => {
 });
 
 // Dead plural-key guard: a locale whose CLDR plural rules have no `one`
-// category (e.g. ja/ko/zh-Hans) resolves only `_other`, so any `_one` key in
+// category (e.g. zh-Hans) resolves only `_other`, so any `_one` key in
 // it is dead weight i18next never renders. Left unchecked these accumulate and
 // hide bugs — a missing `_other` silently falls back while the orphan `_one`
 // looks like coverage. i18next resolves plurals via Intl.PluralRules, so we
@@ -113,13 +113,13 @@ describe("dead plural-key guard", () => {
 
 // Missing plural-form guard: the mirror of the check above. i18next picks the
 // suffix from Intl.PluralRules, so a plural set without a category the locale
-// needs (e.g. ru `_few` for 2–4, `_many` for 5–20) does not fall back to the
-// locale's `_other` — it falls back to the English string. Parity cannot catch
-// this because it normalizes every suffix away.
+// needs does not fall back to the locale's `_other` — it falls back to the
+// English string. Parity cannot catch this because it normalizes every suffix
+// away.
 describe("missing plural-form guard", () => {
   for (const locale of translatedLocales) {
-    // Only categories that everyday counts reach: fr `many` exists in CLDR but
-    // fires only for millions, so requiring it would be noise.
+    // Only categories that everyday counts reach: a CLDR category that fires
+    // only for millions would be noise to require.
     const rules = new Intl.PluralRules(locale);
     const categories = [
       ...new Set(
@@ -138,14 +138,13 @@ describe("missing plural-form guard", () => {
             .filter((key) => /_(zero|one|two|few|many|other)$/.test(key))
             .map((key) => key.replace(/_(zero|one|two|few|many|other)$/, "")),
         );
-        // EN may omit `_one` when the UI handles 1 separately. Russian still
-        // needs it for counts such as 21 and 31.
+        // EN may omit `_one` when the UI handles 1 separately.
         const enKeys = new Set(flattenKeys(en[ns] ?? {}));
         return [...bases].flatMap((base) =>
           categories
             .filter(
               (category) =>
-                locale === "ru" || category !== "one" || enKeys.has(`${base}_one`),
+                category !== "one" || enKeys.has(`${base}_one`),
             )
             .filter((category) => !keys.has(`${base}_${category}`))
             .map((category) => `${ns}:${base}_${category}`),

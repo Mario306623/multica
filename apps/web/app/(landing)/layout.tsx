@@ -1,14 +1,14 @@
 import { LocaleProvider } from "@/features/landing/i18n";
 import { LocaleSuggestion } from "@/features/landing/site/locale-suggestion";
 import { jsonLdScript, siteJsonLd } from "@/features/landing/structured-data";
-import { getRequestLocale } from "@/lib/request-locale";
+import { getLandingRequestLocale } from "@/lib/landing-request-locale";
 
 export default async function LandingLayout({
   children,
 }: {
   children: React.ReactNode;
 }) {
-  const initialLocale = await getRequestLocale();
+  const initialLocale = await getLandingRequestLocale();
 
   return (
     <>

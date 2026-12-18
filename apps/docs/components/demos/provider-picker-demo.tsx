@@ -32,56 +32,6 @@ const copy = {
     matching: (n: number, total: number) => `匹配 ${n} / ${total} 款工具`,
     none: "没有工具同时满足已选的全部能力。",
   },
-  "zh-Hant": {
-    title: "按能力篩選 AI 程式設計工具",
-    needs: {
-      resume: "工作階段恢復",
-      mcp: "Multica 管理 MCP",
-      model: "在 Multica 選模型",
-    } as Record<Need, string>,
-    matching: (n: number, total: number) => `符合 ${n} / ${total} 款工具`,
-    none: "沒有工具同時滿足已選的全部能力。",
-  },
-  ja: {
-    title: "対応機能で AI コーディングツールを絞り込む",
-    needs: {
-      resume: "セッション再開",
-      mcp: "Multica による MCP 管理",
-      model: "Multica でのモデル選択",
-    } as Record<Need, string>,
-    matching: (n: number, total: number) => `${n} / ${total} ツール`,
-    none: "選択した条件をすべて満たすツールはありません。",
-  },
-  ko: {
-    title: "지원 기능으로 AI 코딩 도구 필터링",
-    needs: {
-      resume: "세션 복원",
-      mcp: "Multica의 MCP 관리",
-      model: "Multica에서 모델 선택",
-    } as Record<Need, string>,
-    matching: (n: number, total: number) => `${n} / ${total}개 도구`,
-    none: "선택한 조건을 모두 만족하는 도구가 없습니다.",
-  },
-  fr: {
-    title: "Filtrer les outils de codage IA par capacité",
-    needs: {
-      resume: "Reprise de session",
-      mcp: "MCP géré par Multica",
-      model: "Modèle choisi dans Multica",
-    } as Record<Need, string>,
-    matching: (n: number, total: number) => `${n} / ${total} outils`,
-    none: "Aucun outil ne répond à tous ces critères.",
-  },
-  "pt-BR": {
-    title: "Filtre ferramentas de código com IA por capacidade",
-    needs: {
-      resume: "Retomada de sessão",
-      mcp: "MCP gerenciado pelo Multica",
-      model: "Modelo escolhido no Multica",
-    } as Record<Need, string>,
-    matching: (n: number, total: number) => `${n} / ${total} ferramentas`,
-    none: "Nenhuma ferramenta atende a todas as capacidades selecionadas.",
-  },
 };
 
 export function ProviderPickerDemo() {

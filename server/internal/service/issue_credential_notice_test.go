@@ -52,8 +52,8 @@ func TestCredentialNoticeCopyForResolvesLocales(t *testing.T) {
 		{"", "en"},
 		{"en-US", "en"},
 		{"zh", "zh-Hans"},
-		{"zh-Hant-TW", "zh-Hant"},
-		{"pt-BR", "pt"},
+		{"zh-Hant-TW", "zh-Hans"},
+		{"pt-BR", "en"},
 		{"de", "en"},
 	}
 	for _, c := range cases {

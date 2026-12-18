@@ -10,7 +10,7 @@ import (
 // supportedNoticeLocales mirrors handler.auth's supportedLanguages: the
 // refusal is the only place a missing run is explained, so it must answer in
 // every language a profile may carry.
-var supportedNoticeLocales = []string{"en", "zh-Hans", "zh-Hant", "ko", "ja", "fr", "es", "ru", "pt-BR"}
+var supportedNoticeLocales = []string{"en", "zh-Hans"}
 
 func TestProjectRepoMissingNoticeNamesTheMissingFields(t *testing.T) {
 	gap := &RepoPlaceholderGap{
@@ -106,12 +106,12 @@ func TestRepoNoticeCopyForResolvesLocales(t *testing.T) {
 		{"zh-Hans", "zh-Hans"},
 		{"zh", "zh-Hans"},
 		{"zh-CN", "zh-Hans"},
-		{"zh-Hant", "zh-Hant"},
-		{"zh-TW", "zh-Hant"},
-		{"zh-Hant-TW", "zh-Hant"},
-		{"pt-BR", "pt"},
-		{"pt", "pt"},
-		{"ko", "ko"},
+		{"zh-Hant", "zh-Hans"},
+		{"zh-TW", "zh-Hans"},
+		{"zh-Hant-TW", "zh-Hans"},
+		{"pt-BR", "en"},
+		{"pt", "en"},
+		{"ko", "en"},
 		{"de", "en"},
 		{"xx-YY", "en"},
 	}

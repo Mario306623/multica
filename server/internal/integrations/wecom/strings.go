@@ -68,7 +68,7 @@ var deploymentLocaleValue atomic.Value
 // an env var must not silently switch a tenant's language.
 //
 // Deliberately NOT resolveLocale. That one reads a user's profile field, which
-// the API has already validated to en / zh-Hans / ko / ja, so it can treat
+// the API has already validated to en / zh-Hans, so it can treat
 // "anything that isn't Chinese" as a deliberate choice of the English pack. An
 // env var has been validated by nobody: under that rule
 // MULTICA_WECOM_DEFAULT_LOCALE=zh_Hant, or a stray quote, would quietly put a
@@ -101,11 +101,9 @@ func deploymentLocale() Locale {
 func DeploymentLocale() Locale { return deploymentLocale() }
 
 // resolveLocale maps a user's profile language onto a supported Locale. The
-// profile validates to en / zh-Hans / ko / ja (handler/auth.go), and there are
-// two packs: Chinese for zh*, English for everyone who chose anything else —
-// a ko or ja user deliberately picked "not Chinese", and English is the
-// lingua-franca pack we have for them. Only an EMPTY value falls back to
-// deploymentLocale: absence is not a choice.
+// profile validates to en / zh-Hans (handler/auth.go), and there are two packs:
+// Chinese for zh*, English for everyone who chose anything else. Only an EMPTY
+// value falls back to deploymentLocale: absence is not a choice.
 func resolveLocale(s string) Locale {
 	switch v := strings.ToLower(strings.TrimSpace(s)); {
 	case v == "":

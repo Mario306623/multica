@@ -27,7 +27,7 @@ describe("mobile i18n singleton", () => {
     );
   });
 
-  it("resolves plural base keys for count=1 and count=2 across en, zh-Hans, and zh-Hant", async () => {
+  it("resolves plural base keys for count=1 and count=2 across en and zh-Hans", async () => {
     await i18n.changeLanguage("en");
     expect(i18n.t("issues:jump_new", { count: 1 })).toBe("1 new");
     expect(i18n.t("issues:jump_new", { count: 2 })).toBe("2 new");
@@ -50,17 +50,6 @@ describe("mobile i18n singleton", () => {
     expect(
       i18n.t("issues:resolved.a11y_folded", { count: 1, authors: "Alice" }),
     ).toBe("由 Alice 解决的讨论，1 条消息。点按展开。");
-
-    await i18n.changeLanguage("zh-Hant");
-    expect(i18n.t("issues:jump_new", { count: 1 })).toBe("1 則新訊息");
-    expect(i18n.t("issues:jump_new", { count: 2 })).toBe("2 則新訊息");
-    expect(i18n.t("issues:jump_a11y", { count: 1 })).toBe("跳到 1 條新訊息");
-    expect(
-      i18n.t("issues:resolved.summary", { count: 1, authors: "Alice" }),
-    ).toBe("已解決 · 1 條訊息，由 Alice 處理");
-    expect(
-      i18n.t("issues:resolved.a11y_folded", { count: 1, authors: "Alice" }),
-    ).toBe("由 Alice 解決的討論，1 條訊息。點按展開。");
   });
 
   it("renders both issue statuses and run statuses translated in Chinese", async () => {

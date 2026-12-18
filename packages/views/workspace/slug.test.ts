@@ -46,15 +46,12 @@ describe("nameToWorkspaceSlug", () => {
   // "dongjing". An empty field the user fills beats a wrong default they
   // have to notice and undo.
   it("does not romanize names that are not Chinese", () => {
-    // Kana is a certain signal, in any UI language.
+    // Kana is the only signal a name carries on its own.
     expect(nameToWorkspaceSlug("東京チーム")).toBe("");
     expect(nameToWorkspaceSlug("ひらがな会社")).toBe("");
-    // All-kanji names carry no signal, so the reader's locale decides.
-    expect(nameToWorkspaceSlug("東京支社", "ja")).toBe("");
-    expect(nameToWorkspaceSlug("大韓民国", "ko")).toBe("");
-    // …and the same name still romanizes for a Chinese-reading audience.
-    expect(nameToWorkspaceSlug("東京支社", "zh-Hans")).toBe("dongjingzhishe");
-    expect(nameToWorkspaceSlug("蜘蛛侠", "en")).toBe("zhizhuxia");
+    // An all-kanji name carries no signal, so it still romanizes.
+    expect(nameToWorkspaceSlug("東京支社")).toBe("dongjingzhishe");
+    expect(nameToWorkspaceSlug("蜘蛛侠")).toBe("zhizhuxia");
   });
 
   // Regression: previously fell back to literal "workspace" — caused two

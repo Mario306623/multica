@@ -2,6 +2,7 @@ import { useState } from "react";
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { configStore } from "@multica/core/config";
 import type { WebhookEventFilter } from "@multica/core/types";
+import type { SupportedLocale } from "@multica/core/i18n";
 import { screen, fireEvent, within } from "@testing-library/react";
 import { renderWithI18n } from "../../test/i18n";
 import { WebhookEventFilterSection } from "./webhook-event-filter-section";
@@ -35,7 +36,7 @@ function Harness({
   );
 }
 
-function renderEditor(props: Parameters<typeof Harness>[0] = {}, locale?: "zh-Hans" | "zh-Hant") {
+function renderEditor(props: Parameters<typeof Harness>[0] = {}, locale?: SupportedLocale) {
   const onResolved = vi.fn<(resolved: ResolvedEventFilters) => void>();
   const result = renderWithI18n(<Harness {...props} onResolved={onResolved} />, locale ? { locale } : undefined);
   const lastResolved = () => onResolved.mock.calls.at(-1)?.[0];
@@ -186,10 +187,7 @@ describe("WebhookEventFilterSection", () => {
       "zh-Hans",
       `https://multica.ai/docs/zh/autopilots#${encodeURIComponent("事件过滤")}`,
     ],
-    [
-      "zh-Hant",
-      `https://multica.ai/docs/zh-Hant/autopilots#${encodeURIComponent("事件過濾")}`,
-    ],
+    ["en", "https://multica.ai/docs/autopilots#event-filters"],
   ] as const)("links the %s event filter docs section", (locale, href) => {
     renderEditor({}, locale);
     expect(screen.getByRole("link")).toHaveAttribute("href", href);

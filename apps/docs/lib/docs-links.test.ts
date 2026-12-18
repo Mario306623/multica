@@ -393,14 +393,14 @@ describe("findBrokenAnchors", () => {
 
   it("accepts valid in-page, cross-page, custom-id, and JSX-id anchors", () => {
     const docs = buildDocs({
-      "issues.zh-Hant.mdx": [
+      "issues.zh.mdx": [
         "## 透過 AI 代理建立",
         "### 自訂錨點 [#custom-anchor]",
         "<Accordion title=\"Details\" id=\"accordion-id\" />",
         "",
         "See [same page](#透過-ai-代理建立) and [custom](#custom-anchor) and [jsx](#accordion-id).",
       ].join("\n"),
-      "inbox.zh-Hant.mdx": [
+      "inbox.zh.mdx": [
         "See [create via agent](/issues#透過-ai-代理建立).",
         "See [custom](/issues#custom-anchor).",
         "See [jsx](/issues#accordion-id).",

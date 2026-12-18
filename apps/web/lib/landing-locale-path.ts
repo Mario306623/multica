@@ -1,27 +1,28 @@
-import type { SupportedLocale } from "@multica/core/i18n";
-
-/*
+/**
  * Language prefixes for the marketing site. English lives at the root
  * (`/download`); every other language the site is translated into has its own
  * prefix (`/zh/download`), which the proxy rewrites onto the same page with
  * the locale fixed. The prefixes match the docs (`/docs/zh`), and are reserved
  * as workspace slugs.
+ *
+ * The marketing site keeps its own list of languages: it is translated into
+ * Simplified Chinese as well as English, the product UI's two languages.
  */
 
 /** Prefix → the locale its pages render in. */
-export const LANDING_PATH_PREFIXES = { zh: "zh-Hans", ko: "ko", ja: "ja" } as const satisfies Record<
-  string,
-  SupportedLocale
->;
+export const LANDING_PATH_PREFIXES = { zh: "zh-Hans" } as const;
 
 type LandingPathPrefix = keyof typeof LANDING_PATH_PREFIXES;
 /** The languages the marketing site has a URL for. */
 export type LandingPathLocale = "en" | (typeof LANDING_PATH_PREFIXES)[LandingPathPrefix];
 
-const PREFIX_FOR: Record<LandingPathLocale, string> = { en: "", "zh-Hans": "zh", ko: "ko", ja: "ja" };
+const PREFIX_FOR: Record<LandingPathLocale, string> = { en: "", "zh-Hans": "zh" };
 
 /** `hreflang` value (BCP 47) for each language's URL. */
-export const HREFLANG: Record<LandingPathLocale, string> = { en: "en", "zh-Hans": "zh-Hans", ko: "ko", ja: "ja" };
+export const HREFLANG: Record<LandingPathLocale, string> = { en: "en", "zh-Hans": "zh-Hans" };
+
+/** `<html lang>` value for each language's pages. */
+export const LANDING_HTML_LANG: Record<LandingPathLocale, string> = { en: "en", "zh-Hans": "zh-CN" };
 
 /** First path segments served by `app/(landing)`, besides the root. */
 export const LANDING_ROUTES: ReadonlySet<string> = new Set([
@@ -68,10 +69,14 @@ export function splitLandingLocale(pathname: string): { locale: LandingPathLocal
   return isLandingPath(path) ? { locale: LANDING_PATH_PREFIXES[prefix], path } : null;
 }
 
-/** The marketing-site language a locale reads: Traditional Chinese reads the Chinese pages, untranslated locales English. */
-export function landingPathLocale(locale: SupportedLocale): LandingPathLocale {
-  if (locale === "zh-Hans" || locale === "zh-Hant") return "zh-Hans";
-  if (locale === "ko" || locale === "ja") return locale;
+/**
+ * The marketing-site language a locale reads. The site has no Traditional
+ * Chinese pages, so every Chinese tag reads the Simplified ones; a language
+ * the site is not translated into reads English.
+ */
+export function landingPathLocale(locale: string | null | undefined): LandingPathLocale {
+  const language = (locale ?? "").toLowerCase().split("-")[0];
+  if (language === "zh") return "zh-Hans";
   return "en";
 }
 
@@ -87,7 +92,7 @@ function withPrefix(locale: LandingPathLocale, path: string): string {
  * prefix; anything else — the app, docs, external and already-prefixed links —
  * is returned unchanged.
  */
-export function localizeHref(locale: SupportedLocale, href: string): string {
+export function localizeHref(locale: string, href: string): string {
   if (!href.startsWith("/") || href.startsWith("//")) return href;
   const cut = href.search(/[?#]/);
   const path = cut === -1 ? href : href.slice(0, cut);

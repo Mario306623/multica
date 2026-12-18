@@ -146,13 +146,6 @@
       "title": "语言",
       "english": "English",
       "chinese": "简体中文",
-      "chinese_traditional": "繁體中文",
-      "korean": "한국어",
-      "japanese": "日本語",
-      "french": "Français",
-      "spanish": "Español",
-      "russian": "Русский",
-      "portuguese_brazil": "Português (Brasil)",
       "sync_failed": "语言已在本设备保存，但同步到账号失败。其他设备可能仍显示旧语言。"
     },
     "timezone": {

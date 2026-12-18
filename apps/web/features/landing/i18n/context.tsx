@@ -10,8 +10,7 @@ import {
 } from "react";
 import { usePathname, useRouter } from "next/navigation";
 import { createBrowserCookieLocaleAdapter } from "@multica/core/i18n/browser";
-import { HTML_LANG } from "@/lib/html-lang";
-import { landingPathLocale, localizeHref, splitLandingLocale, stripLandingLocale } from "@/lib/landing-locale-path";
+import { LANDING_HTML_LANG, landingPathLocale, localizeHref, splitLandingLocale, stripLandingLocale } from "@/lib/landing-locale-path";
 import { createLandingDict } from "./dictionary";
 import type { LandingDict, Locale } from "./types";
 
@@ -52,13 +51,15 @@ export function LocaleProvider({
   }, [pathname]);
 
   useEffect(() => {
-    document.documentElement.lang = HTML_LANG[locale];
+    document.documentElement.lang = LANDING_HTML_LANG[locale];
   }, [locale]);
 
   const setLocale = useCallback(
     (l: Locale) => {
       if (l === locale) return;
       setLocaleState(l);
+      // The marketing language lives in the URL; the cookie remembers it for
+      // the product, which ships in the same two languages.
       localeAdapter.persist(l);
       const { pathname: current, search, hash } = window.location;
       router.push(localizeHref(l, stripLandingLocale(current)) + search + hash);

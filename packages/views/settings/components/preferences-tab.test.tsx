@@ -158,16 +158,13 @@ describe("PreferencesTab — Language switcher", () => {
     expect(mockReload).not.toHaveBeenCalled();
   });
 
-  it.each([
-    { name: "한국어", locale: "ko" },
-    { name: "日本語", locale: "ja" },
-  ])("when not logged in: persists $locale and reloads, no PATCH", async ({ name, locale }) => {
+  it("when not logged in: persists zh-Hans and reloads, no PATCH", async () => {
     const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
     render(<PreferencesTab />, { wrapper: I18nWrapper });
 
-    await pickLanguage(user, name);
+    await pickLanguage(user, "简体中文");
 
-    expect(mockPersist).toHaveBeenCalledWith(locale);
+    expect(mockPersist).toHaveBeenCalledWith("zh-Hans");
     expect(mockUpdateMe).not.toHaveBeenCalled();
     // The reload is the confirmation; no success toast precedes it.
     expect(mockReload).toHaveBeenCalledTimes(1);
@@ -175,21 +172,16 @@ describe("PreferencesTab — Language switcher", () => {
     expect(mockToastWarning).not.toHaveBeenCalled();
   });
 
-  it.each([
-    { name: "简体中文", locale: "zh-Hans" },
-    { name: "繁體中文", locale: "zh-Hant" },
-    { name: "Français", locale: "fr" },
-    { name: "Español", locale: "es" },
-  ])("when logged in: saves $locale before reloading", async ({ name, locale }) => {
+  it("when logged in: saves zh-Hans before reloading", async () => {
     userRef.current = { id: "user-1" };
     mockUpdateMe.mockResolvedValueOnce({});
     const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
     render(<PreferencesTab />, { wrapper: I18nWrapper });
 
-    await pickLanguage(user, name);
+    await pickLanguage(user, "简体中文");
 
-    expect(mockPersist).toHaveBeenCalledWith(locale);
-    expect(mockUpdateMe).toHaveBeenCalledWith({ language: locale });
+    expect(mockPersist).toHaveBeenCalledWith("zh-Hans");
+    expect(mockUpdateMe).toHaveBeenCalledWith({ language: "zh-Hans" });
     expect(mockToastWarning).not.toHaveBeenCalled();
     await waitFor(() => expect(mockReload).toHaveBeenCalledTimes(1));
   });

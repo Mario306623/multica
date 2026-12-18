@@ -14,31 +14,6 @@ const copy = {
     chapters: ["查看快捷操作", "点击预设模板", "立即触发运行"],
     caption: "把常用的智能体与指令存成快捷操作，在任意任务上一点即可触发，不改动当前负责人。",
   },
-  "zh-Hant": {
-    title: "在任務中一鍵執行快捷操作",
-    chapters: ["檢視快捷操作", "點擊預設模板", "立即觸發執行"],
-    caption: "將常用的智能體與指令儲存為快捷操作，在任意任務上一鍵觸發且不改動負責人。",
-  },
-  ja: {
-    title: "保存したクイックアクションをタスクから実行する",
-    chapters: ["クイックアクション", "テンプレート選択", "実行開始"],
-    caption: "よく使う依頼先とプロンプトを保存しておき、担当者を変えずにワンクリックで起動できます。",
-  },
-  ko: {
-    title: "태스크에서 저장된 퀵 액션 실행하기",
-    chapters: ["퀵 액션 패널", "템플릿 선택", "실행 시작"],
-    caption: "자주 쓰는 요청과 대상 에이전트를 저장해 두면 담당자를 바꾸지 않고 클릭 한 번으로 실행할 수 있습니다.",
-  },
-  fr: {
-    title: "Lancer une action rapide depuis une tâche",
-    chapters: ["Actions rapides", "Choisir modèle", "Démarrer"],
-    caption: "Enregistrez l'agent et le prompt une seule fois pour relancer la même demande en un clic.",
-  },
-  "pt-BR": {
-    title: "Execute uma Ação rápida salva a partir de uma tarefa",
-    chapters: ["Painel de ações rápidas", "Escolher modelo", "Acionar execução"],
-    caption: "As ações rápidas salvam quem chamar e qual prompt enviar para que pedidos recorrentes levem um clique, sem alterar o responsável.",
-  },
 };
 
 export function QuickActionDemo() {

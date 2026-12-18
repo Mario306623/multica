@@ -147,13 +147,6 @@
       "title": "Language",
       "english": "English",
       "chinese": "简体中文",
-      "chinese_traditional": "繁體中文",
-      "korean": "한국어",
-      "japanese": "日本語",
-      "french": "Français",
-      "spanish": "Español",
-      "russian": "Русский",
-      "portuguese_brazil": "Português (Brasil)",
       "sync_failed": "Language saved on this device, but failed to sync to your account. Other devices may show the previous language."
     },
     "timezone": {

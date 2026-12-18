@@ -56,18 +56,10 @@ import {
 // BCP-47 region tags for the <html lang> attribute, mirroring
 // apps/web/app/layout.tsx HTML_LANG. index.html ships a static lang="en";
 // we sync it to the resolved locale at boot so screen readers announce the
-// right language AND the Japanese-scoped CJK font override in globals.css
-// (`html[lang|="ja"]`) can take effect.
+// right language.
 const HTML_LANG: Record<SupportedLocale, string> = {
   en: "en",
   "zh-Hans": "zh-CN",
-  "zh-Hant": "zh-TW",
-  ko: "ko-KR",
-  ja: "ja-JP",
-  fr: "fr-FR",
-  es: "es",
-  ru: "ru",
-  "pt-BR": "pt-BR",
 };
 
 
@@ -573,10 +565,8 @@ export default function App() {
   );
 
   // Keep <html lang> in sync with the resolved locale (index.html hardcodes
-  // "en"). Drives the lang-scoped Japanese CJK font override and a11y.
-  // useLayoutEffect (not useEffect) so lang is committed before the first
-  // paint — otherwise Japanese users would see one frame of Kanji rendered
-  // with the Chinese-first fallback stack before the override kicks in.
+  // "en") so screen readers announce the right language. useLayoutEffect (not
+  // useEffect) so lang is committed before the first paint.
   useLayoutEffect(() => {
     document.documentElement.lang = HTML_LANG[locale];
     window.desktopAPI.setLocale?.(locale);

@@ -1,12 +1,10 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { matchLocale } from "@multica/core/i18n";
 import { createBrowserCookieLocaleAdapter } from "@multica/core/i18n/browser";
 import { XIcon } from "@multica/ui/icons";
 import { cn } from "@multica/ui/lib/utils";
-import { HTML_LANG } from "@/lib/html-lang";
-import { landingPathLocale, type LandingPathLocale } from "@/lib/landing-locale-path";
+import { LANDING_HTML_LANG, landingPathLocale, type LandingPathLocale } from "@/lib/landing-locale-path";
 import { createLandingDict } from "../i18n/dictionary";
 import { useLocale } from "../i18n";
 import { Container, focusRing } from "./primitives";
@@ -37,15 +35,18 @@ export function LocaleSuggestion() {
     if (!onEnglishUrl) return;
     const adapter = createBrowserCookieLocaleAdapter();
     if (adapter.getUserChoice() || wasDismissed()) return;
-    const preferred = landingPathLocale(matchLocale(adapter.getSystemPreferences()));
-    if (preferred !== "en") setTarget(preferred);
+    const preferred = adapter
+      .getSystemPreferences()
+      .map(landingPathLocale)
+      .find((language): language is Exclude<LandingPathLocale, "en"> => language !== "en");
+    if (preferred) setTarget(preferred);
   }, [onEnglishUrl]);
 
   if (!target || !onEnglishUrl) return null;
   const copy = createLandingDict(target).site.localeSuggestion;
 
   return (
-    <div lang={HTML_LANG[target]} className="border-b border-site-rule bg-site-hover text-site-small text-site-ink">
+    <div lang={LANDING_HTML_LANG[target]} className="border-b border-site-rule bg-site-hover text-site-small text-site-ink">
       <Container className="relative flex min-h-10 items-center justify-center gap-x-3 gap-y-1 py-2 pr-12 max-sm:flex-wrap">
         <p className="text-site-muted">{copy.message}</p>
         <button

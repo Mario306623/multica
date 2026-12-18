@@ -1,14 +1,14 @@
 import { loader } from "fumadocs-core/source";
 import { defineI18n } from "fumadocs-core/i18n";
-import type { SupportedLocale } from "@multica/core/i18n";
+import type { LandingPathLocale } from "./landing-locale-path";
 import { useCases } from "@/.source/server";
 import { mergeUseCasePagesWithEnglishFallback } from "./use-case-locale-fallback";
 
-// Use-case content uses dot-suffixed MDX files (`<slug>.en.mdx`,
-// `<slug>.zh.mdx`, `<slug>.ko.mdx`, and `<slug>.ja.mdx`). The public route remains prefix-free; request locale is
+// Use-case content uses dot-suffixed MDX files (`<slug>.en.mdx` and
+// `<slug>.zh.mdx`). The public route remains prefix-free; request locale is
 // resolved through the same cookie/header path as the rest of the web app.
 export const i18n = defineI18n({
-  languages: ["en", "zh", "ko", "ja"],
+  languages: ["en", "zh"],
   defaultLanguage: "en",
   hideLocale: "default-locale",
   parser: "dot",
@@ -16,10 +16,8 @@ export const i18n = defineI18n({
 
 export type UseCaseLang = (typeof i18n.languages)[number];
 
-export function getUseCaseLangForLocale(locale: SupportedLocale): UseCaseLang {
-  if (locale === "zh-Hans" || locale === "zh-Hant") return "zh";
-  if (locale === "ko") return "ko";
-  if (locale === "ja") return "ja";
+export function getUseCaseLangForLocale(locale: LandingPathLocale): UseCaseLang {
+  if (locale === "zh-Hans") return "zh";
   return "en";
 }
 
@@ -29,7 +27,7 @@ export const useCasesSource = loader({
   i18n,
 });
 
-export function getUseCasePagesForLocale(locale: SupportedLocale) {
+export function getUseCasePagesForLocale(locale: LandingPathLocale) {
   const lang = getUseCaseLangForLocale(locale);
   const pages = useCasesSource.getPages(lang);
 
@@ -43,7 +41,7 @@ export function getUseCasePagesForLocale(locale: SupportedLocale) {
 
 export function getUseCasePageForLocale(
   slugs: string[],
-  locale: SupportedLocale,
+  locale: LandingPathLocale,
 ) {
   const lang = getUseCaseLangForLocale(locale);
   const page = useCasesSource.getPage(slugs, lang);

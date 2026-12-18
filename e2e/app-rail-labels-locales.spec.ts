@@ -5,9 +5,9 @@ import { RAIL_SPACES as SPACES, type RailSpaceId } from "../packages/core/paths/
 import { TestApiClient } from "./fixtures";
 
 // MUL-9942: a rail space tile is 48px wide and its label gets 44px at the
-// default font size. "Autopilot", "オートパイロット", "Automatización" and
-// friends were cut to "Autop…" there, so each language's `rail.*` label is a
-// short name that must fit whole; the full name stays in the tooltip. A
+// default font size. "Autopilot" and its localized names were cut to "Autop…"
+// there, so each language's `rail.*` label is a short name that must fit whole;
+// the full name stays in the tooltip. A
 // selected tile sets its label in a heavier weight, so every tile is checked
 // while it is selected too. Larger Appearance font sizes are not covered: the
 // label grows with them and the tile does not.

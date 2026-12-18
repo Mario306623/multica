@@ -6640,7 +6640,7 @@ func (d *Daemon) acquireLocalDirectoryLockIfNeeded(ctx context.Context, task Tas
 		reason := assignment.DisplayName()
 		if holder != "" {
 			// Known rough edge: this clause is English and the client renders it
-			// inside a localized "Waiting for {reason}" label, so a zh/ja/ko user
+			// inside a localized "Waiting for {reason}" label, so a zh user
 			// sees mixed script. Fixing it properly means sending the directory
 			// and the holder as separate fields and localizing the join on the
 			// client — worth doing if this hint grows, not for one parenthetical.

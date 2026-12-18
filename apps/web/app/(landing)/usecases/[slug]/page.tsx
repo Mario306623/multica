@@ -12,7 +12,7 @@ import {
   getUseCaseLocale,
   useCaseText,
 } from "@/lib/use-cases-i18n";
-import type { SupportedLocale } from "@multica/core/i18n";
+import type { LandingPathLocale } from "@/lib/landing-locale-path";
 import { SHARE_IMAGE } from "@/features/landing/share-image";
 import { landingAlternates, localizeHref } from "@/lib/landing-locale-path";
 import { liveMetadata, requireLiveRoute } from "@/features/landing/site/sitemap";
@@ -103,7 +103,7 @@ const CTA_BLOCK_TRIGGER = new RegExp(`^\\[${CTA_SECONDARY_PREFIX}?CTA[::]`);
 const CTA_LABEL_STRIP = new RegExp(`^${CTA_SECONDARY_PREFIX}?CTA[::]\\s*`);
 const CTA_PRIMARY = /^CTA[::]/;
 
-function createSmartParagraph(locale: SupportedLocale) {
+function createSmartParagraph(locale: LandingPathLocale) {
   const secondaryHref = docsHrefForLocale(locale);
   return function SmartParagraph(props: ComponentPropsWithoutRef<"p">) {
     const text = nodeToString(props.children).trim();
@@ -141,7 +141,7 @@ function createSmartParagraph(locale: SupportedLocale) {
   };
 }
 
-function createMdxComponents(locale: SupportedLocale) {
+function createMdxComponents(locale: LandingPathLocale) {
   const SmartParagraph = createSmartParagraph(locale);
   return {
     Screenshot,

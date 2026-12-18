@@ -1,11 +1,6 @@
-import type { SupportedLocale } from "@multica/core/i18n";
+import type { LandingPathLocale } from "./landing-locale-path";
 
-export function docsHrefForLocale(locale: SupportedLocale): string {
+export function docsHrefForLocale(locale: LandingPathLocale): string {
   if (locale === "zh-Hans") return "/docs/zh";
-  if (locale === "zh-Hant") return "/docs/zh-Hant";
-  if (locale === "ko") return "/docs/ko";
-  if (locale === "ja") return "/docs/ja";
-  if (locale === "fr") return "/docs/fr";
-  if (locale === "pt-BR") return "/docs/pt-BR";
   return "/docs";
 }

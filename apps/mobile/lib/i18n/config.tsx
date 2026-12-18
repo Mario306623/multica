@@ -35,12 +35,6 @@ function matchSupportedLocale(candidates: string[]): SupportedLocale {
   for (const candidate of candidates) {
     if (!candidate) continue;
     const lowered = candidate.toLowerCase();
-    if (
-      lowered.startsWith("zh-hant") ||
-      ["zh-tw", "zh-hk", "zh-mo"].includes(lowered)
-    ) {
-      return "zh-Hant";
-    }
     if (lowered.startsWith("zh")) return "zh-Hans";
     if (lowered.startsWith("en")) return "en";
   }
@@ -73,8 +67,7 @@ export function MobileI18nProvider({ children }: { children: ReactNode }) {
         if (
           stored !== "system" &&
           stored !== "en" &&
-          stored !== "zh-Hans" &&
-          stored !== "zh-Hant"
+          stored !== "zh-Hans"
         ) {
           return;
         }

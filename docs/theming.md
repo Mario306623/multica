@@ -183,7 +183,7 @@ modes (per mode for `color`), always: the chosen value or the default. So
 Option ids are 1–48 characters of `a-z`, `0-9` and `-`, starting with a
 letter; `select` choice values are 1–32 of the same. `label`, `description`
 and choice labels are a string or an object keyed by locale (`en`,
-`zh-Hans`, `zh-Hant`, `ja`, `ko`, `es`, `fr`); English is the fallback.
+`zh-Hans`); English is the fallback.
 
 ```json
 { "id": "page-width", "type": "slider", "label": "Page width", "default": 46, "min": 30, "max": 60, "step": 2, "unit": "rem" }

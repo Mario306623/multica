@@ -11,84 +11,24 @@ import (
 	"github.com/multica-ai/multica/server/internal/testutil"
 )
 
-func TestUpdateMeBrazilianPortugueseLanguageRoundTrip(t *testing.T) {
+func TestUpdateMeSimplifiedChineseLanguageRoundTrip(t *testing.T) {
 	if testHandler == nil || testPool == nil {
 		t.Skip("database not available")
 	}
-	userID := dbfx.User(t, "Brazilian Portuguese user", "lang-pt-br@multica.ai", testutil.Cols{"language": "en"})
+	userID := dbfx.User(t, "Simplified Chinese user", "lang-zh-hans@multica.ai", testutil.Cols{"language": "en"})
 	var updated UserResponse
-	testutil.Call(t, testHandler.UpdateMe, newPatchMeRequest(userID, `{"language":"pt-BR"}`)).Want(http.StatusOK).JSON(&updated)
-	if updated.Language == nil || *updated.Language != "pt-BR" {
-		t.Fatalf("updated language = %v, want pt-BR", updated.Language)
+	testutil.Call(t, testHandler.UpdateMe, newPatchMeRequest(userID, `{"language":"zh-Hans"}`)).Want(http.StatusOK).JSON(&updated)
+	if updated.Language == nil || *updated.Language != "zh-Hans" {
+		t.Fatalf("updated language = %v, want zh-Hans", updated.Language)
 	}
 
+	// A fresh request after reload must restore the new preference, not the old one.
 	get := newRequest(http.MethodGet, "/api/me", nil)
 	get.Header.Set("X-User-ID", userID)
 	var reloaded UserResponse
 	testutil.Call(t, testHandler.GetMe, get).Want(http.StatusOK).JSON(&reloaded)
-	if reloaded.Language == nil || *reloaded.Language != "pt-BR" {
-		t.Fatalf("reloaded language = %v, want pt-BR", reloaded.Language)
-	}
-}
-
-func TestUpdateMeRussianLanguageRoundTrip(t *testing.T) {
-	if testHandler == nil || testPool == nil {
-		t.Skip("database not available")
-	}
-	userID := dbfx.User(t, "Russian user", "lang-ru@multica.ai", testutil.Cols{"language": "en"})
-	var updated UserResponse
-	testutil.Call(t, testHandler.UpdateMe, newPatchMeRequest(userID, `{"language":"ru"}`)).Want(http.StatusOK).JSON(&updated)
-	if updated.Language == nil || *updated.Language != "ru" {
-		t.Fatalf("updated language = %v, want ru", updated.Language)
-	}
-
-	get := newRequest(http.MethodGet, "/api/me", nil)
-	get.Header.Set("X-User-ID", userID)
-	var reloaded UserResponse
-	testutil.Call(t, testHandler.GetMe, get).Want(http.StatusOK).JSON(&reloaded)
-	if reloaded.Language == nil || *reloaded.Language != "ru" {
-		t.Fatalf("reloaded language = %v, want ru", reloaded.Language)
-	}
-}
-
-func TestUpdateMeFrenchLanguageRoundTrip(t *testing.T) {
-	if testHandler == nil || testPool == nil {
-		t.Skip("database not available")
-	}
-	userID := dbfx.User(t, "French user", "lang-fr@multica.ai", testutil.Cols{"language": "en"})
-	var updated UserResponse
-	testutil.Call(t, testHandler.UpdateMe, newPatchMeRequest(userID, `{"language":"fr"}`)).Want(http.StatusOK).JSON(&updated)
-	if updated.Language == nil || *updated.Language != "fr" {
-		t.Fatalf("updated language = %v, want fr", updated.Language)
-	}
-
-	// A fresh request after reload must restore French, not the old preference.
-	get := newRequest(http.MethodGet, "/api/me", nil)
-	get.Header.Set("X-User-ID", userID)
-	var reloaded UserResponse
-	testutil.Call(t, testHandler.GetMe, get).Want(http.StatusOK).JSON(&reloaded)
-	if reloaded.Language == nil || *reloaded.Language != "fr" {
-		t.Fatalf("reloaded language = %v, want fr", reloaded.Language)
-	}
-}
-
-func TestUpdateMeTraditionalChineseLanguageRoundTrip(t *testing.T) {
-	if testHandler == nil || testPool == nil {
-		t.Skip("database not available")
-	}
-	userID := dbfx.User(t, "Traditional Chinese user", "lang-zh-hant@multica.ai", testutil.Cols{"language": "en"})
-	var updated UserResponse
-	testutil.Call(t, testHandler.UpdateMe, newPatchMeRequest(userID, `{"language":"zh-Hant"}`)).Want(http.StatusOK).JSON(&updated)
-	if updated.Language == nil || *updated.Language != "zh-Hant" {
-		t.Fatalf("updated language = %v, want zh-Hant", updated.Language)
-	}
-
-	get := newRequest(http.MethodGet, "/api/me", nil)
-	get.Header.Set("X-User-ID", userID)
-	var reloaded UserResponse
-	testutil.Call(t, testHandler.GetMe, get).Want(http.StatusOK).JSON(&reloaded)
-	if reloaded.Language == nil || *reloaded.Language != "zh-Hant" {
-		t.Fatalf("reloaded language = %v, want zh-Hant", reloaded.Language)
+	if reloaded.Language == nil || *reloaded.Language != "zh-Hans" {
+		t.Fatalf("reloaded language = %v, want zh-Hans", reloaded.Language)
 	}
 }
 
@@ -146,43 +86,32 @@ func TestUpdateMeAcceptsLanguage(t *testing.T) {
 	}
 }
 
-func TestUpdateMeAcceptsKoreanLanguage(t *testing.T) {
-	userID := newLanguageTestUser(t, "lang-ko@multica.ai")
+// The product ships English and Simplified Chinese only: a language it no
+// longer ships must be refused rather than persisted and echoed to every
+// device.
+func TestUpdateMeRejectsLanguageTheProductDoesNotShip(t *testing.T) {
+	for _, language := range []string{"zh-Hant", "ko", "ja", "fr", "es", "ru", "pt-BR"} {
+		t.Run(language, func(t *testing.T) {
+			userID := newLanguageTestUser(t, "lang-reject-"+strings.ToLower(language)+"@multica.ai")
 
-	w := httptest.NewRecorder()
-	req := newPatchMeRequest(userID, `{"language":"ko"}`)
-	testHandler.UpdateMe(w, req)
+			w := httptest.NewRecorder()
+			req := newPatchMeRequest(userID, `{"language":"`+language+`"}`)
+			testHandler.UpdateMe(w, req)
 
-	if w.Code != http.StatusOK {
-		t.Fatalf("expected 200, got %d: %s", w.Code, w.Body.String())
-	}
+			if w.Code != http.StatusBadRequest {
+				t.Fatalf("expected 400, got %d: %s", w.Code, w.Body.String())
+			}
 
-	var resp map[string]any
-	if err := json.Unmarshal(w.Body.Bytes(), &resp); err != nil {
-		t.Fatalf("decode response: %v", err)
-	}
-	if got, _ := resp["language"].(string); got != "ko" {
-		t.Fatalf("expected response language=ko, got %v", resp["language"])
-	}
-}
-
-func TestUpdateMeAcceptsJapaneseLanguage(t *testing.T) {
-	userID := newLanguageTestUser(t, "lang-ja@multica.ai")
-
-	w := httptest.NewRecorder()
-	req := newPatchMeRequest(userID, `{"language":"ja"}`)
-	testHandler.UpdateMe(w, req)
-
-	if w.Code != http.StatusOK {
-		t.Fatalf("expected 200, got %d: %s", w.Code, w.Body.String())
-	}
-
-	var resp map[string]any
-	if err := json.Unmarshal(w.Body.Bytes(), &resp); err != nil {
-		t.Fatalf("decode response: %v", err)
-	}
-	if got, _ := resp["language"].(string); got != "ja" {
-		t.Fatalf("expected response language=ja, got %v", resp["language"])
+			var lang *string
+			if err := testPool.QueryRow(context.Background(),
+				`SELECT language FROM "user" WHERE id = $1`, userID,
+			).Scan(&lang); err != nil {
+				t.Fatalf("lookup user: %v", err)
+			}
+			if lang != nil {
+				t.Fatalf("expected language unchanged (NULL), got %v", *lang)
+			}
+		})
 	}
 }
 
