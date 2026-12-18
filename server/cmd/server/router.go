@@ -2577,6 +2577,11 @@ func NewRouterWithOptions(pool *pgxpool.Pool, hub *realtime.Hub, bus *events.Bus
 					r.Post("/resources", h.CreateProjectResource)
 					r.Put("/resources/{resourceId}", h.UpdateProjectResource)
 					r.Delete("/resources/{resourceId}", h.DeleteProjectResource)
+					// Human-only: an agent run must never read or rotate the
+					// credentials every run on this project starts with.
+					r.With(handler.RequireHumanActor).Get("/credentials", h.ListProjectCredentials)
+					r.With(handler.RequireHumanActor).Put("/credentials/{key}", h.UpsertProjectCredential)
+					r.With(handler.RequireHumanActor).Delete("/credentials/{key}", h.DeleteProjectCredential)
 				})
 			})
 

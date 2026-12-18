@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"io"
 	"net/url"
 	"os"
 	"strconv"
@@ -163,6 +164,39 @@ var projectResourceRemoveCmd = &cobra.Command{
 	RunE:  runProjectResourceRemove,
 }
 
+var projectCredentialCmd = &cobra.Command{
+	Use:   "credential",
+	Short: "Manage a project's own environment variables",
+	Long: "Manage the environment variables stored for one project. A run on that\n" +
+		"project's issues receives them, layered over the agent's own environment.\n\n" +
+		"Values are write-only: `list` reports whether a key has a value, and there is\n" +
+		"no way to read one back. Rotate a key by writing it again.",
+}
+
+var projectCredentialListCmd = &cobra.Command{
+	Use:   "list <project-id>",
+	Short: "List a project's credential keys and whether each has a value",
+	Args:  exactArgs(1),
+	RunE:  runProjectCredentialList,
+}
+
+var projectCredentialSetCmd = &cobra.Command{
+	Use:   "set <project-id> <key>",
+	Short: "Store or rotate one project credential",
+	Long: "Store or rotate one project credential.\n\n" +
+		"Pass the value with --value, or with --value-stdin to keep it out of the\n" +
+		"shell history and the process list.",
+	Args: exactArgs(2),
+	RunE: runProjectCredentialSet,
+}
+
+var projectCredentialDeleteCmd = &cobra.Command{
+	Use:   "delete <project-id> <key>",
+	Short: "Remove one project credential",
+	Args:  exactArgs(2),
+	RunE:  runProjectCredentialDelete,
+}
+
 var projectMemberCmd = &cobra.Command{
 	Use:   "member",
 	Short: "Manage the members of a private project",
@@ -234,6 +268,15 @@ func init() {
 	projectResourceCmd.AddCommand(projectResourceAddCmd)
 	projectResourceCmd.AddCommand(projectResourceUpdateCmd)
 	projectResourceCmd.AddCommand(projectResourceRemoveCmd)
+
+	projectCmd.AddCommand(projectCredentialCmd)
+	projectCredentialCmd.AddCommand(projectCredentialListCmd)
+	projectCredentialCmd.AddCommand(projectCredentialSetCmd)
+	projectCredentialCmd.AddCommand(projectCredentialDeleteCmd)
+	projectCredentialListCmd.Flags().String("output", "table", "Output format: table or json")
+	projectCredentialSetCmd.Flags().String("value", "", "The value to store")
+	projectCredentialSetCmd.Flags().Bool("value-stdin", false, "Read the value from stdin instead of --value")
+	projectCredentialSetCmd.Flags().String("output", "json", "Output format: table or json")
 
 	projectCmd.AddCommand(projectMemberCmd)
 	projectMemberCmd.AddCommand(projectMemberListCmd)
@@ -1285,6 +1328,146 @@ func runProjectResourceRemove(cmd *cobra.Command, args []string) error {
 
 	fmt.Fprintf(os.Stderr, "Resource %s removed from project %s.\n", resourceRef.Display, projectRef.Display)
 	return nil
+}
+
+// Project credential commands
+
+func runProjectCredentialList(cmd *cobra.Command, args []string) error {
+	client, err := newAPIClient(cmd)
+	if err != nil {
+		return err
+	}
+
+	ctx, cancel := cli.APIContext(context.Background())
+	defer cancel()
+
+	projectRef, err := resolveProjectID(ctx, client, args[0])
+	if err != nil {
+		return fmt.Errorf("resolve project: %w", err)
+	}
+
+	var result map[string]any
+	if err := client.GetJSON(ctx, "/api/projects/"+projectRef.ID+"/credentials", &result); err != nil {
+		return fmt.Errorf("list project credentials: %w", err)
+	}
+	credentialsRaw, _ := result["credentials"].([]any)
+
+	output, _ := cmd.Flags().GetString("output")
+	if output == "json" {
+		return cli.PrintJSON(os.Stdout, credentialsRaw)
+	}
+
+	headers := []string{"KEY", "HAS VALUE", "UPDATED"}
+	rows := make([][]string, 0, len(credentialsRaw))
+	for _, raw := range credentialsRaw {
+		row, ok := raw.(map[string]any)
+		if !ok {
+			continue
+		}
+		rows = append(rows, []string{
+			strVal(row, "key"),
+			credentialHasValueLabel(row["has_value"]),
+			strVal(row, "updated_at"),
+		})
+	}
+	cli.PrintTable(os.Stdout, headers, rows)
+	return nil
+}
+
+func runProjectCredentialSet(cmd *cobra.Command, args []string) error {
+	key := strings.TrimSpace(args[1])
+	if key == "" {
+		return fmt.Errorf("key is required")
+	}
+	value, err := projectCredentialValue(cmd)
+	if err != nil {
+		return err
+	}
+
+	client, err := newAPIClient(cmd)
+	if err != nil {
+		return err
+	}
+
+	ctx, cancel := cli.APIContext(context.Background())
+	defer cancel()
+
+	projectRef, err := resolveProjectID(ctx, client, args[0])
+	if err != nil {
+		return fmt.Errorf("resolve project: %w", err)
+	}
+
+	var result map[string]any
+	if err := client.PutJSON(ctx, "/api/projects/"+projectRef.ID+"/credentials/"+url.PathEscape(key),
+		map[string]any{"value": value}, &result); err != nil {
+		return fmt.Errorf("set project credential: %w", err)
+	}
+
+	output, _ := cmd.Flags().GetString("output")
+	if output == "table" {
+		cli.PrintTable(os.Stdout, []string{"KEY", "HAS VALUE", "UPDATED"}, [][]string{{
+			strVal(result, "key"),
+			credentialHasValueLabel(result["has_value"]),
+			strVal(result, "updated_at"),
+		}})
+		return nil
+	}
+	return cli.PrintJSON(os.Stdout, result)
+}
+
+func runProjectCredentialDelete(cmd *cobra.Command, args []string) error {
+	key := strings.TrimSpace(args[1])
+	if key == "" {
+		return fmt.Errorf("key is required")
+	}
+
+	client, err := newAPIClient(cmd)
+	if err != nil {
+		return err
+	}
+
+	ctx, cancel := cli.APIContext(context.Background())
+	defer cancel()
+
+	projectRef, err := resolveProjectID(ctx, client, args[0])
+	if err != nil {
+		return fmt.Errorf("resolve project: %w", err)
+	}
+
+	if err := client.DeleteJSON(ctx, "/api/projects/"+projectRef.ID+"/credentials/"+url.PathEscape(key)); err != nil {
+		return fmt.Errorf("delete project credential: %w", err)
+	}
+
+	fmt.Fprintf(os.Stderr, "Credential %s removed from project %s.\n", key, projectRef.Display)
+	return nil
+}
+
+// projectCredentialValue reads the value to store from --value or stdin. The
+// trailing newline a pipe adds is dropped; everything else is stored verbatim.
+func projectCredentialValue(cmd *cobra.Command) (string, error) {
+	fromStdin, _ := cmd.Flags().GetBool("value-stdin")
+	value, _ := cmd.Flags().GetString("value")
+	if fromStdin {
+		if cmd.Flags().Changed("value") {
+			return "", fmt.Errorf("pass either --value or --value-stdin, not both")
+		}
+		data, err := io.ReadAll(os.Stdin)
+		if err != nil {
+			return "", fmt.Errorf("read value from stdin: %w", err)
+		}
+		value = strings.TrimRight(string(data), "\r\n")
+	}
+	if value == "" {
+		return "", fmt.Errorf("a value is required (--value or --value-stdin)")
+	}
+	return value, nil
+}
+
+func credentialHasValueLabel(raw any) string {
+	if has, ok := raw.(bool); ok && has {
+		return "yes"
+	}
+	return "no"
 }
 
 // summarizeResourceRef extracts the most useful single string from a

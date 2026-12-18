@@ -12,10 +12,10 @@ import (
 
 // This file is the only place in the handler package that reads or writes the
 // raw secret-bearing columns: agent.custom_env / custom_args / mcp_config,
-// workspace_mcp_server.config and workspace_credential.value, plus their
-// *_sealed siblings. Everything else goes through these helpers so a sealed
-// value is never mistaken for the plaintext one
-// (TestAgentSecretColumnsOnlyAccessedThroughCodec enforces it).
+// workspace_mcp_server.config, workspace_credential.value and
+// project_credential.value, plus their *_sealed siblings. Everything else goes
+// through these helpers so a sealed value is never mistaken for the plaintext
+// one (TestAgentSecretColumnsOnlyAccessedThroughCodec enforces it).
 
 var (
 	agentEnvPlaceholder  = []byte("{}")
@@ -23,6 +23,9 @@ var (
 	// A sealed credential leaves an inert empty string behind, so a reader
 	// that cannot open it sees "no credential" instead of ciphertext.
 	workspaceCredentialPlaceholder = []byte("")
+	// Same contract for a project credential; a separate name keeps the two
+	// columns' helpers readable at their call sites.
+	projectCredentialPlaceholder = []byte("")
 )
 
 func logAgentSecretReadFailure(field agentsecret.Field, rowID pgtype.UUID, err error) {
@@ -183,6 +186,52 @@ func (h *Handler) openWorkspaceCredentials(rows []db.WorkspaceCredential) (map[s
 	out := make(map[string]string, len(rows))
 	for _, row := range rows {
 		value, err := h.workspaceCredentialValue(row)
+		if err != nil {
+			return nil, err
+		}
+		out[row.Key] = value
+	}
+	return out, nil
+}
+
+// projectCredentialHasValue reports whether a stored project credential row
+// carries a value, without opening it. The list endpoint answers "is something
+// configured here" without touching the secret.
+func projectCredentialHasValue(row db.ProjectCredential) bool {
+	return len(row.ValueSealed) > 0 || row.Value != ""
+}
+
+// projectCredentialValue returns one stored project credential's plaintext.
+func (h *Handler) projectCredentialValue(row db.ProjectCredential) (string, error) {
+	raw, err := h.AgentSecrets.Read(agentsecret.FieldProjectCredentialValue, row.WorkspaceID, []byte(row.Value), row.ValueSealed)
+	if err != nil {
+		// err is one of the agentsecret sentinels and never carries row bytes.
+		slog.Error("agent secret: cannot open sealed value",
+			"field", string(agentsecret.FieldProjectCredentialValue),
+			"workspace_id", uuidToString(row.WorkspaceID),
+			"project_id", uuidToString(row.ProjectID), "key", row.Key, "error", err)
+		return "", err
+	}
+	return string(raw), nil
+}
+
+// sealProjectCredentialValue returns the (value, value_sealed) pair to store.
+func (h *Handler) sealProjectCredentialValue(workspaceID pgtype.UUID, plaintext string) (string, []byte, error) {
+	plain, sealed, err := h.AgentSecrets.Write(agentsecret.FieldProjectCredentialValue, workspaceID, []byte(plaintext), projectCredentialPlaceholder)
+	if err != nil {
+		return "", nil, err
+	}
+	return string(plain), sealed, nil
+}
+
+// openProjectCredentials turns the rows of ListProjectCredentials into an
+// environment map, never nil. A row that cannot be opened fails the whole
+// read: a project credential decides whether an agent run builds, so launching
+// with half of them would run a build no admin configured.
+func (h *Handler) openProjectCredentials(rows []db.ProjectCredential) (map[string]string, error) {
+	out := make(map[string]string, len(rows))
+	for _, row := range rows {
+		value, err := h.projectCredentialValue(row)
 		if err != nil {
 			return nil, err
 		}

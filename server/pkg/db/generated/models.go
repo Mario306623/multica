@@ -1805,6 +1805,18 @@ type Project struct {
 	FolderID       pgtype.UUID        `json:"folder_id"`
 }
 
+type ProjectCredential struct {
+	ProjectID   pgtype.UUID `json:"project_id"`
+	WorkspaceID pgtype.UUID `json:"workspace_id"`
+	Key         string      `json:"key"`
+	// Plaintext credential while writes are unsealed; an inert empty string once value_sealed is authoritative.
+	Value string `json:"value"`
+	// AES-256-GCM sealed value (agentsecret v1, field project_credential.value). Authoritative when non-NULL.
+	ValueSealed []byte             `json:"value_sealed"`
+	CreatedAt   pgtype.Timestamptz `json:"created_at"`
+	UpdatedAt   pgtype.Timestamptz `json:"updated_at"`
+}
+
 type ProjectFolder struct {
 	ID          pgtype.UUID        `json:"id"`
 	WorkspaceID pgtype.UUID        `json:"workspace_id"`

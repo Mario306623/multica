@@ -219,6 +219,28 @@
     "toast_branches_updated": "分支已更新",
     "toast_branches_update_failed": "分支更新失败"
   },
+  "credentials": {
+    "section_title": "构建凭据",
+    "section_description": "本项目任务上的每次运行都会带上这些 Jenkins 值。四项齐全时构建阶段会触发构建任务；一项都没有时跳过构建。",
+    "configured": "已保存",
+    "not_configured": "未保存",
+    "url_label": "Jenkins 地址",
+    "job_label": "任务名",
+    "user_label": "用户名",
+    "token_label": "API Token",
+    "value_placeholder": "输入新值",
+    "required": "四项都填写后才能保存本项目的构建凭据。",
+    "value_too_long": "每个值最多 8 KB。",
+    "save_action": "保存",
+    "cancel_action": "取消",
+    "edit_action": "替换",
+    "clear_action": "清除",
+    "saved_toast": "构建凭据已保存",
+    "save_failed_toast": "构建凭据保存失败",
+    "removed_toast": "构建凭据已清除",
+    "remove_failed_toast": "构建凭据清除失败",
+    "load_failed": "构建凭据读取失败"
+  },
   "delete_dialog": {
     "offline_error": "当前处于离线状态，请联网后重试删除。",
     "title": "删除项目",

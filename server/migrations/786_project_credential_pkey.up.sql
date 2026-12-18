@@ -1,0 +1,1 @@
+ALTER TABLE project_credential ADD CONSTRAINT project_credential_pkey PRIMARY KEY USING INDEX project_credential_pkey_idx;

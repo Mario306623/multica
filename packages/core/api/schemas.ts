@@ -5352,3 +5352,26 @@ export const WorkspaceCredentialValueSchema = z.object({
   key: z.string().default(""),
   value: z.string().default(""),
 }).loose();
+
+/**
+ * One project credential as the list endpoint reports it. Like a workspace
+ * credential it never carries the value; unlike one there is no reveal
+ * endpoint, so a project credential can only be written, rotated or removed.
+ */
+export interface ProjectCredential {
+  key: string;
+  has_value: boolean;
+  updated_at: string;
+}
+
+export const ProjectCredentialSchema = z.object({
+  key: z.string(),
+  has_value: BooleanWithDefaultSchema(false),
+  updated_at: z.string().default(""),
+}).loose();
+
+export const ProjectCredentialListResponseSchema = z.object({
+  credentials: z.array(ProjectCredentialSchema).default([]),
+}).loose();
+
+export const EMPTY_PROJECT_CREDENTIALS: ProjectCredential[] = [];

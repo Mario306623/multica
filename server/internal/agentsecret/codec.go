@@ -1,7 +1,7 @@
 // Package agentsecret encrypts the agent configuration columns that carry
 // user-supplied credentials: agent.custom_env, agent.custom_args,
 // agent.mcp_config, workspace_mcp_server.config,
-// workspace_credential.value and the per-task
+// workspace_credential.value, project_credential.value and the per-task
 // agent_task_queue.runtime_mcp_overlay.
 //
 // Storage contract. Each agent / workspace MCP column has a BYTEA `*_sealed`
@@ -51,6 +51,7 @@ const (
 	FieldAgentMcpConfig           Field = "agent.mcp_config"
 	FieldWorkspaceMcpServerConfig Field = "workspace_mcp_server.config"
 	FieldWorkspaceCredentialValue Field = "workspace_credential.value"
+	FieldProjectCredentialValue   Field = "project_credential.value"
 	FieldTaskRuntimeMcpOverlay    Field = "agent_task_queue.runtime_mcp_overlay"
 )
 

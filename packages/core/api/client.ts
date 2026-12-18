@@ -643,8 +643,12 @@ import {
   WorkspaceCredentialListResponseSchema,
   WorkspaceCredentialValueSchema,
   EMPTY_WORKSPACE_CREDENTIALS,
+  ProjectCredentialSchema,
+  ProjectCredentialListResponseSchema,
+  EMPTY_PROJECT_CREDENTIALS,
   type WorkspaceCredential,
   type WorkspaceCredentialValue,
+  type ProjectCredential,
   type IssueView,
   type IssueViewPreference,
   type CreateIssueViewRequest,
@@ -2847,6 +2851,48 @@ export class ApiClient {
       WorkspaceCredentialValueSchema,
       { key, value: "" },
       { endpoint: "POST /api/workspaces/:id/credentials/:key/reveal" },
+    );
+  }
+
+  // Project credentials — environment variables a workspace admin stores for
+  // one project, layered over the agent's own environment on every run of that
+  // project's issues. They are write-only: the list reports whether a value
+  // exists and there is no reveal endpoint, so a rotated value can never be
+  // read back. A malformed list falls back to empty so an unreadable response
+  // can never make the UI claim credentials it cannot render.
+
+  async listProjectCredentials(projectId: string): Promise<ProjectCredential[]> {
+    const raw = await this.fetch<unknown>(`/api/projects/${projectId}/credentials`);
+    const parsed = parseWithFallback(
+      raw,
+      ProjectCredentialListResponseSchema,
+      { credentials: EMPTY_PROJECT_CREDENTIALS },
+      { endpoint: "GET /api/projects/:id/credentials" },
+    );
+    return parsed.credentials;
+  }
+
+  async upsertProjectCredential(
+    projectId: string,
+    key: string,
+    value: string,
+  ): Promise<ProjectCredential> {
+    const raw = await this.fetch<unknown>(
+      `/api/projects/${projectId}/credentials/${encodeURIComponent(key)}`,
+      { method: "PUT", body: JSON.stringify({ value }) },
+    );
+    return parseWithFallback<ProjectCredential>(
+      raw,
+      ProjectCredentialSchema,
+      { key, has_value: true, updated_at: "" },
+      { endpoint: "PUT /api/projects/:id/credentials/:key" },
+    );
+  }
+
+  async deleteProjectCredential(projectId: string, key: string): Promise<void> {
+    await this.fetch<void>(
+      `/api/projects/${projectId}/credentials/${encodeURIComponent(key)}`,
+      { method: "DELETE" },
     );
   }
 
