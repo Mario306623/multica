@@ -241,6 +241,25 @@
     "remove_failed_toast": "构建凭据清除失败",
     "load_failed": "构建凭据读取失败"
   },
+  "jenkins": {
+    "section_title": "构建目标",
+    "section_description": "从本工作区设置里选择 Jenkins 连接和要构建的任务。本项目任务上的运行会触发该任务。",
+    "bound": "已绑定",
+    "not_bound": "未绑定",
+    "connection_label": "连接",
+    "connection_placeholder": "选择连接",
+    "job_label": "任务",
+    "job_placeholder": "选择任务",
+    "no_connections": "本工作区还没有 Jenkins 连接。请先在设置 > Jenkins 中添加。",
+    "jobs_load_failed": "无法从 Jenkins 读取任务列表。",
+    "load_failed": "构建目标读取失败",
+    "save_action": "保存",
+    "clear_action": "清除",
+    "saved_toast": "构建目标已保存",
+    "save_failed_toast": "构建目标保存失败",
+    "removed_toast": "构建目标已清除",
+    "remove_failed_toast": "构建目标清除失败"
+  },
   "delete_dialog": {
     "offline_error": "当前处于离线状态，请联网后重试删除。",
     "title": "删除项目",

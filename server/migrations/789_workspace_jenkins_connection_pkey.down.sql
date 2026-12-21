@@ -1,0 +1,1 @@
+ALTER TABLE workspace_jenkins_connection DROP CONSTRAINT IF EXISTS workspace_jenkins_connection_pkey;

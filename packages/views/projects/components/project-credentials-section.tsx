@@ -25,8 +25,9 @@ import { ObjectSection, ObjectSectionCard } from "../../layout/object-page";
 // project stores all of them, and the build step is skipped when it stores
 // none. So they are one setting rather than four rows — the group reads as
 // stored only when every key has a value, and replacing it types the values
-// together. Values are write-only: the list reports whether one exists and
-// there is no reveal endpoint, so a stored value is only ever replaced.
+// together. The server returns the build target in the clear, so a stored URL,
+// job and user are shown as they are; the API token comes back masked and is
+// only ever replaced.
 
 const JENKINS_URL_KEY = "JENKINS_URL";
 const JENKINS_JOB_KEY = "JENKINS_JOB";
@@ -85,6 +86,13 @@ export function ProjectCredentialsSection({ projectId }: { projectId: string }) 
   const rows = useMemo(() => listQuery.data ?? [], [listQuery.data]);
   const storedKeys = useMemo(
     () => new Set(rows.filter((row) => row.has_value).map((row) => row.key)),
+    [rows],
+  );
+  // The server returns a value only for the keys it reports in the clear, so
+  // an empty one means "kept sealed" — the API token, or a server that
+  // predates the field.
+  const storedValues = useMemo(
+    () => new Map(rows.map((row) => [row.key, row.value])),
     [rows],
   );
   const allStored = FIELDS.every((field) => storedKeys.has(field.key));
@@ -220,41 +228,44 @@ export function ProjectCredentialsSection({ projectId }: { projectId: string }) 
           ) : (
             <>
               <div className="grid gap-3 px-4 py-3.5 sm:grid-cols-2">
-                {FIELDS.map((field) => (
-                  <div key={field.key} className="min-w-0">
-                    <div className="mb-1.5 flex items-baseline gap-2">
-                      <Label htmlFor={`${idPrefix}-${field.key}`}>
-                        {fieldLabels[field.key]}
-                      </Label>
-                      <span className="truncate font-mono text-caption text-muted-foreground">
-                        {field.key}
-                      </span>
+                {FIELDS.map((field) => {
+                  const storedValue = storedValues.get(field.key) ?? "";
+                  return (
+                    <div key={field.key} className="min-w-0">
+                      <div className="mb-1.5 flex items-baseline gap-2">
+                        <Label htmlFor={`${idPrefix}-${field.key}`}>
+                          {fieldLabels[field.key]}
+                        </Label>
+                        <span className="truncate font-mono text-caption text-muted-foreground">
+                          {field.key}
+                        </span>
+                      </div>
+                      {inputMode ? (
+                        <Input
+                          id={`${idPrefix}-${field.key}`}
+                          type={field.secret ? "password" : "text"}
+                          value={draft[field.key] ?? ""}
+                          onChange={(event) => {
+                            const next = event.target.value;
+                            setDraft((current) => ({ ...current, [field.key]: next }));
+                            setError("");
+                          }}
+                          placeholder={t(($) => $.credentials.value_placeholder)}
+                          autoComplete="off"
+                          disabled={pending}
+                          className="font-mono text-caption"
+                        />
+                      ) : (
+                        <Input
+                          id={`${idPrefix}-${field.key}`}
+                          disabled
+                          value={field.secret ? MASKED_VALUE : storedValue || MASKED_VALUE}
+                          className="font-mono text-caption"
+                        />
+                      )}
                     </div>
-                    {inputMode ? (
-                      <Input
-                        id={`${idPrefix}-${field.key}`}
-                        type={field.secret ? "password" : "text"}
-                        value={draft[field.key] ?? ""}
-                        onChange={(event) => {
-                          const next = event.target.value;
-                          setDraft((current) => ({ ...current, [field.key]: next }));
-                          setError("");
-                        }}
-                        placeholder={t(($) => $.credentials.value_placeholder)}
-                        autoComplete="off"
-                        disabled={pending}
-                        className="font-mono text-caption"
-                      />
-                    ) : (
-                      <Input
-                        id={`${idPrefix}-${field.key}`}
-                        disabled
-                        value={MASKED_VALUE}
-                        className="font-mono text-caption"
-                      />
-                    )}
-                  </div>
-                ))}
+                  );
+                })}
               </div>
               <div className="flex items-center justify-end gap-1 px-4 py-3">
                 {inputMode ? (

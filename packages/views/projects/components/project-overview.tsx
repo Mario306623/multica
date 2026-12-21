@@ -21,6 +21,7 @@ import { TitleEditor, ContentEditor, ReadonlyContent } from "../../editor";
 import { useT } from "../../i18n";
 import { ProjectIcon } from "./project-icon";
 import { ProjectCredentialsSection } from "./project-credentials-section";
+import { ProjectJenkinsSection } from "./project-jenkins-section";
 import { ProjectResourcesSection } from "./project-resources-section";
 
 const TAB_TRIGGER_CLASS = "h-full rounded-none px-2.5";
@@ -232,6 +233,8 @@ export function ProjectOverviewBody({
         <ProjectResourcesSection projectId={project.id} />
 
         <ProjectCredentialsSection projectId={project.id} />
+
+        <ProjectJenkinsSection projectId={project.id} />
       </div>
     </div>
   );

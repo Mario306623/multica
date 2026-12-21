@@ -22,6 +22,7 @@ import {
   Users,
   X,
   Workflow,
+  Wrench,
   Zap,
 } from "@multica/ui/icons";
 import { prefersReducedMotion } from "@multica/core/appearance";
@@ -56,6 +57,7 @@ import { VoiceInputTab } from "./voice-input-tab";
 import { PluginsTab } from "./plugins-tab";
 import { McpTab } from "./mcp-tab";
 import { WorkspaceCredentialsTab } from "./workspace-credentials";
+import { JenkinsConnectionsTab } from "./jenkins-connections";
 import { BillingTab } from "./billing-tab";
 import {
   SETTINGS_ANCHOR_ATTR,
@@ -266,6 +268,9 @@ export function SettingsPage({ extraDeviceTabs = [] }: SettingsPageProps = {}) {
               <WorkspaceCredentialsTab />,
               { adminOnly: true },
             ),
+            entry("jenkins", t(($) => $.page.tabs.jenkins), Wrench, <JenkinsConnectionsTab />, {
+              adminOnly: true,
+            }),
             ...(pluginsEnabled
               ? [
                   entry("plugins", t(($) => $.page.tabs.plugins), Blocks, <PluginsTab />, {

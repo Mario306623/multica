@@ -245,6 +245,25 @@
     "remove_failed_toast": "Couldn't clear the build credentials",
     "load_failed": "Couldn't load the build credentials"
   },
+  "jenkins": {
+    "section_title": "Build target",
+    "section_description": "Pick a Jenkins connection from this workspace's settings and the job to build. Runs on this project's issues trigger that job.",
+    "bound": "Bound",
+    "not_bound": "Not bound",
+    "connection_label": "Connection",
+    "connection_placeholder": "Pick a connection",
+    "job_label": "Job",
+    "job_placeholder": "Pick a job",
+    "no_connections": "This workspace has no Jenkins connections yet. Add one under Settings > Jenkins.",
+    "jobs_load_failed": "Couldn't read the job list from Jenkins.",
+    "load_failed": "Couldn't load the build target",
+    "save_action": "Save",
+    "clear_action": "Clear",
+    "saved_toast": "Build target saved",
+    "save_failed_toast": "Couldn't save the build target",
+    "removed_toast": "Build target cleared",
+    "remove_failed_toast": "Couldn't clear the build target"
+  },
   "delete_dialog": {
     "offline_error": "You're offline. Reconnect and try deleting again.",
     "title": "Delete project",

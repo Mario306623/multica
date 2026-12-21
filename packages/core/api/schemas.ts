@@ -5354,19 +5354,22 @@ export const WorkspaceCredentialValueSchema = z.object({
 }).loose();
 
 /**
- * One project credential as the list endpoint reports it. Like a workspace
- * credential it never carries the value; unlike one there is no reveal
- * endpoint, so a project credential can only be written, rotated or removed.
+ * One project credential as the list endpoint reports it. The server returns
+ * `value` only for the keys it reports in the clear — the Jenkins build target
+ * — and leaves it out for every other key, the API token included. A server
+ * that predates the field leaves it out for every key.
  */
 export interface ProjectCredential {
   key: string;
   has_value: boolean;
+  value: string;
   updated_at: string;
 }
 
 export const ProjectCredentialSchema = z.object({
   key: z.string(),
   has_value: BooleanWithDefaultSchema(false),
+  value: z.string().default(""),
   updated_at: z.string().default(""),
 }).loose();
 
@@ -5375,3 +5378,71 @@ export const ProjectCredentialListResponseSchema = z.object({
 }).loose();
 
 export const EMPTY_PROJECT_CREDENTIALS: ProjectCredential[] = [];
+
+/**
+ * One workspace Jenkins connection as the list endpoint reports it. The API
+ * token is never part of this shape — `has_token` only says whether one is
+ * stored — so a drifted response cannot leak a secret into a list render.
+ * `projects` counts the projects bound to it, which is what a delete clears.
+ */
+export interface JenkinsConnection {
+  id: string;
+  name: string;
+  url: string;
+  username: string;
+  has_token: boolean;
+  projects: number;
+  updated_at: string;
+}
+
+export const JenkinsConnectionSchema = z.object({
+  id: z.string(),
+  name: z.string().default(""),
+  url: z.string().default(""),
+  username: z.string().default(""),
+  has_token: BooleanWithDefaultSchema(false),
+  projects: z.number().default(0),
+  updated_at: z.string().default(""),
+}).loose();
+
+export const JenkinsConnectionListResponseSchema = z.object({
+  connections: z.array(JenkinsConnectionSchema).default([]),
+}).loose();
+
+export const EMPTY_JENKINS_CONNECTIONS: JenkinsConnection[] = [];
+
+/** The jobs one connection can build, as Jenkins full names ("folder/job"). */
+export const JenkinsJobListResponseSchema = z.object({
+  jobs: z.array(z.string()).default([]),
+}).loose();
+
+/** What a workspace admin writes when creating or editing a connection. */
+export interface JenkinsConnectionInput {
+  name: string;
+  url: string;
+  username: string;
+  /** Blank on edit keeps the stored token, which is never read back. */
+  token: string;
+}
+
+/**
+ * One project's build target: the workspace connection it builds through and
+ * the job it builds. The credential stays in the connection.
+ */
+export interface ProjectJenkinsBinding {
+  connection_id: string;
+  connection_name: string;
+  job: string;
+  updated_at: string;
+}
+
+export const ProjectJenkinsBindingSchema = z.object({
+  connection_id: z.string(),
+  connection_name: z.string().default(""),
+  job: z.string().default(""),
+  updated_at: z.string().default(""),
+}).loose();
+
+export const ProjectJenkinsBindingResponseSchema = z.object({
+  binding: ProjectJenkinsBindingSchema.nullable().catch(null).default(null),
+}).loose();

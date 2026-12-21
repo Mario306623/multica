@@ -23,14 +23,24 @@ import (
 // of sharing one workspace-wide set — and a project that stores none runs
 // without them, which is what lets a workflow step skip a build.
 //
-// Values are write-only here: the list endpoint reports only whether a value
-// exists, and there is no reveal endpoint. Rotating a value means writing it
-// again.
+// Values are write-only here, with one exception: the list endpoint returns the
+// plaintext of the keys in projectCredentialReadableKeys, the build target an
+// admin has to be able to check. Every other key — the Jenkins API token
+// included — is written, rotated or removed, never read back.
 
 const (
 	projectCredentialActivityUpdated = "project_credential_updated"
 	projectCredentialActivityDeleted = "project_credential_deleted"
 )
+
+// projectCredentialReadableKeys are the keys whose stored value the list
+// endpoint reports in the clear. The set is exact: a key that is not named here
+// keeps its value sealed, however it is spelled.
+var projectCredentialReadableKeys = map[string]struct{}{
+	"JENKINS_URL":  {},
+	"JENKINS_JOB":  {},
+	"JENKINS_USER": {},
+}
 
 const (
 	maxProjectCredentialKeyLength   = 128
@@ -38,10 +48,13 @@ const (
 	maxProjectCredentialsPerProject = 100
 )
 
-// ProjectCredentialSummary is one stored credential without its value.
+// ProjectCredentialSummary is one stored credential. Value is filled in only
+// for the keys in projectCredentialReadableKeys; every other key reports
+// whether a value exists and nothing more.
 type ProjectCredentialSummary struct {
 	Key       string `json:"key"`
 	HasValue  bool   `json:"has_value"`
+	Value     string `json:"value,omitempty"`
 	UpdatedAt string `json:"updated_at"`
 }
 
@@ -116,8 +129,8 @@ func validateProjectCredentialKey(key string) string {
 	return ""
 }
 
-// ListProjectCredentials returns the stored keys and whether each has a value.
-// No value is read, so listing is not a reveal.
+// ListProjectCredentials returns the stored keys, whether each has a value and
+// — for the keys in projectCredentialReadableKeys — that value.
 func (h *Handler) ListProjectCredentials(w http.ResponseWriter, r *http.Request) {
 	project, _, ok := h.authorizeProjectCredential(w, r)
 	if !ok {
@@ -134,18 +147,28 @@ func (h *Handler) ListProjectCredentials(w http.ResponseWriter, r *http.Request)
 	}
 	out := make([]ProjectCredentialSummary, 0, len(rows))
 	for _, row := range rows {
-		out = append(out, ProjectCredentialSummary{
+		summary := ProjectCredentialSummary{
 			Key:       row.Key,
 			HasValue:  projectCredentialHasValue(row),
 			UpdatedAt: timestampToString(row.UpdatedAt),
-		})
+		}
+		if _, readable := projectCredentialReadableKeys[row.Key]; readable && summary.HasValue {
+			// A value this replica cannot open is left out rather than failing
+			// the list: the row still reports that it is configured, and the
+			// read failure is already logged.
+			if value, valueErr := h.projectCredentialValue(row); valueErr == nil {
+				summary.Value = value
+			}
+		}
+		out = append(out, summary)
 	}
 	writeJSON(w, http.StatusOK, ProjectCredentialListResponse{Credentials: out})
 }
 
 // UpsertProjectCredential stores or rotates one credential. The write and its
 // audit row commit together: an audit outage must not leave an unaudited
-// secret on disk.
+// secret on disk. The response reports that the key now has a value and never
+// echoes it back.
 func (h *Handler) UpsertProjectCredential(w http.ResponseWriter, r *http.Request) {
 	project, member, ok := h.authorizeProjectCredential(w, r)
 	if !ok {

@@ -16,19 +16,30 @@ describe("project credential response compatibility", () => {
   it("reads the stored keys the server reports", () => {
     const parsed = ProjectCredentialListResponseSchema.parse({
       credentials: [
-        { key: "JENKINS_URL", has_value: true, updated_at: "2026-12-18T00:00:00Z" },
+        {
+          key: "JENKINS_URL",
+          has_value: true,
+          value: "https://jenkins.example.com",
+          updated_at: "2026-12-18T00:00:00Z",
+        },
         { key: "JENKINS_JOB", has_value: false, updated_at: "" },
       ],
     });
     expect(parsed.credentials).toEqual([
-      { key: "JENKINS_URL", has_value: true, updated_at: "2026-12-18T00:00:00Z" },
-      { key: "JENKINS_JOB", has_value: false, updated_at: "" },
+      {
+        key: "JENKINS_URL",
+        has_value: true,
+        value: "https://jenkins.example.com",
+        updated_at: "2026-12-18T00:00:00Z",
+      },
+      { key: "JENKINS_JOB", has_value: false, value: "", updated_at: "" },
     ]);
   });
 
   it("defaults what an older server omits", () => {
     const parsed = ProjectCredentialSchema.parse({ key: "JENKINS_URL" });
     expect(parsed.has_value).toBe(false);
+    expect(parsed.value).toBe("");
     expect(parsed.updated_at).toBe("");
     for (const has_value of [null, 42, "yes"]) {
       expect(ProjectCredentialSchema.parse({ key: "K", has_value }).has_value).toBe(false);
@@ -44,6 +55,7 @@ describe("project credential response compatibility", () => {
     ["a list instead of an object", []],
     ["a credential list that is not a list", { credentials: "nope" }],
     ["a row whose name is not text", { credentials: [{ key: 42 }] }],
+    ["a row whose value is not text", { credentials: [{ key: "JENKINS_URL", value: 42 }] }],
     ["a row that is not an object", { credentials: ["JENKINS_URL"] }],
   ])("falls back to no credentials for %s", (_reason, raw) => {
     expect(

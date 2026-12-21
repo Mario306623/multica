@@ -1097,7 +1097,8 @@ func (c claimProjectContext) applyTo(resp *AgentTaskResponse) {
 // workspace credential list a claim layers under the agent's env: a project
 // credential decides whether a step builds, so a read that fails or a sealed
 // value that cannot be opened must not degrade into "nothing configured" and
-// let the agent skip a build the project asked for.
+// let the agent skip a build the project asked for. A Jenkins binding resolves
+// the same way and overrides the project's own JENKINS_* keys.
 //
 // Repo precedence: project-bound github_repo resources override workspace repos
 // when present. Mixing both would just confuse the agent — if a project
@@ -1141,6 +1142,34 @@ func (h *Handler) resolveClaimProjectContext(ctx context.Context, projectID, wor
 					return claimProjectContext{}, fmt.Errorf("open project credentials: %w", openErr)
 				}
 				out.Credentials = opened
+			}
+
+			// A Jenkins binding replaces the project's own JENKINS_* keys with
+			// the connection's settings, so a workspace that builds many
+			// projects on one instance keeps the credential in one place. It
+			// follows the same failure rule as the project credentials: a
+			// binding that cannot be resolved fails the claim instead of
+			// letting a step skip the build the project asked for.
+			binding, bindErr := h.Queries.GetProjectJenkinsBinding(ctx, db.GetProjectJenkinsBindingParams{
+				ProjectID:   project.ID,
+				WorkspaceID: workspaceID,
+			})
+			switch {
+			case bindErr == nil:
+				env, envErr := h.jenkinsBindingEnv(ctx, binding)
+				if envErr != nil {
+					return claimProjectContext{}, fmt.Errorf("resolve project jenkins binding: %w", envErr)
+				}
+				if out.Credentials == nil {
+					out.Credentials = map[string]string{}
+				}
+				for k, v := range env {
+					out.Credentials[k] = v
+				}
+			case errors.Is(bindErr, pgx.ErrNoRows):
+				// No binding: the project's own build credentials stand.
+			default:
+				return claimProjectContext{}, fmt.Errorf("get project jenkins binding: %w", bindErr)
 			}
 		case errors.Is(err, pgx.ErrNoRows):
 			// Stale/deleted/foreign reference: degrade to workspace context.

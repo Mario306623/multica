@@ -1,0 +1,1 @@
+ALTER TABLE workspace_jenkins_connection ADD CONSTRAINT workspace_jenkins_connection_pkey PRIMARY KEY USING INDEX workspace_jenkins_connection_pkey_idx;

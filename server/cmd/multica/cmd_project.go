@@ -169,13 +169,14 @@ var projectCredentialCmd = &cobra.Command{
 	Short: "Manage a project's own environment variables",
 	Long: "Manage the environment variables stored for one project. A run on that\n" +
 		"project's issues receives them, layered over the agent's own environment.\n\n" +
-		"Values are write-only: `list` reports whether a key has a value, and there is\n" +
-		"no way to read one back. Rotate a key by writing it again.",
+		"Values are write-only except for the build target: `list` returns the value\n" +
+		"of a key the server reports in the clear and reports only whether every\n" +
+		"other key has a value. Rotate a key by writing it again.",
 }
 
 var projectCredentialListCmd = &cobra.Command{
 	Use:   "list <project-id>",
-	Short: "List a project's credential keys and whether each has a value",
+	Short: "List a project's credential keys, whether each has a value, and the values the server reports in the clear",
 	Args:  exactArgs(1),
 	RunE:  runProjectCredentialList,
 }

@@ -34,6 +34,7 @@
     "./workspace/avatar-url": "./workspace/avatar-url.ts",
     "./workspace-credentials/queries": "./workspace-credentials/queries.ts",
     "./project-credentials/queries": "./project-credentials/queries.ts",
+    "./jenkins/queries": "./jenkins/queries.ts",
     "./issue-statuses": "./issue-statuses/index.ts",
     "./issue-statuses/queries": "./issue-statuses/queries.ts",
     "./issue-statuses/hooks": "./issue-statuses/hooks.ts",

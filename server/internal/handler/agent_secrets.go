@@ -12,10 +12,11 @@ import (
 
 // This file is the only place in the handler package that reads or writes the
 // raw secret-bearing columns: agent.custom_env / custom_args / mcp_config,
-// workspace_mcp_server.config, workspace_credential.value and
-// project_credential.value, plus their *_sealed siblings. Everything else goes
-// through these helpers so a sealed value is never mistaken for the plaintext
-// one (TestAgentSecretColumnsOnlyAccessedThroughCodec enforces it).
+// workspace_mcp_server.config, workspace_credential.value,
+// project_credential.value and workspace_jenkins_connection.token, plus their
+// *_sealed siblings. Everything else goes through these helpers so a sealed
+// value is never mistaken for the plaintext one
+// (TestAgentSecretColumnsOnlyAccessedThroughCodec enforces it).
 
 var (
 	agentEnvPlaceholder  = []byte("{}")
@@ -26,6 +27,8 @@ var (
 	// Same contract for a project credential; a separate name keeps the two
 	// columns' helpers readable at their call sites.
 	projectCredentialPlaceholder = []byte("")
+	// Same contract for a Jenkins connection's API token.
+	jenkinsConnectionTokenPlaceholder = []byte("")
 )
 
 func logAgentSecretReadFailure(field agentsecret.Field, rowID pgtype.UUID, err error) {
@@ -195,7 +198,7 @@ func (h *Handler) openWorkspaceCredentials(rows []db.WorkspaceCredential) (map[s
 }
 
 // projectCredentialHasValue reports whether a stored project credential row
-// carries a value, without opening it. The list endpoint answers "is something
+// carries a value, without opening it, so a reader can answer "is something
 // configured here" without touching the secret.
 func projectCredentialHasValue(row db.ProjectCredential) bool {
 	return len(row.ValueSealed) > 0 || row.Value != ""
@@ -248,4 +251,34 @@ func (h *Handler) taskRuntimeMcpOverlay(task db.AgentTaskQueue, workspaceID pgty
 		return nil, err
 	}
 	return json.RawMessage(raw), nil
+}
+
+// jenkinsConnectionHasToken reports whether a stored Jenkins connection carries
+// an API token, without opening it, so a reader can answer "is this connection
+// usable" without touching the secret.
+func jenkinsConnectionHasToken(row db.WorkspaceJenkinsConnection) bool {
+	return len(row.TokenSealed) > 0 || row.Token != ""
+}
+
+// jenkinsConnectionToken returns one connection's API token in plaintext.
+func (h *Handler) jenkinsConnectionToken(row db.WorkspaceJenkinsConnection) (string, error) {
+	raw, err := h.AgentSecrets.Read(agentsecret.FieldJenkinsConnectionToken, row.WorkspaceID, []byte(row.Token), row.TokenSealed)
+	if err != nil {
+		// err is one of the agentsecret sentinels and never carries row bytes.
+		slog.Error("agent secret: cannot open sealed value",
+			"field", string(agentsecret.FieldJenkinsConnectionToken),
+			"workspace_id", uuidToString(row.WorkspaceID),
+			"connection_id", uuidToString(row.ID), "error", err)
+		return "", err
+	}
+	return string(raw), nil
+}
+
+// sealJenkinsConnectionToken returns the (token, token_sealed) pair to store.
+func (h *Handler) sealJenkinsConnectionToken(workspaceID pgtype.UUID, plaintext string) (string, []byte, error) {
+	plain, sealed, err := h.AgentSecrets.Write(agentsecret.FieldJenkinsConnectionToken, workspaceID, []byte(plaintext), jenkinsConnectionTokenPlaceholder)
+	if err != nil {
+		return "", nil, err
+	}
+	return string(plain), sealed, nil
 }

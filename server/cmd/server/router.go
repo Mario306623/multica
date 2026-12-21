@@ -2044,6 +2044,14 @@ func NewRouterWithOptions(pool *pgxpool.Pool, hub *realtime.Hub, bus *events.Bus
 					r.With(handler.RequireHumanActor).Put("/credentials/{key}", h.UpsertWorkspaceCredential)
 					r.With(handler.RequireHumanActor).Delete("/credentials/{key}", h.DeleteWorkspaceCredential)
 					r.With(handler.RequireHumanActor).Post("/credentials/{key}/reveal", h.RevealWorkspaceCredential)
+					// A Jenkins connection carries the credential every project
+					// bound to it builds with, so only a human admin reads,
+					// rotates or spends it.
+					r.With(handler.RequireHumanActor).Get("/jenkins/connections", h.ListJenkinsConnections)
+					r.With(handler.RequireHumanActor).Post("/jenkins/connections", h.CreateJenkinsConnection)
+					r.With(handler.RequireHumanActor).Put("/jenkins/connections/{connectionId}", h.UpdateJenkinsConnection)
+					r.With(handler.RequireHumanActor).Delete("/jenkins/connections/{connectionId}", h.DeleteJenkinsConnection)
+					r.With(handler.RequireHumanActor).Get("/jenkins/connections/{connectionId}/jobs", h.ListJenkinsConnectionJobs)
 					r.With(handler.RequireHumanActor).Post("/share-links", h.CreateShareLink)
 					r.With(handler.RequireHumanActor).Delete("/share-links/{linkId}", h.RevokeShareLink)
 					r.With(handler.RequireHumanActor).Get("/share-links", h.ListShareLinks)
@@ -2582,6 +2590,12 @@ func NewRouterWithOptions(pool *pgxpool.Pool, hub *realtime.Hub, bus *events.Bus
 					r.With(handler.RequireHumanActor).Get("/credentials", h.ListProjectCredentials)
 					r.With(handler.RequireHumanActor).Put("/credentials/{key}", h.UpsertProjectCredential)
 					r.With(handler.RequireHumanActor).Delete("/credentials/{key}", h.DeleteProjectCredential)
+					// The build target a project builds through, chosen from the
+					// workspace's Jenkins connections. Human-only for the same
+					// reason as the credentials it replaces.
+					r.With(handler.RequireHumanActor).Get("/jenkins", h.GetProjectJenkinsBinding)
+					r.With(handler.RequireHumanActor).Put("/jenkins", h.PutProjectJenkinsBinding)
+					r.With(handler.RequireHumanActor).Delete("/jenkins", h.DeleteProjectJenkinsBinding)
 				})
 			})
 

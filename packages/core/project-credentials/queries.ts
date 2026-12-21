@@ -8,9 +8,9 @@ export const projectCredentialKeys = {
 };
 
 /**
- * The project's stored credential keys. The payload never carries a value and
- * there is no reveal endpoint: a project credential is written, rotated or
- * removed, never read back.
+ * The project's stored credential keys. The payload carries a value only for
+ * the keys the server reports in the clear; every other key is written,
+ * rotated or removed, never read back.
  */
 export function projectCredentialListOptions(projectId: string) {
   return queryOptions({

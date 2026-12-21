@@ -52,6 +52,7 @@ const (
 	FieldWorkspaceMcpServerConfig Field = "workspace_mcp_server.config"
 	FieldWorkspaceCredentialValue Field = "workspace_credential.value"
 	FieldProjectCredentialValue   Field = "project_credential.value"
+	FieldJenkinsConnectionToken   Field = "workspace_jenkins_connection.token"
 	FieldTaskRuntimeMcpOverlay    Field = "agent_task_queue.runtime_mcp_overlay"
 )
 

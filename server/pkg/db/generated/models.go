@@ -1827,6 +1827,15 @@ type ProjectFolder struct {
 	UpdatedAt   pgtype.Timestamptz `json:"updated_at"`
 }
 
+type ProjectJenkinsBinding struct {
+	ProjectID    pgtype.UUID        `json:"project_id"`
+	WorkspaceID  pgtype.UUID        `json:"workspace_id"`
+	ConnectionID pgtype.UUID        `json:"connection_id"`
+	Job          string             `json:"job"`
+	CreatedAt    pgtype.Timestamptz `json:"created_at"`
+	UpdatedAt    pgtype.Timestamptz `json:"updated_at"`
+}
+
 type ProjectMember struct {
 	WorkspaceID pgtype.UUID        `json:"workspace_id"`
 	ProjectID   pgtype.UUID        `json:"project_id"`
@@ -2432,6 +2441,20 @@ type WorkspaceInvitation struct {
 	UpdatedAt     pgtype.Timestamptz `json:"updated_at"`
 	ExpiresAt     pgtype.Timestamptz `json:"expires_at"`
 	ProjectIds    []pgtype.UUID      `json:"project_ids"`
+}
+
+type WorkspaceJenkinsConnection struct {
+	ID          pgtype.UUID `json:"id"`
+	WorkspaceID pgtype.UUID `json:"workspace_id"`
+	Name        string      `json:"name"`
+	Url         string      `json:"url"`
+	Username    string      `json:"username"`
+	// Plaintext API token while writes are unsealed; an inert empty string once token_sealed is authoritative.
+	Token string `json:"token"`
+	// AES-256-GCM sealed token (agentsecret v1, field workspace_jenkins_connection.token). Authoritative when non-NULL.
+	TokenSealed []byte             `json:"token_sealed"`
+	CreatedAt   pgtype.Timestamptz `json:"created_at"`
+	UpdatedAt   pgtype.Timestamptz `json:"updated_at"`
 }
 
 type WorkspaceMcpServer struct {

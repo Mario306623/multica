@@ -12,10 +12,10 @@ import (
 )
 
 // Project credentials decide whether a workflow step builds, so the tests here
-// care about three things above all: a value never travels back out, only a
-// workspace owner/admin acting as a human can read or rotate one, and a claim
-// on the project either carries the project's own variables or fails — never
-// silently runs without them.
+// care about three things above all: a key outside the readable set never
+// travels back out, only a workspace owner/admin acting as a human can read or
+// rotate one, and a claim on the project either carries the project's own
+// variables or fails — never silently runs without them.
 
 const projectCredentialTestPrefix = "PC_TEST_"
 
@@ -122,9 +122,61 @@ func TestProjectCredentials_ListHidesValuesAndSealsAtRest(t *testing.T) {
 		if !credential.HasValue {
 			t.Error("has_value must be true for a stored credential")
 		}
+		if credential.Value != "" {
+			t.Errorf("list carries the value of a key outside the readable set: %q", credential.Value)
+		}
 	}
 	if !found {
 		t.Fatalf("list does not contain %s: %+v", key, list.Credentials)
+	}
+}
+
+// The list reports the build target in the clear so an admin can check it
+// without retyping it, and nothing else: the API token keeps its value sealed.
+func TestProjectCredentials_ListReturnsReadableKeysOnly(t *testing.T) {
+	if testHandler == nil {
+		t.Skip("database not available")
+	}
+	enableAgentSecretsForTest(t, 0x24)
+
+	projectID := createProjectCredentialTestProject(t, "Project credential readable keys")
+	const (
+		urlKey, urlValue     = "JENKINS_URL", "https://jenkins.example.com"
+		tokenKey, tokenValue = "JENKINS_API_TOKEN", "jenkins-token-0002"
+	)
+	for _, seed := range []struct{ key, value string }{
+		{urlKey, urlValue},
+		{tokenKey, tokenValue},
+	} {
+		if w := putProjectCredential(t, testUserID, projectID, seed.key, seed.value); w.Code != http.StatusOK {
+			t.Fatalf("seed %s: expected 200, got %d: %s", seed.key, w.Code, w.Body.String())
+		}
+	}
+
+	w := httptest.NewRecorder()
+	testHandler.ListProjectCredentials(w, projectCredentialRequest(
+		testUserID, http.MethodGet, "/api/projects/"+projectID+"/credentials", nil,
+		"id", projectID))
+	if w.Code != http.StatusOK {
+		t.Fatalf("list: expected 200, got %d: %s", w.Code, w.Body.String())
+	}
+	if strings.Contains(w.Body.String(), tokenValue) {
+		t.Fatalf("list response must not carry the token: %s", w.Body.String())
+	}
+
+	var list ProjectCredentialListResponse
+	if err := json.Unmarshal(w.Body.Bytes(), &list); err != nil {
+		t.Fatalf("decode list: %v", err)
+	}
+	values := map[string]string{}
+	for _, credential := range list.Credentials {
+		values[credential.Key] = credential.Value
+	}
+	if got := values[urlKey]; got != urlValue {
+		t.Errorf("list %s = %q; want the stored value %q", urlKey, got, urlValue)
+	}
+	if got := values[tokenKey]; got != "" {
+		t.Errorf("list %s = %q; want no value", tokenKey, got)
 	}
 }
 

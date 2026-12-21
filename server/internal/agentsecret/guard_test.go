@@ -21,6 +21,7 @@ var guardedRowFields = map[string][]string{
 	"WorkspaceMcpServer":            {"Config", "ConfigSealed"},
 	"WorkspaceCredential":           {"Value", "ValueSealed"},
 	"ProjectCredential":             {"Value", "ValueSealed"},
+	"WorkspaceJenkinsConnection":    {"Token", "TokenSealed"},
 	"ListAgentMcpServersRow":        {"Config", "ConfigSealed"},
 	"ListEnabledAgentMcpServersRow": {"Config", "ConfigSealed"},
 }
@@ -35,6 +36,8 @@ var guardedParamFields = map[string][]string{
 	"UpdateWorkspaceMcpServerParams":  {"Config", "ConfigSealed"},
 	"UpsertWorkspaceCredentialParams": {"Value", "ValueSealed"},
 	"UpsertProjectCredentialParams":   {"Value", "ValueSealed"},
+	"CreateJenkinsConnectionParams":   {"Token", "TokenSealed"},
+	"SetJenkinsConnectionTokenParams": {"Token", "TokenSealed"},
 }
 
 const codecHelpersFile = "internal/handler/agent_secrets.go"
@@ -46,6 +49,7 @@ var paramWriterFiles = map[string]bool{
 	"internal/handler/workspace_mcp_api.go":     true,
 	"internal/handler/workspace_credentials.go": true,
 	"internal/handler/project_credentials.go":   true,
+	"internal/handler/workspace_jenkins.go":     true,
 }
 
 func allowedAccess(file, typeName string) bool {

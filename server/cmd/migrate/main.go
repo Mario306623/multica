@@ -141,6 +141,10 @@ var pgBigmOperatorClass = extensionOperatorClass{
 // interrupted build would otherwise leave a permanently unusable index.
 var concurrentIndexCleanups = map[string]string{
 	"785_project_credential_pkey_index":                         "project_credential_pkey_idx",
+	"794_project_jenkins_binding_connection_index":              "idx_project_jenkins_binding_connection",
+	"792_project_jenkins_binding_pkey_index":                    "project_jenkins_binding_pkey_idx",
+	"790_workspace_jenkins_connection_name_index":               "uq_workspace_jenkins_connection_name",
+	"788_workspace_jenkins_connection_pkey_index":               "workspace_jenkins_connection_pkey_idx",
 	"782_workspace_credential_pkey_index":                       "workspace_credential_pkey_idx",
 	"758_verification_code_lockout_email_idx":                   "uq_verification_code_lockout_email",
 	"753_agent_task_queue_doc_idx":                              "idx_agent_task_queue_doc",

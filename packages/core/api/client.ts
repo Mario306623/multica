@@ -649,6 +649,14 @@ import {
   type WorkspaceCredential,
   type WorkspaceCredentialValue,
   type ProjectCredential,
+  JenkinsConnectionSchema,
+  JenkinsConnectionListResponseSchema,
+  JenkinsJobListResponseSchema,
+  ProjectJenkinsBindingResponseSchema,
+  EMPTY_JENKINS_CONNECTIONS,
+  type JenkinsConnection,
+  type JenkinsConnectionInput,
+  type ProjectJenkinsBinding,
   type IssueView,
   type IssueViewPreference,
   type CreateIssueViewRequest,
@@ -2856,10 +2864,11 @@ export class ApiClient {
 
   // Project credentials — environment variables a workspace admin stores for
   // one project, layered over the agent's own environment on every run of that
-  // project's issues. They are write-only: the list reports whether a value
-  // exists and there is no reveal endpoint, so a rotated value can never be
-  // read back. A malformed list falls back to empty so an unreadable response
-  // can never make the UI claim credentials it cannot render.
+  // project's issues. The list reports whether a value exists and carries the
+  // value itself only for the keys the server reports in the clear; a rotated
+  // value of any other key can never be read back. A malformed list falls back
+  // to empty so an unreadable response can never make the UI claim credentials
+  // it cannot render.
 
   async listProjectCredentials(projectId: string): Promise<ProjectCredential[]> {
     const raw = await this.fetch<unknown>(`/api/projects/${projectId}/credentials`);
@@ -2884,7 +2893,7 @@ export class ApiClient {
     return parseWithFallback<ProjectCredential>(
       raw,
       ProjectCredentialSchema,
-      { key, has_value: true, updated_at: "" },
+      { key, has_value: true, value: "", updated_at: "" },
       { endpoint: "PUT /api/projects/:id/credentials/:key" },
     );
   }
@@ -2894,6 +2903,129 @@ export class ApiClient {
       `/api/projects/${projectId}/credentials/${encodeURIComponent(key)}`,
       { method: "DELETE" },
     );
+  }
+
+  // Workspace Jenkins connections — one Jenkins instance a workspace stores
+  // once, so a project binds to it instead of keeping its own credential. The
+  // list never carries the API token: `has_token` only says whether one is
+  // stored, and the job list endpoint spends the token server-side. A
+  // malformed list falls back to empty so an unreadable response can never make
+  // the UI claim connections it cannot render.
+
+  async listJenkinsConnections(wsId: string): Promise<JenkinsConnection[]> {
+    const raw = await this.fetch<unknown>(`/api/workspaces/${wsId}/jenkins/connections`);
+    const parsed = parseWithFallback(
+      raw,
+      JenkinsConnectionListResponseSchema,
+      { connections: EMPTY_JENKINS_CONNECTIONS },
+      { endpoint: "GET /api/workspaces/:id/jenkins/connections" },
+    );
+    return parsed.connections;
+  }
+
+  async createJenkinsConnection(
+    wsId: string,
+    input: JenkinsConnectionInput,
+  ): Promise<JenkinsConnection> {
+    const raw = await this.fetch<unknown>(`/api/workspaces/${wsId}/jenkins/connections`, {
+      method: "POST",
+      body: JSON.stringify(input),
+    });
+    return parseWithFallback<JenkinsConnection>(
+      raw,
+      JenkinsConnectionSchema,
+      {
+        id: "",
+        name: input.name,
+        url: input.url,
+        username: input.username,
+        has_token: true,
+        projects: 0,
+        updated_at: "",
+      },
+      { endpoint: "POST /api/workspaces/:id/jenkins/connections" },
+    );
+  }
+
+  async updateJenkinsConnection(
+    wsId: string,
+    connectionId: string,
+    input: JenkinsConnectionInput,
+  ): Promise<JenkinsConnection> {
+    const raw = await this.fetch<unknown>(
+      `/api/workspaces/${wsId}/jenkins/connections/${connectionId}`,
+      { method: "PUT", body: JSON.stringify(input) },
+    );
+    return parseWithFallback<JenkinsConnection>(
+      raw,
+      JenkinsConnectionSchema,
+      {
+        id: connectionId,
+        name: input.name,
+        url: input.url,
+        username: input.username,
+        has_token: true,
+        projects: 0,
+        updated_at: "",
+      },
+      { endpoint: "PUT /api/workspaces/:id/jenkins/connections/:connectionId" },
+    );
+  }
+
+  async deleteJenkinsConnection(wsId: string, connectionId: string): Promise<void> {
+    await this.fetch<void>(`/api/workspaces/${wsId}/jenkins/connections/${connectionId}`, {
+      method: "DELETE",
+    });
+  }
+
+  /** The jobs one connection can build, as Jenkins full names ("folder/job"). */
+  async listJenkinsConnectionJobs(wsId: string, connectionId: string): Promise<string[]> {
+    const raw = await this.fetch<unknown>(
+      `/api/workspaces/${wsId}/jenkins/connections/${connectionId}/jobs`,
+    );
+    const parsed = parseWithFallback(
+      raw,
+      JenkinsJobListResponseSchema,
+      { jobs: [] },
+      { endpoint: "GET /api/workspaces/:id/jenkins/connections/:connectionId/jobs" },
+    );
+    return parsed.jobs;
+  }
+
+  // A project's build target: the connection it builds through and the job it
+  // builds. `null` means the project builds nothing through a connection.
+
+  async getProjectJenkinsBinding(projectId: string): Promise<ProjectJenkinsBinding | null> {
+    const raw = await this.fetch<unknown>(`/api/projects/${projectId}/jenkins`);
+    const parsed = parseWithFallback(
+      raw,
+      ProjectJenkinsBindingResponseSchema,
+      { binding: null },
+      { endpoint: "GET /api/projects/:id/jenkins" },
+    );
+    return parsed.binding;
+  }
+
+  async putProjectJenkinsBinding(
+    projectId: string,
+    connectionId: string,
+    job: string,
+  ): Promise<ProjectJenkinsBinding | null> {
+    const raw = await this.fetch<unknown>(`/api/projects/${projectId}/jenkins`, {
+      method: "PUT",
+      body: JSON.stringify({ connection_id: connectionId, job }),
+    });
+    const parsed = parseWithFallback(
+      raw,
+      ProjectJenkinsBindingResponseSchema,
+      { binding: { connection_id: connectionId, connection_name: "", job, updated_at: "" } },
+      { endpoint: "PUT /api/projects/:id/jenkins" },
+    );
+    return parsed.binding;
+  }
+
+  async deleteProjectJenkinsBinding(projectId: string): Promise<void> {
+    await this.fetch<void>(`/api/projects/${projectId}/jenkins`, { method: "DELETE" });
   }
 
   async getWorkspaceSubscriptionPrices(): Promise<WorkspaceSubscriptionPrices | null> {

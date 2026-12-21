@@ -8,10 +8,20 @@ import { I18nProvider } from "@multica/core/i18n/react";
 import enCommon from "../../locales/en/common.json";
 import enProjects from "../../locales/en/projects.json";
 
-type CredentialRow = { key: string; has_value: boolean; updated_at: string };
+type CredentialRow = {
+  key: string;
+  has_value: boolean;
+  value: string;
+  updated_at: string;
+};
 
 const data = vi.hoisted(() => ({
-  rows: [] as Array<{ key: string; has_value: boolean; updated_at: string }>,
+  rows: [] as Array<{
+    key: string;
+    has_value: boolean;
+    value: string;
+    updated_at: string;
+  }>,
   isLoading: false,
   isError: false,
   role: "owner" as "owner" | "admin" | "member",
@@ -61,8 +71,21 @@ function Wrapper({ children }: { children: ReactNode }) {
 
 const ALL_KEYS = ["JENKINS_URL", "JENKINS_JOB", "JENKINS_USER", "JENKINS_API_TOKEN"];
 
+// The server reports the build target in the clear and keeps the token sealed,
+// so a stored row carries a value for the first three keys only.
+const STORED_VALUES: Record<string, string> = {
+  JENKINS_URL: "https://jenkins.example.com",
+  JENKINS_JOB: "portal-gray",
+  JENKINS_USER: "ci",
+};
+
 function storedRow(key: string): CredentialRow {
-  return { key, has_value: true, updated_at: "2026-12-18T00:00:00Z" };
+  return {
+    key,
+    has_value: true,
+    value: STORED_VALUES[key] ?? "",
+    updated_at: "2026-12-18T00:00:00Z",
+  };
 }
 
 function renderSection() {
@@ -129,13 +152,16 @@ describe("ProjectCredentialsSection", () => {
     );
   });
 
-  it("keeps a stored group masked and replaces only what is typed again", async () => {
+  it("shows a stored build target, keeps the token masked and replaces only what is typed again", async () => {
     const user = userEvent.setup();
     data.rows = ALL_KEYS.map(storedRow);
     renderSection();
 
     expect(screen.getByText("Stored")).toBeInTheDocument();
-    expect(screen.getAllByDisplayValue("••••••••")).toHaveLength(4);
+    expect(screen.getByDisplayValue("https://jenkins.example.com")).toBeInTheDocument();
+    expect(screen.getByDisplayValue("portal-gray")).toBeInTheDocument();
+    expect(screen.getByDisplayValue("ci")).toBeInTheDocument();
+    expect(screen.getAllByDisplayValue("••••••••")).toHaveLength(1);
     expect(screen.queryByRole("button", { name: "Save" })).toBeNull();
 
     await user.click(screen.getByRole("button", { name: "Replace values" }));
@@ -149,6 +175,13 @@ describe("ProjectCredentialsSection", () => {
     });
   });
 
+  it("masks a stored key the server does not report in the clear", () => {
+    data.rows = ALL_KEYS.map((key) => ({ ...storedRow(key), value: "" }));
+    renderSection();
+
+    expect(screen.getAllByDisplayValue("••••••••")).toHaveLength(4);
+  });
+
   it("cancels a replacement without writing", async () => {
     const user = userEvent.setup();
     data.rows = ALL_KEYS.map(storedRow);
@@ -159,7 +192,8 @@ describe("ProjectCredentialsSection", () => {
     await user.click(screen.getByRole("button", { name: "Cancel" }));
 
     expect(mockUpsert).not.toHaveBeenCalled();
-    expect(screen.getAllByDisplayValue("••••••••")).toHaveLength(4);
+    expect(screen.getAllByDisplayValue("••••••••")).toHaveLength(1);
+    expect(screen.getByDisplayValue("ci")).toBeInTheDocument();
   });
 
   it("clears every stored key", async () => {

@@ -706,6 +706,12 @@ DELETE FROM vcs_pull_request WHERE vcs_pull_request.workspace_id = $1;
 WITH deleted_github_installations AS (
     DELETE FROM github_installation
     WHERE github_installation.workspace_id = $1
+),
+-- Jenkins connections are workspace-wide credentials a project binds to; the
+-- bindings themselves are cleared with the projects.
+deleted_jenkins_connections AS (
+    DELETE FROM workspace_jenkins_connection
+    WHERE workspace_jenkins_connection.workspace_id = $1
 )
 DELETE FROM vcs_connection WHERE vcs_connection.workspace_id = $1;
 
@@ -795,6 +801,9 @@ deleted_project_folders AS (
 ),
 deleted_project_credentials AS (
     DELETE FROM project_credential WHERE project_credential.workspace_id = $1
+),
+deleted_project_jenkins_bindings AS (
+    DELETE FROM project_jenkins_binding WHERE project_jenkins_binding.workspace_id = $1
 )
 DELETE FROM project WHERE project.workspace_id = $1;
 

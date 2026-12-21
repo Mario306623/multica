@@ -1,0 +1,1 @@
+DROP INDEX CONCURRENTLY IF EXISTS uq_workspace_jenkins_connection_name;

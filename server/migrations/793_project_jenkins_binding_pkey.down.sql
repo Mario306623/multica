@@ -1,0 +1,1 @@
+ALTER TABLE project_jenkins_binding DROP CONSTRAINT IF EXISTS project_jenkins_binding_pkey;

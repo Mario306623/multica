@@ -1,0 +1,1 @@
+ALTER TABLE project_jenkins_binding ADD CONSTRAINT project_jenkins_binding_pkey PRIMARY KEY USING INDEX project_jenkins_binding_pkey_idx;
