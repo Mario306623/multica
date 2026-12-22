@@ -1930,6 +1930,11 @@ func NewRouterWithOptions(pool *pgxpool.Pool, hub *realtime.Hub, bus *events.Bus
 		r.Post("/api/auth/refresh", h.RefreshSession)
 		r.Post("/api/upload-file", h.UploadFile)
 		r.Post("/api/feedback", h.CreateFeedback)
+		// GitLab REST calls an agent run makes with a workspace's per-repository
+		// token. The token never leaves the server: the handler resolves the
+		// repository from the project path, forwards only the endpoints on its
+		// allowlist, and refuses every other caller and path.
+		r.Handle("/api/agent/gitlab/*", http.HandlerFunc(h.AgentGitLabProxy))
 		r.With(handler.RequireHumanActor).Post("/api/client-usage", h.UpsertClientUsage)
 
 		// Note (MUL-4309): the generic OpenAI-compatible passthrough endpoints

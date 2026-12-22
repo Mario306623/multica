@@ -98,7 +98,31 @@ git 在 clone、fetch 和 push 某个仓库时，使用为该仓库保存的 tok
 
 值在数据库中加密存储，不会出现在列表里。查看某个值是一次单独的请求，服务端会把它记入活动日志。
 
-`GITLAB_TOKEN` 不再是工作区凭据，因此仍然声明它的指令不会再启动运行。请删除该声明，只做 clone、fetch 或 push 的运行无需声明；如果运行需要直接调用 GitLab API，可以换一个名称保存它的 token。
+`GITLAB_TOKEN` 不再是工作区凭据，因此仍然声明它的指令不会再启动运行。请删除该声明：只做 clone、fetch 或 push 的运行无需声明，需要调用 GitLab API 的运行改走下面的代理。
+
+## 调用 GitLab API
+
+需要调用 GitLab REST API 的运行（创建合并请求、合并、读取分支）不直接访问 GitLab，而是调用工作区自己的代理，因此 token 永远不会进入智能体进程：
+
+```
+curl -sS -H "Authorization: Bearer $MULTICA_TOKEN" \
+  "$MULTICA_SERVER_URL/api/agent/gitlab/api/v4/projects/$PROJECT_PATH/merge_requests"
+```
+
+`$PROJECT_PATH` 是从仓库地址取出的仓库路径，并做 URL 编码：`chengdu/portal2.0` 写成 `chengdu%2Fportal2.0`。服务端读出项目路径，找到工作区里路径与之匹配的仓库，用为该仓库保存的 token 完成认证并转发。只有智能体运行可以调用该代理，且只放行以下端点：
+
+```
+GET   /api/v4/projects/{project}/merge_requests
+POST  /api/v4/projects/{project}/merge_requests
+GET   /api/v4/projects/{project}/merge_requests/{iid}
+PUT   /api/v4/projects/{project}/merge_requests/{iid}
+PUT   /api/v4/projects/{project}/merge_requests/{iid}/merge
+POST  /api/v4/projects/{project}/repository/commits
+GET   /api/v4/projects/{project}/repository/compare
+GET   /api/v4/projects/{project}/repository/branches/{branch}
+```
+
+其余端点一律拒绝，工作区没有为该项目保存 token 时同样拒绝；每一次被转发的调用都会记入活动日志。
 
 ## 在线、离线和工作状态
 

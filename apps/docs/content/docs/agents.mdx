@@ -98,7 +98,31 @@ Git authenticates every clone, fetch and push of a repository with the token sav
 
 Values are encrypted at rest and never appear in the list. Showing one is a separate request, and the server records it in the activity log.
 
-`GITLAB_TOKEN` is no longer a workspace credential, so instructions that still declare it no longer start a run. Remove the declaration — a run that only clones, fetches or pushes needs none — or store the token under another name when the run calls the GitLab API itself.
+`GITLAB_TOKEN` is no longer a workspace credential, so instructions that still declare it no longer start a run. Remove the declaration — a run that only clones, fetches or pushes needs none, and a run that calls the GitLab API goes through the proxy below.
+
+## GitLab API calls
+
+A run that has to call the GitLab REST API — open a merge request, merge one, read a branch — calls the workspace's own proxy rather than GitLab directly, so no token ever reaches the agent process:
+
+```
+curl -sS -H "Authorization: Bearer $MULTICA_TOKEN" \
+  "$MULTICA_SERVER_URL/api/agent/gitlab/api/v4/projects/$PROJECT_PATH/merge_requests"
+```
+
+`$PROJECT_PATH` is the repository path taken from the repository URL, URL-encoded: `chengdu/portal2.0` becomes `chengdu%2Fportal2.0`. The server reads the project path, finds the workspace repository that path names, authenticates the call with the token saved for that repository, and forwards it. Only an agent run can call the proxy, and only these endpoints:
+
+```
+GET   /api/v4/projects/{project}/merge_requests
+POST  /api/v4/projects/{project}/merge_requests
+GET   /api/v4/projects/{project}/merge_requests/{iid}
+PUT   /api/v4/projects/{project}/merge_requests/{iid}
+PUT   /api/v4/projects/{project}/merge_requests/{iid}/merge
+POST  /api/v4/projects/{project}/repository/commits
+GET   /api/v4/projects/{project}/repository/compare
+GET   /api/v4/projects/{project}/repository/branches/{branch}
+```
+
+Any other endpoint is refused, so is a project the workspace stores no token for, and every forwarded call is recorded in the activity log.
 
 ## Online, offline, and workload status
 
