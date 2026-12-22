@@ -373,4 +373,76 @@ describe("AvatarUploadControl", () => {
     await waitFor(() => expect(toastSuccess).toHaveBeenCalledWith("Avatar updated"));
     expect(screen.queryByRole("button", { name: "generate" })).not.toBeInTheDocument();
   });
+
+  // The default grid is opt-in, like emoji: without the handler the control
+  // keeps its click-straight-to-upload shape and offers no preset section.
+  it("offers the default avatar grid only where it is enabled", async () => {
+    const { unmount } = renderWithI18n(
+      <AvatarUploadControl
+        variant="user"
+        value={null}
+        onUploaded={vi.fn()}
+        onEmojiSelected={vi.fn()}
+      />,
+    );
+    openPicker();
+    expect(await screen.findByRole("button", { name: "Upload image" })).toBeInTheDocument();
+    expect(screen.queryByText("Default avatars")).not.toBeInTheDocument();
+    unmount();
+
+    renderWithI18n(
+      <AvatarUploadControl
+        variant="user"
+        value={null}
+        onUploaded={vi.fn()}
+        onDefaultSelected={vi.fn()}
+      />,
+    );
+    openPicker();
+    expect(await screen.findByText("Default avatars")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "rimo" })).toBeInTheDocument();
+  });
+
+  // Same contract as emoji: the caller stores the value straight into
+  // `avatar_url`, so the control must emit the `default:` marker, not the id.
+  it("emits the default marker value the server stores", async () => {
+    const onDefaultSelected = vi.fn();
+    renderWithI18n(
+      <AvatarUploadControl
+        variant="user"
+        value={null}
+        onUploaded={vi.fn()}
+        onDefaultSelected={onDefaultSelected}
+      />,
+    );
+
+    openPicker();
+    fireEvent.click(await screen.findByRole("button", { name: "rimo" }));
+
+    await waitFor(() =>
+      expect(onDefaultSelected).toHaveBeenCalledWith("default:rimo"),
+    );
+  });
+
+  it("marks the current default avatar as selected", async () => {
+    renderWithI18n(
+      <AvatarUploadControl
+        variant="user"
+        value="default:mika"
+        onUploaded={vi.fn()}
+        onDefaultSelected={vi.fn()}
+      />,
+    );
+
+    openPicker();
+
+    expect(await screen.findByRole("button", { name: "mika" })).toHaveAttribute(
+      "aria-pressed",
+      "true",
+    );
+    expect(screen.getByRole("button", { name: "rimo" })).toHaveAttribute(
+      "aria-pressed",
+      "false",
+    );
+  });
 });

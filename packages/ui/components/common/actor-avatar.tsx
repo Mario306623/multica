@@ -9,6 +9,7 @@ import {
   type AvatarSize,
 } from "@multica/ui/lib/avatar-size";
 import { parseAvatarEmoji } from "@multica/ui/lib/avatar-emoji";
+import { getDefaultAvatarDataUri, parseAvatarDefault } from "@multica/ui/lib/default-avatars";
 import { MulticaIcon } from "./multica-icon";
 
 interface ActorAvatarProps {
@@ -40,7 +41,18 @@ function ActorAvatar({
   const diameter = `var(--avatar-slot-size, ${AVATAR_SIZE_PX[size]}px)`;
   const scaled = (ratio: number) => `calc(${diameter} * ${ratio})`;
   const emoji = parseAvatarEmoji(avatarUrl);
-  const showsSystemMark = isSystem && !emoji && (!avatarUrl || imgError);
+  // A `default:<id>` avatar renders through the image path as an inline SVG
+  // data URI, so it takes the theme's avatar shape like an uploaded file.
+  const defaultId = parseAvatarDefault(avatarUrl);
+  const defaultSrc = defaultId ? getDefaultAvatarDataUri(defaultId) : null;
+  // A `default:` value never loads as a raw URL: when its id is unknown the
+  // image source stays null and the avatar falls back to initials.
+  const imageSrc = defaultId
+    ? defaultSrc
+    : avatarUrl && !emoji
+      ? avatarUrl
+      : null;
+  const showsSystemMark = isSystem && !emoji && !defaultSrc && (!avatarUrl || imgError);
 
   useEffect(() => {
     setImgError(false);
@@ -61,7 +73,7 @@ function ActorAvatar({
         // colour keeps it whole when a theme squares the avatar.
         showsSystemMark
           ? "bg-multica-ink dark:bg-multica-paper"
-          : (!avatarUrl || emoji || imgError) && "bg-muted text-muted-foreground",
+          : (!imageSrc || emoji || imgError) && "bg-muted text-muted-foreground",
         className,
         // rounded-avatar stays last so a call-site `className` can never
         // override the shape — it is the theme's choice, not a per-site one.
@@ -78,9 +90,9 @@ function ActorAvatar({
         >
           {emoji}
         </span>
-      ) : avatarUrl && !imgError ? (
+      ) : imageSrc && !imgError ? (
         <img
-          src={avatarUrl}
+          src={imageSrc}
           alt={name}
           className="h-full w-full object-cover"
           onError={() => setImgError(true)}

@@ -125,6 +125,18 @@ export function AccountTab() {
                     );
                   }
                 }}
+                onDefaultSelected={async (value) => {
+                  try {
+                    const updated = await api.updateMe({ avatar_url: value });
+                    setUser(updated);
+                  } catch (error) {
+                    toast.error(
+                      error instanceof Error
+                        ? error.message
+                        : t(($) => $.account.toast_avatar_failed),
+                    );
+                  }
+                }}
               />
             </div>
           </SettingsRow>

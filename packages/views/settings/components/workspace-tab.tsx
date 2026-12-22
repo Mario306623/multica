@@ -99,6 +99,26 @@ export function WorkspaceTab() {
   const navigation = useNavigation();
   const hasOnboarded = useHasOnboarded();
 
+  // Shared by image upload and default-avatar pick: both persist an
+  // `avatar_url` and reconcile the workspace list cache from the response.
+  const persistWorkspaceLogo = async (url: string) => {
+    if (!workspace) return;
+    try {
+      const updated = await api.updateWorkspace(workspace.id, {
+        avatar_url: url,
+      });
+      qc.setQueryData(workspaceKeys.list(), (old: Workspace[] | undefined) =>
+        old?.map((ws) => (ws.id === updated.id ? updated : ws)),
+      );
+    } catch (error) {
+      toast.error(
+        error instanceof Error
+          ? error.message
+          : t(($) => $.workspace.toast_logo_failed),
+      );
+    }
+  };
+
   /**
    * Send the user to a safe URL, computed from the current cached workspace
    * list minus the workspace that's going away.
@@ -343,24 +363,8 @@ export function WorkspaceTab() {
                 disabled={!canManageWorkspace}
                 textIconEnabled
                 ariaLabel={t(($) => $.workspace.change_logo_aria)}
-                onUploaded={async (url) => {
-                  try {
-                    const updated = await api.updateWorkspace(workspace.id, {
-                      avatar_url: url,
-                    });
-                    qc.setQueryData(
-                      workspaceKeys.list(),
-                      (old: Workspace[] | undefined) =>
-                        old?.map((ws) => (ws.id === updated.id ? updated : ws)),
-                    );
-                  } catch (error) {
-                    toast.error(
-                      error instanceof Error
-                        ? error.message
-                        : t(($) => $.workspace.toast_logo_failed),
-                    );
-                  }
-                }}
+                onUploaded={persistWorkspaceLogo}
+                onDefaultSelected={persistWorkspaceLogo}
               />
             </div>
           </SettingsRow>

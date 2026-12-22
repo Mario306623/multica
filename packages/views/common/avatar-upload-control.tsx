@@ -12,6 +12,13 @@ import {
   parseAvatarEmoji,
 } from "@multica/ui/lib/avatar-emoji";
 import {
+  DEFAULT_AVATAR_IDS,
+  formatAvatarDefault,
+  getDefaultAvatarDataUri,
+  parseAvatarDefault,
+  type DefaultAvatarId,
+} from "@multica/ui/lib/default-avatars";
+import {
   Popover,
   PopoverContent,
   PopoverTrigger,
@@ -60,6 +67,14 @@ interface AvatarUploadControlProps {
    * way. Omit it and the control keeps its click-straight-to-upload behavior.
    */
   onEmojiSelected?: (value: string) => void | Promise<unknown>;
+  /**
+   * When provided, the avatar offers a family of built-in default avatars as an
+   * alternative to an image or emoji: clicking it opens a menu with the preset
+   * grid plus the upload entry. Fires with the value to persist
+   * (`default:<id>`) — the same `avatar_url` shape as `onUploaded`, so the
+   * caller stores both the same way. Omit it and no default grid is offered.
+   */
+  onDefaultSelected?: (value: string) => void | Promise<unknown>;
   /**
    * Offers a "Text icon" entry next to the upload: 1–2 typed characters on a
    * preset color, drawn into a PNG and saved through the same upload +
@@ -151,6 +166,7 @@ export function AvatarUploadControl({
   disabled = false,
   onUploaded,
   onEmojiSelected,
+  onDefaultSelected,
   textIconEnabled = false,
   onClear,
   className,
@@ -170,12 +186,15 @@ export function AvatarUploadControl({
   const [textDialogOpen, setTextDialogOpen] = useState(false);
 
   const emoji = parseAvatarEmoji(value);
-  const resolved = value && !emoji ? resolvePublicFileUrl(value) : null;
+  const defaultId = parseAvatarDefault(value);
+  const resolved =
+    value && !emoji && !defaultId ? resolvePublicFileUrl(value) : null;
   const hasImage = !!resolved && !previewError;
-  const hasAvatar = !!emoji || hasImage;
+  const hasAvatar = !!emoji || !!defaultId || hasImage;
   const emojiEnabled = !!onEmojiSelected;
+  const defaultsEnabled = !!onDefaultSelected;
   // Any alternative to an image turns the click into a menu.
-  const menuEnabled = emojiEnabled || textIconEnabled;
+  const menuEnabled = emojiEnabled || textIconEnabled || defaultsEnabled;
 
   const openFileDialog = () => fileInputRef.current?.click();
 
@@ -259,6 +278,19 @@ export function AvatarUploadControl({
     }
   };
 
+  // Same busy/unmount contract as an emoji pick: the value swaps in place, so
+  // no success toast, and the caller owns any failure feedback.
+  const handleDefaultSelected = async (picked: DefaultAvatarId) => {
+    closePicker();
+    setPreviewError(false);
+    setBusy(true);
+    try {
+      await persistedByCaller(() => onDefaultSelected?.(formatAvatarDefault(picked)));
+    } finally {
+      setBusy(false);
+    }
+  };
+
   const avatarButton = (
     <button
       type="button"
@@ -287,6 +319,13 @@ export function AvatarUploadControl({
         >
           {emoji}
         </span>
+      ) : defaultId ? (
+        <img
+          src={getDefaultAvatarDataUri(defaultId) ?? undefined}
+          alt={name}
+          className="h-full w-full object-cover"
+          onError={() => setPreviewError(true)}
+        />
       ) : hasImage ? (
         <img
           src={resolved ?? undefined}
@@ -324,7 +363,11 @@ export function AvatarUploadControl({
             // laid out against the popover's own width.
             className={cn(
               "gap-0 p-0",
-              emojiSearchOpen ? "w-auto" : emojiEnabled ? "w-72" : "w-48",
+              emojiSearchOpen
+                ? "w-auto"
+                : emojiEnabled || defaultsEnabled
+                  ? "w-72"
+                  : "w-48",
             )}
           >
             {emojiSearchOpen ? (
@@ -365,6 +408,39 @@ export function AvatarUploadControl({
                     </button>
                   )}
                 </div>
+
+                {defaultsEnabled && (
+                  <>
+                    <Separator />
+
+                    <div className="p-1">
+                      <p className="px-1.5 py-1 text-caption font-medium text-muted-foreground">
+                        {t(($) => $.avatar_upload.default_label)}
+                      </p>
+                      <div className="grid grid-cols-6 gap-1">
+                        {DEFAULT_AVATAR_IDS.map((id) => (
+                          <button
+                            key={id}
+                            type="button"
+                            aria-label={id}
+                            aria-pressed={defaultId === id}
+                            onClick={() => handleDefaultSelected(id)}
+                            className={cn(
+                              "flex h-8 w-8 items-center justify-center overflow-hidden rounded-avatar outline-hidden transition-colors hover:ring-2 hover:ring-ring focus-visible:ring-2 focus-visible:ring-ring",
+                              defaultId === id && "ring-2 ring-ring",
+                            )}
+                          >
+                            <img
+                              src={getDefaultAvatarDataUri(id) ?? undefined}
+                              alt=""
+                              className="h-full w-full object-cover"
+                            />
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                  </>
+                )}
 
                 {emojiEnabled && (
                   <>

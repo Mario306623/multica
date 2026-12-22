@@ -135,6 +135,7 @@ export function AgentConfigurationPanel({
                 size={compact ? 52 : 56}
                 onUploaded={(url) => set("avatarUrl", url)}
                 onEmojiSelected={(value) => set("avatarUrl", value)}
+                onDefaultSelected={(value) => set("avatarUrl", value)}
                 onClear={() => set("avatarUrl", null)}
               />
             </div>

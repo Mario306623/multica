@@ -30,4 +30,25 @@ describe("ActorAvatar shape", () => {
     expect(avatar.classList).toContain("bg-multica-ink");
     expect(avatar.classList).not.toContain("bg-muted");
   });
+
+  // A `default:<id>` avatar renders as an inline SVG image so it takes the
+  // theme's shape like an upload, instead of falling back to initials.
+  it("renders a default avatar as an inline SVG image", () => {
+    const { container } = render(
+      <ActorAvatar name="Ada" initials="A" avatarUrl="default:rimo" />,
+    );
+    const img = container.querySelector("img")!;
+    const src = img.getAttribute("src") ?? "";
+    expect(src.startsWith("data:image/svg+xml,")).toBe(true);
+    // The SVG markup is URL-encoded into the data URI.
+    expect(src).toContain("%3Csvg");
+    expect(
+      avatarOf(<ActorAvatar name="Ada" initials="A" avatarUrl="default:rimo" />).classList,
+    ).not.toContain("bg-muted");
+  });
+
+  it("falls back to initials for an unknown default id", () => {
+    const avatar = avatarOf(<ActorAvatar name="Ada" initials="A" avatarUrl="default:nope" />);
+    expect(avatar.textContent).toBe("A");
+  });
 });

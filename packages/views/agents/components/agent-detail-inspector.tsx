@@ -215,6 +215,7 @@ export function AgentDetailInspector({
                     disabled={!canEdit}
                     onUploaded={(url) => update({ avatar_url: url })}
                     onEmojiSelected={(value) => update({ avatar_url: value })}
+                    onDefaultSelected={(value) => update({ avatar_url: value })}
                   />
                 </div>
               </SettingsRow>

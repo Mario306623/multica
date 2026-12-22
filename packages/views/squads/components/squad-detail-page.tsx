@@ -405,6 +405,7 @@ export function SquadDetailPage() {
                 name={squad.name}
                 size={48}
                 onUploaded={(url) => updateSquadMut.mutateAsync({ avatar_url: url })}
+                onDefaultSelected={(value) => updateSquadMut.mutateAsync({ avatar_url: value })}
               />
             ) : (
               <SquadAvatar squad={squad} size="identity" />

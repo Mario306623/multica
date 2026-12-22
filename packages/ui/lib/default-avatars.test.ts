@@ -1,0 +1,45 @@
+// @vitest-environment node
+
+import { describe, expect, it } from "vitest";
+import {
+  DEFAULT_AVATAR_IDS,
+  formatAvatarDefault,
+  getDefaultAvatarDataUri,
+  getDefaultAvatarSvg,
+  parseAvatarDefault,
+} from "./default-avatars";
+
+describe("default avatar markers", () => {
+  it("round-trips a known id through the marker format", () => {
+    expect(parseAvatarDefault(formatAvatarDefault("rimo"))).toBe("rimo");
+  });
+
+  it("ignores non-default values", () => {
+    expect(parseAvatarDefault("emoji:🦊")).toBeNull();
+    expect(parseAvatarDefault("/uploads/a.png")).toBeNull();
+    expect(parseAvatarDefault(null)).toBeNull();
+    expect(parseAvatarDefault(undefined)).toBeNull();
+    // A bare prefix with no id is not a usable avatar.
+    expect(parseAvatarDefault("default:")).toBeNull();
+  });
+
+  it("builds a data URI only for known ids", () => {
+    for (const id of DEFAULT_AVATAR_IDS) {
+      const uri = getDefaultAvatarDataUri(id);
+      expect(uri?.startsWith("data:image/svg+xml,")).toBe(true);
+    }
+    expect(getDefaultAvatarDataUri("nope")).toBeNull();
+    expect(getDefaultAvatarSvg("nope")).toBeNull();
+  });
+
+  it("produces valid, self-closing svg markup for every preset", () => {
+    for (const id of DEFAULT_AVATAR_IDS) {
+      const svg = getDefaultAvatarSvg(id)!;
+      expect(svg.startsWith('<svg xmlns="http://www.w3.org/2000/svg"')).toBe(true);
+      expect(svg.endsWith("</svg>")).toBe(true);
+      // Every cartoon face carries a background plate and a pair of eyes.
+      expect(svg).toContain('<rect width="64" height="64"');
+      expect(svg).toContain('fill="#3f3f46"><circle');
+    }
+  });
+});
