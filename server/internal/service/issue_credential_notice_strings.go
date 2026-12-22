@@ -9,11 +9,18 @@ package service
 // link labels the shortcut to the workspace's credentials, where the keys above
 // are stored. It is rendered as a Markdown link appended to the notice, never
 // formatted.
+//
+// retired is the same shape for a declared key the workspace store no longer
+// answers for at all, and retiredLink labels the shortcut to where that
+// credential lives now.
 type credentialNoticeCopy struct {
 	missing string
 	// list joins the declared credential keys.
 	list string
 	link string
+
+	retired     string
+	retiredLink string
 }
 
 func credentialNoticeCopyFor(locale string) credentialNoticeCopy {
@@ -30,10 +37,16 @@ var credentialNoticeCopies = map[string]credentialNoticeCopy{
 		missing: "No run started: the step's or the agent's instructions require the workspace credential %s, and this workspace stores no value for it. Add it under the workspace's credentials, then start the step again.",
 		list:    " and ",
 		link:    "Open the workspace credentials",
+
+		retired:     "No run started: the step's or the agent's instructions require the workspace credential %s, which the workspace no longer stores. Git now authenticates each repository with the token saved for that repository, so a run that only clones, fetches or pushes needs no declaration — remove it. A run that calls the GitLab API itself can store its token under another name.",
+		retiredLink: "Open the repository credentials",
 	},
 	"zh-Hans": {
 		missing: "未启动运行：步骤或智能体的指令需要工作区凭证 %s，但当前工作区尚未存储它的值。请在\"工作区设置 → 凭据\"中添加，然后重新开始该步骤。",
 		list:    "、",
 		link:    "去设置",
+
+		retired:     "未启动运行：步骤或智能体的指令需要工作区凭证 %s，而工作区已不再存储它。git 现在使用为每个仓库单独保存的 token 完成认证，只做 clone、fetch 或 push 的运行无需再声明，请删除该声明。需要直接调用 GitLab API 的运行，可以换一个名称保存它的 token。",
+		retiredLink: "去设置",
 	},
 }

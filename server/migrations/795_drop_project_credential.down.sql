@@ -1,0 +1,3 @@
+-- Intentionally empty. The stored project credentials went away with the table
+-- and nothing reads or writes project_credential any more, so a rollback must
+-- not recreate an unused table.

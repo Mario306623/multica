@@ -653,13 +653,13 @@
     "remove_failed_toast": "Could not remove the shared MCP server"
   },
   "credentials": {
-    "description": "Secrets shared by every agent run and repository checkout in this workspace.",
+    "description": "Secrets shared by every agent run in this workspace.",
     "section_title": "Stored credentials",
     "section_description": "Values are encrypted and never returned by this list. Showing a value is recorded in the activity log.",
     "add_action": "Add credential",
     "key_label": "Name",
     "value_label": "Value",
-    "key_placeholder": "GITLAB_TOKEN",
+    "key_placeholder": "API_TOKEN",
     "value_placeholder": "Paste the secret",
     "save_action": "Save",
     "cancel_action": "Cancel",
@@ -669,7 +669,7 @@
     "remove_action": "Delete",
     "no_value": "No value stored",
     "empty_title": "No credentials yet",
-    "empty_description": "Variables added here are injected into agent processes and the git commands used to check out repositories.",
+    "empty_description": "Variables added here are injected into every agent process in this workspace.",
     "reserved_note": "Names the agent runtime reserves, such as MULTICA_*, PATH, and HOME, are rejected.",
     "load_failed": "Couldn't load credentials",
     "key_required": "Enter a name.",
@@ -1525,7 +1525,30 @@
     "url_label": "Repository URL",
     "description_label": "Description",
     "duplicate": "This repository is already added.",
-    "actions_aria": "Actions for {{url}}"
+    "actions_aria": "Actions for {{url}}",
+    "credential": {
+      "menu_action": "Token",
+      "title": "Repository token",
+      "description": "Git authenticates every clone, fetch and push of this repository with this token.",
+      "stored": "Token saved",
+      "not_stored": "No token",
+      "value_label": "Token",
+      "value_placeholder": "Paste the token",
+      "value_required": "Enter a token.",
+      "value_too_long": "Tokens are limited to 8 KB.",
+      "save_action": "Save",
+      "cancel_action": "Cancel",
+      "close_action": "Close",
+      "replace_action": "Replace token",
+      "show_action": "Show token",
+      "hide_action": "Hide token",
+      "delete_action": "Delete token",
+      "saved_toast": "Token saved",
+      "removed_toast": "Token deleted",
+      "save_failed_toast": "Couldn't save the token",
+      "remove_failed_toast": "Couldn't delete the token",
+      "reveal_failed_toast": "Couldn't show the token"
+    }
   },
   "desktop": {
     "tabs": {

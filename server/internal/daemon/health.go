@@ -130,6 +130,11 @@ type activeRepoCheckoutTask struct {
 	AgentID     string
 	AgentName   string
 	WorkDir     string
+	// OriginatorName + OriginatorEmail are the human whose authority this run
+	// uses, taken from the token-bound task rather than the request. Empty when
+	// no human authorized the run.
+	OriginatorName  string
+	OriginatorEmail string
 }
 
 // registerActiveRepoCheckoutTask binds checkout identity to the active task.
@@ -576,6 +581,8 @@ func (d *Daemon) repoCheckoutHandler() http.HandlerFunc {
 			AgentName:           req.AgentName,
 			TaskID:              req.TaskID,
 			CoAuthoredByEnabled: d.workspaceCoAuthoredByEnabled(req.WorkspaceID),
+			OriginatorName:      activeTask.OriginatorName,
+			OriginatorEmail:     activeTask.OriginatorEmail,
 			IsolatedGitMetadata: req.CheckoutMode == repoCheckoutModeIsolated,
 			Fresh:               req.Fresh,
 		}

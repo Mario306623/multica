@@ -1,0 +1,1 @@
+ALTER TABLE workspace_repo_credential DROP CONSTRAINT IF EXISTS workspace_repo_credential_pkey;

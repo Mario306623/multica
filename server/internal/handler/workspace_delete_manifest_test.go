@@ -134,8 +134,8 @@ var workspaceDeletionManifest = map[string]workspaceDeleteAction{
 	"plugin_package_version":             workspaceDelete,
 	"plugin_package_file":                workspaceDelete,
 	"project":                            workspaceDelete,
-	"project_credential":                 workspaceDelete,
 	"project_folder":                     workspaceDelete,
+	"project_jenkins_binding":            workspaceDelete,
 	"project_member":                     workspaceDelete,
 	"project_subscriber":                 workspaceDelete,
 	"project_resource":                   workspaceDelete,
@@ -191,6 +191,7 @@ var workspaceDeletionManifest = map[string]workspaceDeleteAction{
 	"app_tool_class_override":            workspaceDelete,
 	"workspace":                          workspaceDelete,
 	"workspace_invitation":               workspaceDelete,
+	"workspace_jenkins_connection":       workspaceDelete,
 	"workspace_share_link":               workspaceDelete,
 }
 

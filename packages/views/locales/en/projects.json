@@ -223,28 +223,6 @@
     "toast_branches_updated": "Branches updated",
     "toast_branches_update_failed": "Couldn't update the branches"
   },
-  "credentials": {
-    "section_title": "Build credentials",
-    "section_description": "Every run on this project's issues starts with these Jenkins values. Store all four and the build step triggers a job; store none and it is skipped.",
-    "configured": "Stored",
-    "not_configured": "Not stored",
-    "url_label": "Jenkins URL",
-    "job_label": "Job name",
-    "user_label": "User",
-    "token_label": "API token",
-    "value_placeholder": "Type a new value",
-    "required": "Store all four values to save this project's build credentials.",
-    "value_too_long": "Use at most 8 KB per value.",
-    "save_action": "Save",
-    "cancel_action": "Cancel",
-    "edit_action": "Replace values",
-    "clear_action": "Clear",
-    "saved_toast": "Build credentials saved",
-    "save_failed_toast": "Couldn't save the build credentials",
-    "removed_toast": "Build credentials cleared",
-    "remove_failed_toast": "Couldn't clear the build credentials",
-    "load_failed": "Couldn't load the build credentials"
-  },
   "jenkins": {
     "section_title": "Build target",
     "section_description": "Pick a Jenkins connection from this workspace's settings and the job to build. Runs on this project's issues trigger that job.",

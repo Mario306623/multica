@@ -817,6 +817,12 @@ type WorktreeParams struct {
 	AgentName           string // for branch naming
 	TaskID              string // for branch naming uniqueness
 	CoAuthoredByEnabled bool   // install prepare-commit-msg hook for Co-authored-by trailer
+	// OriginatorName + OriginatorEmail identify the human whose authority this
+	// run uses. When both resolve to a usable identity, the prepare-commit-msg
+	// hook adds them as a Co-authored-by trailer on every commit the agent
+	// makes in this checkout. Empty for tasks no human authorized.
+	OriginatorName  string
+	OriginatorEmail string
 	// LockWaitTimeout bounds only the wait for another same-repository
 	// operation. Zero preserves the historical unbounded wait for internal and
 	// older callers; retry-aware HTTP checkout requests set a finite value.
@@ -1014,6 +1020,7 @@ func (c *Cache) CreateWorktreeContext(ctx context.Context, params WorktreeParams
 			return nil, fmt.Errorf("isolate checkout Git identity: %w", err)
 		}
 		c.applyCoAuthoredBySettingContext(ctx, worktreePath, params)
+		c.applyOriginatorCoAuthorContext(ctx, worktreePath, params)
 		if err := ctx.Err(); err != nil {
 			return nil, context.Cause(ctx)
 		}
@@ -1045,6 +1052,7 @@ func (c *Cache) CreateWorktreeContext(ctx context.Context, params WorktreeParams
 		// installed hook keeps appending the trailer to every commit even
 		// after the user toggles the setting off.
 		c.applyCoAuthoredBySettingContext(ctx, worktreePath, params)
+		c.applyOriginatorCoAuthorContext(ctx, worktreePath, params)
 		if err := ctx.Err(); err != nil {
 			return nil, context.Cause(ctx)
 		}
@@ -1074,6 +1082,7 @@ func (c *Cache) CreateWorktreeContext(ctx context.Context, params WorktreeParams
 	// See the existing-worktree branch above for why removal is required when
 	// the setting is disabled.
 	c.applyCoAuthoredBySettingContext(ctx, worktreePath, params)
+	c.applyOriginatorCoAuthorContext(ctx, worktreePath, params)
 	if err := ctx.Err(); err != nil {
 		return nil, context.Cause(ctx)
 	}
@@ -2242,7 +2251,9 @@ func (c *Cache) reconcileHookAt(hooksDir, workspaceID string, enabled bool) erro
 }
 
 // prepareCommitMsgHook builds the prepare-commit-msg hook script that appends
-// a Co-authored-by trailer for the Multica Agent to every commit message.
+// a Co-authored-by trailer for the Multica Agent to every commit message, plus
+// one for the human who authorized the run when the daemon recorded one for
+// this checkout.
 //
 // The script re-reads statePath on every commit instead of trusting its own
 // presence on disk: the hook is installed in the git common directory and
@@ -2250,6 +2261,11 @@ func (c *Cache) reconcileHookAt(hooksDir, workspaceID string, enabled bool) erro
 // checkout must still stop the trailer at the very next commit — including
 // commits the daemon never sees, and `git commit --no-verify`, which bypasses
 // pre-commit and commit-msg but not prepare-commit-msg.
+//
+// The originator is read from the checkout's own git directory for the same
+// reason: the hook is shared by every checkout of the repository, so a value
+// baked into it would attribute every later commit to whoever authorized the
+// task that installed it.
 //
 // A missing or unreadable state file keeps the trailer: the hook only exists
 // because a checkout ran with the setting enabled, so "no state recorded" must
@@ -2270,7 +2286,8 @@ fi
 	}
 	return `#!/bin/sh
 # multica:prepare-commit-msg:co-authored-by
-# Multica: add Co-authored-by trailer for the Multica Agent.
+# Multica: add Co-authored-by trailers for the Multica Agent and for the human
+# who authorized this run.
 # Installed by the Multica daemon. Do not edit — it will be overwritten.
 
 COMMIT_MSG_FILE="$1"
@@ -2284,12 +2301,24 @@ esac
 ` + gate + `TRAILER="Co-authored-by: multica-agent <github@multica.ai>"
 
 # Don't add if already present.
-if grep -qF "$TRAILER" "$COMMIT_MSG_FILE"; then
-  exit 0
+if ! grep -qF "$TRAILER" "$COMMIT_MSG_FILE"; then
+  # Use git interpret-trailers for proper formatting.
+  git interpret-trailers --in-place --trailer "$TRAILER" "$COMMIT_MSG_FILE"
 fi
 
-# Use git interpret-trailers for proper formatting.
-git interpret-trailers --in-place --trailer "$TRAILER" "$COMMIT_MSG_FILE"
+# The human who authorized this run, published per checkout by the daemon.
+ORIGINATOR_FILE="$(git rev-parse --absolute-git-dir 2>/dev/null)/` + originatorCoAuthorFile + `"
+if [ -f "$ORIGINATOR_FILE" ]; then
+  ORIGINATOR_TRAILER=""
+  read -r ORIGINATOR_TRAILER < "$ORIGINATOR_FILE" || true
+  case "$ORIGINATOR_TRAILER" in
+    "Co-authored-by: "*) ;;
+    *) ORIGINATOR_TRAILER="" ;;
+  esac
+  if [ -n "$ORIGINATOR_TRAILER" ] && ! grep -qF "$ORIGINATOR_TRAILER" "$COMMIT_MSG_FILE"; then
+    git interpret-trailers --in-place --trailer "$ORIGINATOR_TRAILER" "$COMMIT_MSG_FILE"
+  fi
+fi
 `
 }
 
@@ -2325,8 +2354,15 @@ func installCoAuthoredByHookContext(ctx context.Context, worktreePath, statePath
 // would be visible to a commit running at that moment as a half-written
 // script, and this path rewrites hooks in repos with checkouts live on them.
 func writeHookFile(hookPath, contents string) error {
-	dir := filepath.Dir(hookPath)
-	tmp, err := os.CreateTemp(dir, ".multica-hook-*")
+	return publishFileAtomically(hookPath, contents, 0o755)
+}
+
+// publishFileAtomically writes contents to path by rename, so a reader — a
+// commit running the hook, or the hook reading a per-checkout file — never
+// observes a half-written file.
+func publishFileAtomically(path, contents string, mode os.FileMode) error {
+	dir := filepath.Dir(path)
+	tmp, err := os.CreateTemp(dir, ".multica-publish-*")
 	if err != nil {
 		return err
 	}
@@ -2340,11 +2376,11 @@ func writeHookFile(hookPath, contents string) error {
 		os.Remove(tmpName)
 		return err
 	}
-	if err := os.Chmod(tmpName, 0o755); err != nil {
+	if err := os.Chmod(tmpName, mode); err != nil {
 		os.Remove(tmpName)
 		return err
 	}
-	if err := os.Rename(tmpName, hookPath); err != nil {
+	if err := os.Rename(tmpName, path); err != nil {
 		os.Remove(tmpName)
 		return err
 	}

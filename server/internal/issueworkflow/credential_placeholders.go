@@ -24,6 +24,13 @@ const (
 	credentialTokenSuffix = "}}"
 )
 
+// RetiredGitLabTokenKey is the workspace credential the per-repository git
+// credentials replaced. Git authenticates each repository from the token stored
+// for that repository, so a workspace no longer holds a GITLAB_TOKEN a run can
+// declare; a declaration that still names it is refused and points at the
+// repository's own credential instead.
+const RetiredGitLabTokenKey = "GITLAB_TOKEN"
+
 // credentialToken matches one declaration and captures its key. The key is
 // constrained to what the credential store accepts as an environment variable
 // name, so a malformed token (a space, a dash, an empty key) never matches: it

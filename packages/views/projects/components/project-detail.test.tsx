@@ -183,6 +183,10 @@ vi.mock("./project-resources-section", () => ({
   ),
 }));
 
+vi.mock("./project-jenkins-section", () => ({
+  ProjectJenkinsSection: () => null,
+}));
+
 vi.mock("./project-insights", () => ({
   ProjectInsights: ({ onFilter, onShowActivity, readOnly }: {
     onFilter: (filter: unknown) => void;

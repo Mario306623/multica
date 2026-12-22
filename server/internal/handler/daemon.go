@@ -1380,10 +1380,10 @@ type daemonWorkspaceCredentialsResponse struct {
 
 // GetDaemonWorkspaceCredentials returns the workspace credentials the daemon
 // applies to the git commands it runs to clone and fetch a repository. Agent
-// runs receive the same variables through their claim. A workspace that stores
-// GITLAB_TOKEN has its git Authorization header and GITLAB_API_URL derived here
-// from that token and its repository URLs, so the token stays the only git
-// credential an admin keeps.
+// runs receive the same variables through their claim. Every repository that has
+// a stored credential has its git Authorization header derived here from that
+// token and the repository's own URL, so the tokens stay the only git
+// credentials an admin keeps.
 func (h *Handler) GetDaemonWorkspaceCredentials(w http.ResponseWriter, r *http.Request) {
 	workspaceID := strings.TrimSpace(chi.URLParam(r, "workspaceId"))
 	if !h.requireDaemonWorkspaceAccess(w, r, workspaceID) {
@@ -1408,7 +1408,11 @@ func (h *Handler) GetDaemonWorkspaceCredentials(w http.ResponseWriter, r *http.R
 		writeError(w, http.StatusInternalServerError, "failed to read workspace credentials")
 		return
 	}
-	credentials = h.withWorkspaceGitAuth(r.Context(), idUUID, credentials)
+	credentials, err = h.withWorkspaceGitAuth(r.Context(), idUUID, credentials)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "failed to read repository credentials")
+		return
+	}
 	writeJSON(w, http.StatusOK, daemonWorkspaceCredentialsResponse{Credentials: credentials})
 }
 
@@ -3330,8 +3334,11 @@ func (h *Handler) buildClaimedTaskResponse(r *http.Request, task *db.AgentTaskQu
 		}
 		workspaceEnv = opened
 	}
-	workspaceEnv = h.withWorkspaceGitAuth(r.Context(), agent.WorkspaceID, workspaceEnv)
-	customEnv = mergeWorkspaceCredentialEnv(workspaceEnv, customEnv)
+	gitAuthEnv, gitAuthErr := h.withWorkspaceGitAuth(r.Context(), agent.WorkspaceID, workspaceEnv)
+	if gitAuthErr != nil {
+		return resp, deliveredCommentIDs, issueSnapshot, agentSkillCount, builtinSkillCount, failSecretUnavailable(gitAuthErr)
+	}
+	customEnv = mergeWorkspaceCredentialEnv(gitAuthEnv, customEnv)
 	// Fold in the workspace MCP servers this agent has been explicitly
 	// given (GH #6062). Only bound AND enabled servers are read, so a
 	// workspace library entry nobody added reaches nothing. Read on every

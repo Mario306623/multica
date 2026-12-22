@@ -20,7 +20,7 @@ var guardedRowFields = map[string][]string{
 	"Agent":                         {"CustomEnv", "CustomArgs", "McpConfig", "CustomEnvSealed", "CustomArgsSealed", "McpConfigSealed"},
 	"WorkspaceMcpServer":            {"Config", "ConfigSealed"},
 	"WorkspaceCredential":           {"Value", "ValueSealed"},
-	"ProjectCredential":             {"Value", "ValueSealed"},
+	"WorkspaceRepoCredential":       {"Value", "ValueSealed"},
 	"WorkspaceJenkinsConnection":    {"Token", "TokenSealed"},
 	"ListAgentMcpServersRow":        {"Config", "ConfigSealed"},
 	"ListEnabledAgentMcpServersRow": {"Config", "ConfigSealed"},
@@ -29,27 +29,27 @@ var guardedRowFields = map[string][]string{
 // guardedParamFields are the query parameters that write those columns. The
 // write paths hand them the codec helpers' output.
 var guardedParamFields = map[string][]string{
-	"CreateAgentParams":               {"CustomEnv", "CustomArgs", "McpConfig", "CustomEnvSealed", "CustomArgsSealed", "McpConfigSealed"},
-	"UpdateAgentParams":               {"CustomArgs", "McpConfig", "CustomArgsSealed", "McpConfigSealed"},
-	"UpdateAgentCustomEnvParams":      {"CustomEnv", "CustomEnvSealed"},
-	"CreateWorkspaceMcpServerParams":  {"Config", "ConfigSealed"},
-	"UpdateWorkspaceMcpServerParams":  {"Config", "ConfigSealed"},
-	"UpsertWorkspaceCredentialParams": {"Value", "ValueSealed"},
-	"UpsertProjectCredentialParams":   {"Value", "ValueSealed"},
-	"CreateJenkinsConnectionParams":   {"Token", "TokenSealed"},
-	"SetJenkinsConnectionTokenParams": {"Token", "TokenSealed"},
+	"CreateAgentParams":                      {"CustomEnv", "CustomArgs", "McpConfig", "CustomEnvSealed", "CustomArgsSealed", "McpConfigSealed"},
+	"UpdateAgentParams":                      {"CustomArgs", "McpConfig", "CustomArgsSealed", "McpConfigSealed"},
+	"UpdateAgentCustomEnvParams":             {"CustomEnv", "CustomEnvSealed"},
+	"CreateWorkspaceMcpServerParams":         {"Config", "ConfigSealed"},
+	"UpdateWorkspaceMcpServerParams":         {"Config", "ConfigSealed"},
+	"UpsertWorkspaceCredentialParams":        {"Value", "ValueSealed"},
+	"UpsertWorkspaceRepoCredentialParams":    {"Value", "ValueSealed"},
+	"CreateJenkinsConnectionParams":          {"Token", "TokenSealed"},
+	"SetJenkinsConnectionTokenParams":        {"Token", "TokenSealed"},
 }
 
 const codecHelpersFile = "internal/handler/agent_secrets.go"
 
 // paramWriterFiles may set the write parameters, in addition to the helpers.
 var paramWriterFiles = map[string]bool{
-	"internal/handler/agent.go":                 true,
-	"internal/handler/agent_env.go":             true,
-	"internal/handler/workspace_mcp_api.go":     true,
-	"internal/handler/workspace_credentials.go": true,
-	"internal/handler/project_credentials.go":   true,
-	"internal/handler/workspace_jenkins.go":     true,
+	"internal/handler/agent.go":                      true,
+	"internal/handler/agent_env.go":                  true,
+	"internal/handler/workspace_mcp_api.go":          true,
+	"internal/handler/workspace_credentials.go":      true,
+	"internal/handler/workspace_repo_credentials.go": true,
+	"internal/handler/workspace_jenkins.go":          true,
 }
 
 func allowedAccess(file, typeName string) bool {

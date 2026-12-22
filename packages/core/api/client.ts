@@ -643,12 +643,14 @@ import {
   WorkspaceCredentialListResponseSchema,
   WorkspaceCredentialValueSchema,
   EMPTY_WORKSPACE_CREDENTIALS,
-  ProjectCredentialSchema,
-  ProjectCredentialListResponseSchema,
-  EMPTY_PROJECT_CREDENTIALS,
   type WorkspaceCredential,
   type WorkspaceCredentialValue,
-  type ProjectCredential,
+  WorkspaceRepoCredentialSchema,
+  WorkspaceRepoCredentialListResponseSchema,
+  WorkspaceRepoCredentialValueSchema,
+  EMPTY_WORKSPACE_REPO_CREDENTIALS,
+  type WorkspaceRepoCredential,
+  type WorkspaceRepoCredentialValue,
   JenkinsConnectionSchema,
   JenkinsConnectionListResponseSchema,
   JenkinsJobListResponseSchema,
@@ -2862,46 +2864,64 @@ export class ApiClient {
     );
   }
 
-  // Project credentials — environment variables a workspace admin stores for
-  // one project, layered over the agent's own environment on every run of that
-  // project's issues. The list reports whether a value exists and carries the
-  // value itself only for the keys the server reports in the clear; a rotated
-  // value of any other key can never be read back. A malformed list falls back
-  // to empty so an unreadable response can never make the UI claim credentials
-  // it cannot render.
+  // Repository credentials — the git token a workspace admin stores for one
+  // repository, which authenticates that repository's clone, fetch and push and
+  // nothing else. The repository travels as a URL and is stored under its
+  // identity, so the ssh and https spellings of one repository share a row.
+  //
+  // The list never carries a value: `has_value` only says whether one is
+  // stored. Only the reveal endpoint returns plaintext, and it writes an audit
+  // row server-side. A malformed list falls back to empty so an unreadable
+  // response can never make the UI claim a credential it cannot render.
 
-  async listProjectCredentials(projectId: string): Promise<ProjectCredential[]> {
-    const raw = await this.fetch<unknown>(`/api/projects/${projectId}/credentials`);
+  async listWorkspaceRepoCredentials(wsId: string): Promise<WorkspaceRepoCredential[]> {
+    const raw = await this.fetch<unknown>(`/api/workspaces/${wsId}/repo-credentials`);
     const parsed = parseWithFallback(
       raw,
-      ProjectCredentialListResponseSchema,
-      { credentials: EMPTY_PROJECT_CREDENTIALS },
-      { endpoint: "GET /api/projects/:id/credentials" },
+      WorkspaceRepoCredentialListResponseSchema,
+      { credentials: EMPTY_WORKSPACE_REPO_CREDENTIALS },
+      { endpoint: "GET /api/workspaces/:id/repo-credentials" },
     );
     return parsed.credentials;
   }
 
-  async upsertProjectCredential(
-    projectId: string,
-    key: string,
+  async upsertWorkspaceRepoCredential(
+    wsId: string,
+    repoURL: string,
     value: string,
-  ): Promise<ProjectCredential> {
-    const raw = await this.fetch<unknown>(
-      `/api/projects/${projectId}/credentials/${encodeURIComponent(key)}`,
-      { method: "PUT", body: JSON.stringify({ value }) },
-    );
-    return parseWithFallback<ProjectCredential>(
+  ): Promise<WorkspaceRepoCredential> {
+    const raw = await this.fetch<unknown>(`/api/workspaces/${wsId}/repo-credentials`, {
+      method: "PUT",
+      body: JSON.stringify({ repo_url: repoURL, value }),
+    });
+    return parseWithFallback<WorkspaceRepoCredential>(
       raw,
-      ProjectCredentialSchema,
-      { key, has_value: true, value: "", updated_at: "" },
-      { endpoint: "PUT /api/projects/:id/credentials/:key" },
+      WorkspaceRepoCredentialSchema,
+      { repo_identity: "", has_value: true, updated_at: "" },
+      { endpoint: "PUT /api/workspaces/:id/repo-credentials" },
     );
   }
 
-  async deleteProjectCredential(projectId: string, key: string): Promise<void> {
+  async deleteWorkspaceRepoCredential(wsId: string, repoURL: string): Promise<void> {
     await this.fetch<void>(
-      `/api/projects/${projectId}/credentials/${encodeURIComponent(key)}`,
+      `/api/workspaces/${wsId}/repo-credentials?repo_url=${encodeURIComponent(repoURL)}`,
       { method: "DELETE" },
+    );
+  }
+
+  async revealWorkspaceRepoCredential(
+    wsId: string,
+    repoURL: string,
+  ): Promise<WorkspaceRepoCredentialValue> {
+    const raw = await this.fetch<unknown>(`/api/workspaces/${wsId}/repo-credentials/reveal`, {
+      method: "POST",
+      body: JSON.stringify({ repo_url: repoURL }),
+    });
+    return parseWithFallback<WorkspaceRepoCredentialValue>(
+      raw,
+      WorkspaceRepoCredentialValueSchema,
+      { repo_identity: "", value: "" },
+      { endpoint: "POST /api/workspaces/:id/repo-credentials/reveal" },
     );
   }
 

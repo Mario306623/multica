@@ -4,6 +4,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import {
   ChevronDown,
   FolderGit2,
+  KeyRound,
   LoaderCircle,
   MoreHorizontal,
   Pencil,
@@ -59,6 +60,7 @@ import { useWorkspaceId } from "@multica/core/hooks";
 import { useCurrentMember } from "@multica/core/permissions";
 import { useCurrentWorkspace } from "@multica/core/paths";
 import { workspaceKeys } from "@multica/core/workspace/queries";
+import { workspaceRepoCredentialListOptions } from "@multica/core/repo-credentials/queries";
 import {
   githubInstallationRepositoriesOptions,
   githubInstallationsOptions,
@@ -74,6 +76,7 @@ import { useT } from "../../i18n";
 import { SettingsCard, SettingsSection } from "./settings-layout";
 import type { useConnectGitHub } from "./use-connect-github";
 import { GitHubMark } from "./github-mark";
+import { RepositoryCredentialDialog } from "./repository-credential-dialog";
 
 const EMPTY_REPOSITORIES: WorkspaceRepo[] = [];
 
@@ -144,6 +147,28 @@ export function RepositoriesSection({ connection }: { connection: ReturnType<typ
   const { role } = useCurrentMember(wsId);
   const canManageWorkspace = role === "owner" || role === "admin";
   const repositories = workspace?.repos ?? EMPTY_REPOSITORIES;
+
+  const repoCredentialsQuery = useQuery({
+    ...workspaceRepoCredentialListOptions(wsId),
+    // A member would only collect a 403, and the row menu that opens the dialog
+    // is hidden from them anyway.
+    enabled: !!wsId && canManageWorkspace,
+  });
+  const storedCredentialIdentities = useMemo(
+    () =>
+      new Set(
+        (repoCredentialsQuery.data ?? [])
+          .filter((credential) => credential.has_value)
+          .map((credential) => credential.repo_identity),
+      ),
+    [repoCredentialsQuery.data],
+  );
+  const [credentialRepoURL, setCredentialRepoURL] = useState<string | null>(null);
+  const credentialIdentity = credentialRepoURL
+    ? repositoryIdentity(credentialRepoURL)
+    : null;
+  const credentialStored =
+    !!credentialIdentity && storedCredentialIdentities.has(credentialIdentity);
 
   const [draft, setDraft] = useState<RepositoryDraft | null>(null);
   const [saving, setSaving] = useState(false);
@@ -536,6 +561,11 @@ export function RepositoriesSection({ connection }: { connection: ReturnType<typ
                     </p>
                   ) : null}
                 </div>
+                {identity && storedCredentialIdentities.has(identity) ? (
+                  <Badge variant="secondary">
+                    {t(($) => $.repositories.credential.stored)}
+                  </Badge>
+                ) : null}
                 {canManageWorkspace ? (
                   <DropdownMenu>
                     <DropdownMenuTrigger
@@ -552,6 +582,12 @@ export function RepositoriesSection({ connection }: { connection: ReturnType<typ
                       <MoreHorizontal />
                     </DropdownMenuTrigger>
                     <DropdownMenuContent align="end" className="w-auto">
+                      <DropdownMenuItem
+                        onClick={() => setCredentialRepoURL(repository.url)}
+                      >
+                        <KeyRound />
+                        {t(($) => $.repositories.credential.menu_action)}
+                      </DropdownMenuItem>
                       <DropdownMenuItem
                         onClick={() =>
                           setDraft({
@@ -876,6 +912,13 @@ export function RepositoriesSection({ connection }: { connection: ReturnType<typ
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
+
+      <RepositoryCredentialDialog
+        wsId={wsId}
+        repoURL={credentialRepoURL}
+        stored={credentialStored}
+        onClose={() => setCredentialRepoURL(null)}
+      />
     </SettingsSection>
   );
 }

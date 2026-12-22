@@ -3,6 +3,7 @@ package handler
 import (
 	"context"
 	"encoding/base64"
+	"encoding/json"
 	"fmt"
 	"log/slog"
 	"net/url"
@@ -10,24 +11,29 @@ import (
 	"strings"
 
 	"github.com/jackc/pgx/v5/pgtype"
+
+	"github.com/multica-ai/multica/server/internal/issueworkflow"
+	"github.com/multica-ai/multica/server/internal/repoid"
 )
 
-// A workspace authenticates its git remotes with one stored secret. GITLAB_TOKEN
-// is that secret; the Authorization header git needs and the GitLab instance URL
-// an agent calls are both derived here from that token and the workspace's own
-// repository URLs, so an admin stores a token and nothing else.
+// A workspace authenticates each of its git remotes with the credential an admin
+// stored for that one repository. The Authorization header git needs for a
+// repository is derived here from that repository's token and its own URL, so an
+// admin stores a token per repository and nothing else.
 //
-// Both readers of the workspace credentials — the daemon's git commands and
-// every agent run — go through this, so neither side has to know about GitLab.
+// Both readers of the credentials — the daemon's git commands and every agent
+// run — go through this, so neither side has to know about GitLab.
 const (
-	gitLabTokenCredentialKey = "GITLAB_TOKEN"
 	// gitLabAPIURLEnvKey is derived rather than stored: it is the origin the
 	// workspace's repositories already name, not a secret an admin maintains.
 	gitLabAPIURLEnvKey = "GITLAB_API_URL"
 	// gitLabTokenUser is the username git sends alongside the token. GitLab
-	// accepts any non-empty name for a personal access token used as the
-	// HTTP password.
+	// accepts any non-empty name for an access token used as the HTTP password.
 	gitLabTokenUser = "oauth2"
+	// gitLabTokenCredentialKey is the workspace-wide credential this replaced. It
+	// no longer authenticates any repository; a workspace still storing one has
+	// not run the per-repository migration yet.
+	gitLabTokenCredentialKey = issueworkflow.RetiredGitLabTokenKey
 )
 
 // fixedGitEnv are the git settings a workspace no longer configures. The
@@ -47,47 +53,79 @@ var fixedGitEnv = map[string]string{
 }
 
 // deriveGitLabGitAuthEnv returns env plus the fixed git settings every workspace
-// gets, the env-scoped git config entry that authenticates to the workspace's
-// GitLab repositories with GITLAB_TOKEN, and GITLAB_API_URL when env does not
-// already carry one.
+// gets, and one env-scoped git config entry per repository that has a stored
+// credential.
 //
-// The header is derived only while every http(s) repository the workspace keeps
-// sits on one origin: the token is a GitLab credential, and a workspace that
-// mixes hosts would otherwise send it to a host no admin ever pointed it at. A
-// clone that fails on authentication is recoverable; a token that left the
-// instance is not.
+// A header is scoped to the repository's own URL rather than to its origin: a
+// workspace whose repositories sit in different GitLab groups stores a different
+// token for each, and git resolves http.<url>.* by longest URL prefix, so an
+// exact repository URL wins over a shorter one while a repository nobody stored
+// a token for stays unauthenticated. A repository git reaches over SSH or a
+// local path gets no entry, because neither carries HTTP authentication.
 //
-// Git config entries already in env always win — the derived entry is appended
-// at the next free index and never replaces or renumbers what an admin
-// configured. env itself is never modified.
-func deriveGitLabGitAuthEnv(env map[string]string, repos []RepoData) map[string]string {
-	out := make(map[string]string, len(env)+len(fixedGitEnv)+3)
+// GITLAB_API_URL is still derived only while every http(s) repository shares one
+// origin: it names one instance, and a workspace that mixes hosts has no single
+// answer to give an agent.
+//
+// Git config entries already in env always win — a derived entry is appended at
+// the next free index and never replaces or renumbers what an admin configured.
+// env itself is never modified.
+func deriveGitLabGitAuthEnv(env map[string]string, repos []RepoData, tokens map[string]string) map[string]string {
+	out := make(map[string]string, len(env)+len(fixedGitEnv)+2*len(tokens)+2)
 	for k, v := range env {
 		out[k] = v
 	}
 	setFixedGitEnv(out)
 
-	token := strings.TrimSpace(env[gitLabTokenCredentialKey])
-	if token == "" {
-		return out
-	}
-	origin, ok := singleHTTPorigin(repos)
-	if !ok {
-		return out
-	}
-
-	headerKey := "http." + origin + "/.extraHeader"
-	if _, exists := configuredGitConfigKeys(out)[strings.ToLower(headerKey)]; !exists {
+	configured := configuredGitConfigKeys(out)
+	for _, repo := range repos {
+		identity := repoid.Identity(repo.URL)
+		token := strings.TrimSpace(tokens[identity])
+		if identity == "" || token == "" {
+			continue
+		}
+		scope, ok := gitConfigURL(repo.URL)
+		if !ok {
+			continue
+		}
+		headerKey := "http." + scope + "/.extraHeader"
+		if _, exists := configured[strings.ToLower(headerKey)]; exists {
+			continue
+		}
 		next := nextGitConfigIndex(out)
 		out[fmt.Sprintf("GIT_CONFIG_KEY_%d", next)] = headerKey
 		out[fmt.Sprintf("GIT_CONFIG_VALUE_%d", next)] = "Authorization: Basic " +
 			base64.StdEncoding.EncodeToString([]byte(gitLabTokenUser+":"+token))
 		setGitConfigCount(out, next+1)
+		configured[strings.ToLower(headerKey)] = struct{}{}
 	}
+
 	if !hasEnvKey(env, gitLabAPIURLEnvKey) {
-		out[gitLabAPIURLEnvKey] = origin
+		if origin, ok := singleHTTPorigin(repos); ok {
+			out[gitLabAPIURLEnvKey] = origin
+		}
 	}
 	return out
+}
+
+// gitConfigURL returns the URL to scope one repository's credential to, and
+// false for a repository git reaches over SSH or a local path: neither carries
+// HTTP authentication, so a stored token has nothing to apply to.
+//
+// The URL is kept as the workspace registered it, minus trailing slashes, so the
+// derived key matches the remote git actually talks to. Only the scheme decides
+// whether an entry is derived at all.
+func gitConfigURL(raw string) (string, bool) {
+	value := strings.TrimSpace(raw)
+	parsed, err := url.Parse(value)
+	if err != nil || parsed.Host == "" {
+		return "", false
+	}
+	scheme := strings.ToLower(parsed.Scheme)
+	if scheme != "http" && scheme != "https" {
+		return "", false
+	}
+	return strings.TrimRight(value, "/"), true
 }
 
 // setFixedGitEnv writes the fixed settings into env, dropping any other spelling
@@ -112,7 +150,7 @@ func setFixedGitEnv(env map[string]string) {
 func singleHTTPorigin(repos []RepoData) (string, bool) {
 	origin := ""
 	for _, repo := range repos {
-		current, ok := httpOrigin(repo.URL)
+		current, ok := repoid.HTTPOrigin(repo.URL)
 		if !ok {
 			continue
 		}
@@ -140,34 +178,66 @@ func hasEnvKey(env map[string]string, key string) bool {
 }
 
 // withWorkspaceGitAuth layers what every workspace needs onto its credentials:
-// the fixed git settings, and — for a workspace that stores GITLAB_TOKEN — the
-// git Authorization header and the instance URL its repositories name. A
-// workspace that cannot be read still gets the fixed settings; only the
-// derivation is skipped.
-func (h *Handler) withWorkspaceGitAuth(ctx context.Context, workspaceID pgtype.UUID, env map[string]string) map[string]string {
-	var repos []RepoData
-	ws, err := h.Queries.GetWorkspace(ctx, workspaceID)
+// the fixed git settings, and one git Authorization header per repository that
+// has a stored credential.
+//
+// A workspace whose repositories cannot be read still gets the fixed settings;
+// only the derivation is skipped. A credential list that cannot be read at all
+// is tolerated the same way the workspace credential list is — a transient
+// failure must not strip authentication from a run — while a stored value that
+// cannot be opened is returned as an error, because a run launched with half of
+// its repository credentials authenticates against a state no admin configured.
+func (h *Handler) withWorkspaceGitAuth(ctx context.Context, workspaceID pgtype.UUID, env map[string]string) (map[string]string, error) {
+	repos, err := h.workspaceGitAuthRepos(ctx, workspaceID)
 	if err != nil {
-		slog.Warn("workspace git auth: workspace read failed; git runs with the stored credentials",
+		slog.Warn("workspace git auth: repository read failed; git runs with the stored credentials",
 			"workspace_id", uuidToString(workspaceID), "error", err)
-	} else {
-		repos = parseWorkspaceRepos(ws.Repos)
+		repos = nil
 	}
-	return deriveGitLabGitAuthEnv(env, repos)
+
+	tokens := map[string]string{}
+	if rows, listErr := h.Queries.ListWorkspaceRepoCredentials(ctx, workspaceID); listErr != nil {
+		slog.Warn("workspace git auth: repository credential read failed; git runs without them",
+			"workspace_id", uuidToString(workspaceID), "error", listErr)
+	} else if opened, openErr := h.openWorkspaceRepoCredentials(rows); openErr != nil {
+		return nil, openErr
+	} else {
+		tokens = opened
+	}
+
+	if strings.TrimSpace(env[gitLabTokenCredentialKey]) != "" {
+		slog.Warn("workspace git auth: the workspace still stores GITLAB_TOKEN, which no longer authenticates any repository; run `agent_secrets migrate-repo-credentials`, or store a token per repository in Settings when the migration leaves this workspace alone",
+			"workspace_id", uuidToString(workspaceID))
+	}
+	return deriveGitLabGitAuthEnv(env, repos, tokens), nil
 }
 
-// httpOrigin returns scheme://host for an http(s) URL, and false for anything
-// git reaches over SSH or a local path — neither carries HTTP authentication.
-func httpOrigin(raw string) (string, bool) {
-	u, err := url.Parse(strings.TrimSpace(raw))
-	if err != nil || u.Host == "" {
-		return "", false
+// workspaceGitAuthRepos returns every repository the workspace can check out:
+// the workspace repository list plus every github_repo resource any project in
+// it binds. A project-bound repository is absent from the workspace list, but
+// the daemon clones it all the same, so leaving it out would leave it without a
+// credential.
+func (h *Handler) workspaceGitAuthRepos(ctx context.Context, workspaceID pgtype.UUID) ([]RepoData, error) {
+	ws, err := h.Queries.GetWorkspace(ctx, workspaceID)
+	if err != nil {
+		return nil, fmt.Errorf("get workspace: %w", err)
 	}
-	scheme := strings.ToLower(u.Scheme)
-	if scheme != "http" && scheme != "https" {
-		return "", false
+	repos := parseWorkspaceRepos(ws.Repos)
+
+	refs, err := h.Queries.ListWorkspaceRepoResourceRefs(ctx, workspaceID)
+	if err != nil {
+		return nil, fmt.Errorf("list workspace repo resources: %w", err)
 	}
-	return scheme + "://" + strings.ToLower(u.Host), true
+	for _, ref := range refs {
+		var payload githubRepoRef
+		if json.Unmarshal(ref, &payload) != nil {
+			continue
+		}
+		if repoURL := strings.TrimSpace(payload.URL); repoURL != "" {
+			repos = append(repos, RepoData{URL: repoURL})
+		}
+	}
+	return repos, nil
 }
 
 // nextGitConfigIndex returns the first GIT_CONFIG_* index no entry claims: one

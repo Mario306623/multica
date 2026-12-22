@@ -1,7 +1,8 @@
 // agent_secrets encrypts, re-encrypts or decrypts the stored agent settings
 // that carry credentials (agent custom_env, custom_args, mcp_config, the
-// workspace MCP library and the workspace credential list), and reports how
-// many are stored each way.
+// workspace MCP library, the workspace credential list and the per-repository
+// credential list), moves a workspace's retired git token onto its
+// repositories, and reports how many are stored each way.
 //
 //	agent_secrets status     counts only, per data key; needs no KMS access
 //	agent_secrets encrypt    seal every plaintext value with the newest key in
@@ -11,6 +12,10 @@
 //	                         key, so an older key can be retired
 //	agent_secrets decrypt    restore plaintext, before rolling back to a build
 //	                         that cannot read sealed values
+//	agent_secrets migrate-repo-credentials
+//	                         move each workspace's stored GITLAB_TOKEN onto
+//	                         every repository it can check out, then delete the
+//	                         workspace row; --dry-run reports without writing
 //
 // It reads the same MULTICA_DATA_KEY_* configuration and key table as the
 // server, and is safe to run against a live database and to rerun: every
@@ -49,11 +54,16 @@ func main() {
 	}
 }
 
+// migrateRepoCredentialsCommand moves a workspace's retired git token onto the
+// repositories it can check out.
+const migrateRepoCredentialsCommand = "migrate-repo-credentials"
+
 func run(args []string) error {
 	fs := flag.NewFlagSet("agent_secrets", flag.ContinueOnError)
 	batch := fs.Int("batch", 200, "rows per batch")
+	dryRun := fs.Bool("dry-run", false, migrateRepoCredentialsCommand+": report what would change without writing")
 	fs.Usage = func() {
-		fmt.Fprintln(fs.Output(), "usage: agent_secrets [--batch N] status|encrypt|reencrypt|decrypt")
+		fmt.Fprintln(fs.Output(), "usage: agent_secrets [--batch N] [--dry-run] status|encrypt|reencrypt|decrypt|"+migrateRepoCredentialsCommand)
 	}
 	if err := fs.Parse(args); err != nil {
 		return err
@@ -69,7 +79,7 @@ func run(args []string) error {
 		"decrypt":   agentsecret.Decrypt,
 	}
 	dir, known := dirs[command]
-	if command != "status" && !known {
+	if command != "status" && command != migrateRepoCredentialsCommand && !known {
 		fs.Usage()
 		return fmt.Errorf("unknown command %q", command)
 	}
@@ -98,6 +108,9 @@ func run(args []string) error {
 	if err != nil {
 		return err
 	}
+	if command == migrateRepoCredentialsCommand {
+		return migrateRepoCredentials(ctx, queries, codec, *dryRun)
+	}
 	if codec == nil {
 		return errors.New("data key encryption is not configured (" + datakey.EnvKMSKeyID + " is not set)")
 	}
@@ -114,6 +127,29 @@ func run(args []string) error {
 		return fmt.Errorf("%d values could not be decrypted with the loaded keys; they were left unchanged", failed)
 	}
 	return printStatus(ctx, queries)
+}
+
+// migrateRepoCredentials moves every workspace's stored GITLAB_TOKEN onto the
+// repositories it can check out. A workspace that could not be migrated is left
+// exactly as it was, and the command reports how many: the next run picks them
+// up, so a partial run is never a reason to hand-edit the database.
+func migrateRepoCredentials(ctx context.Context, q *db.Queries, codec *agentsecret.Codec, dryRun bool) error {
+	report, err := agentsecret.MigrateWorkspaceRepoCredentials(ctx, q, codec, dryRun)
+	if err != nil {
+		return err
+	}
+	slog.Info("agent_secrets "+migrateRepoCredentialsCommand,
+		"dry_run", report.DryRun,
+		"workspaces", report.Workspaces,
+		"migrated", report.Migrated,
+		"repositories", report.Repositories,
+		"repositories_left_behind", report.RepositoriesLeftBehind,
+		"skipped", report.Skipped,
+		"failed", report.Failed)
+	if report.Failed > 0 {
+		return fmt.Errorf("%d workspaces could not be migrated; they were left unchanged", report.Failed)
+	}
+	return printStatus(ctx, q)
 }
 
 func logReport(command string, report agentsecret.BackfillReport) {
@@ -140,6 +176,7 @@ func printStatus(ctx context.Context, q *db.Queries) error {
 		"workspace_mcp_plaintext", s.WorkspaceMcpPlaintext, "workspace_mcp_sealed", s.WorkspaceMcpSealed,
 		"pending_task_overlay_plaintext", s.TaskOverlayPlaintext,
 		"workspace_credential_plaintext", s.WorkspaceCredentialPlaintext, "workspace_credential_sealed", s.WorkspaceCredentialSealed,
+		"workspace_repo_credential_plaintext", s.WorkspaceRepoCredentialPlaintext, "workspace_repo_credential_sealed", s.WorkspaceRepoCredentialSealed,
 	)
 	keys, err := q.CountDataEncryptionKeys(ctx)
 	if err != nil {

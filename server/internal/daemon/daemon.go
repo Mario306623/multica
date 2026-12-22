@@ -12,11 +12,9 @@ import (
 	"math/rand"
 	"net"
 	"net/http"
-	"net/url"
 	"os"
 	"os/exec"
 	"path/filepath"
-	"regexp"
 	"runtime"
 	"sort"
 	"strconv"
@@ -35,6 +33,7 @@ import (
 	"github.com/multica-ai/multica/server/internal/daemon/execenv"
 	"github.com/multica-ai/multica/server/internal/daemon/localenv"
 	"github.com/multica-ai/multica/server/internal/daemon/repocache"
+	"github.com/multica-ai/multica/server/internal/repoid"
 	"github.com/multica-ai/multica/server/internal/selfexec"
 	"github.com/multica-ai/multica/server/internal/util"
 	"github.com/multica-ai/multica/server/pkg/agent"
@@ -3355,59 +3354,6 @@ func repoAllowlist(repos []RepoData) map[string]struct{} {
 	return allowed
 }
 
-// defaultGitPorts are the ports implied when a URL form omits one. A port
-// that differs from the scheme default can name a different server, so it
-// stays part of the identity.
-var defaultGitPorts = map[string]string{
-	"http": "80", "https": "443", "ssh": "22", "git": "9418",
-}
-
-// repoIdentity is the protocol-agnostic host+path identity of a clone URL,
-// so http, ssh, and scp-shorthand forms of the same repository compare
-// equal. Hosts are case-insensitive; repository paths are not guaranteed to
-// be, so path casing is preserved. It mirrors repositoryIdentity in
-// packages/views/settings/components/repositories-section.tsx — the two must
-// not drift, or a repo the UI refuses to add as a duplicate could still
-// bypass (or be rejected by) the daemon allowlist. An unparseable URL keeps
-// no identity and only ever matches by exact string.
-func repoIdentity(rawURL string) string {
-	value := strings.TrimSpace(rawURL)
-	if value == "" {
-		return ""
-	}
-
-	host := ""
-	path := ""
-	if !strings.Contains(value, "://") {
-		if m := scpLikeURL.FindStringSubmatch(value); m != nil {
-			host = m[1]
-			path = m[2]
-		}
-	}
-	if host == "" {
-		parsed, err := url.Parse(value)
-		if err != nil || parsed.Hostname() == "" {
-			return ""
-		}
-		host = parsed.Hostname()
-		if port := parsed.Port(); port != "" && port != defaultGitPorts[parsed.Scheme] {
-			host = host + ":" + port
-		}
-		path = parsed.Path
-	}
-
-	normalizedPath := strings.Trim(path, "/")
-	if len(normalizedPath) > 4 && strings.EqualFold(normalizedPath[len(normalizedPath)-4:], ".git") {
-		normalizedPath = normalizedPath[:len(normalizedPath)-4]
-	}
-	if normalizedPath == "" {
-		return ""
-	}
-	return strings.ToLower(host) + "/" + normalizedPath
-}
-
-var scpLikeURL = regexp.MustCompile(`^(?:[^@\s/]+@)?([^:\s/]+):(.+)$`)
-
 // resolveWorkspaceRepoURL returns the registered URL to use for cache and
 // checkout operations. Exact matches take precedence across both sources;
 // aliases prefer workspace bindings, then task repositories.
@@ -3424,7 +3370,7 @@ func (d *Daemon) resolveWorkspaceRepoURL(workspaceID, repoURL string) string {
 	if _, allowed := ws.taskRepoURLs[repoURL]; allowed {
 		return repoURL
 	}
-	identity := repoIdentity(repoURL)
+	identity := repoid.Identity(repoURL)
 	if registeredURL := repoURLForIdentity(ws.allowedRepoURLs, identity); registeredURL != "" {
 		return registeredURL
 	}
@@ -3439,7 +3385,7 @@ func repoURLForIdentity[V any](repos map[string]V, identity string) string {
 	}
 	match := ""
 	for url := range repos {
-		if repoIdentity(url) == identity && (match == "" || url < match) {
+		if repoid.Identity(url) == identity && (match == "" || url < match) {
 			match = url
 		}
 	}
@@ -3616,7 +3562,7 @@ func (d *Daemon) taskRepoDefaultRef(workspaceID, taskID, repoURL string) string 
 	}
 	// A workspace binding and the current task can name the same repository
 	// differently. Resolving the cache URL must not lose the task's ref.
-	return strings.TrimSpace(refs[repoURLForIdentity(refs, repoIdentity(repoURL))])
+	return strings.TrimSpace(refs[repoURLForIdentity(refs, repoid.Identity(repoURL))])
 }
 
 func (d *Daemon) clearTaskRepoRefs(workspaceID, taskID string) {
@@ -9661,14 +9607,21 @@ func (d *Daemon) runTask(ctx context.Context, task Task, provider string, slot i
 	// branch ownership from this in-memory record instead of trusting request
 	// fields or ambient process environment. Register only for the provider
 	// execution window and always remove the credential afterwards.
-	d.registerActiveRepoCheckoutTask(agentToken, activeRepoCheckoutTask{
+	checkoutTask := activeRepoCheckoutTask{
 		WorkspaceID: task.WorkspaceID,
 		TaskID:      task.ID,
 		IssueID:     task.IssueID,
 		AgentID:     task.AgentID,
 		AgentName:   task.Agent.Name,
 		WorkDir:     env.WorkDir,
-	})
+	}
+	// Only a human originator is credited on commits; an agent-initiated run
+	// leaves commits attributed to the agent alone.
+	if strings.TrimSpace(task.InitiatorType) == "member" {
+		checkoutTask.OriginatorName = task.InitiatorName
+		checkoutTask.OriginatorEmail = task.InitiatorEmail
+	}
+	d.registerActiveRepoCheckoutTask(agentToken, checkoutTask)
 	defer d.clearActiveRepoCheckoutTask(agentToken)
 	defer d.environments.trackTask(env.RootDir, localenv.Task{
 		TaskID: task.ID, IssueID: task.IssueID, WorkspaceID: task.WorkspaceID,

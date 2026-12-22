@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"strings"
 
+	"github.com/go-chi/chi/v5"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgtype"
 
@@ -22,11 +23,10 @@ import (
 // (workspace_jenkins.go), so a project only stores a choice: which connection,
 // and which job.
 //
-// A binding is the project's build target, so it carries the same contract as
-// the project's own credentials — a workspace owner/admin, acting as a human,
-// on a project inside that workspace — and a run on the project receives the
-// connection's JENKINS_URL / JENKINS_USER / JENKINS_API_TOKEN with the bound
-// job, replacing whatever the project stored under those keys itself.
+// A binding is the project's build target, so only a workspace owner/admin,
+// acting as a human, on a project inside that workspace may read or change it,
+// and a run on the project receives the connection's JENKINS_URL /
+// JENKINS_USER / JENKINS_API_TOKEN with the bound job.
 
 const (
 	projectJenkinsActivityUpdated = "project_jenkins_binding_updated"
@@ -74,10 +74,51 @@ func validateProjectJenkinsJob(job string) string {
 	return ""
 }
 
+// authorizeProjectJenkinsBinding enforces the per-request contract shared by
+// the three binding endpoints: a workspace owner/admin, acting as a human, on a
+// project inside that workspace. The router already gates the group, and this
+// repeats the check so the handler cannot be mounted somewhere looser by
+// accident. It returns the project and the acting member for the audit row.
+func (h *Handler) authorizeProjectJenkinsBinding(w http.ResponseWriter, r *http.Request) (db.Project, db.Member, bool) {
+	projectUUID, ok := parseUUIDOrBadRequest(w, chi.URLParam(r, "id"), "project id")
+	if !ok {
+		return db.Project{}, db.Member{}, false
+	}
+	workspaceID := h.resolveWorkspaceID(r)
+	wsUUID, ok := parseUUIDOrBadRequest(w, workspaceID, "workspace id")
+	if !ok {
+		return db.Project{}, db.Member{}, false
+	}
+
+	// An agent run must never read or change the build target every other run
+	// on this project starts with, not even when its backing member is an
+	// owner.
+	actorType, _ := h.resolveActor(r, requestUserID(r), workspaceID)
+	if actsAsAgent(r, actorType) {
+		writeError(w, http.StatusForbidden, "agents may not access the project Jenkins binding")
+		return db.Project{}, db.Member{}, false
+	}
+
+	member, ok := h.requireWorkspaceRole(w, r, workspaceID, "not found", "owner", "admin")
+	if !ok {
+		return db.Project{}, db.Member{}, false
+	}
+
+	project, err := h.Queries.GetProjectInWorkspace(r.Context(), db.GetProjectInWorkspaceParams{
+		ID:          projectUUID,
+		WorkspaceID: wsUUID,
+	})
+	if err != nil {
+		writeError(w, http.StatusNotFound, "project not found")
+		return db.Project{}, db.Member{}, false
+	}
+	return project, member, true
+}
+
 // GetProjectJenkinsBinding returns the project's build target, or null when it
 // has none.
 func (h *Handler) GetProjectJenkinsBinding(w http.ResponseWriter, r *http.Request) {
-	project, _, ok := h.authorizeProjectCredential(w, r)
+	project, _, ok := h.authorizeProjectJenkinsBinding(w, r)
 	if !ok {
 		return
 	}
@@ -119,7 +160,7 @@ func (h *Handler) GetProjectJenkinsBinding(w http.ResponseWriter, r *http.Reques
 // PutProjectJenkinsBinding points the project at one job of one workspace
 // connection. The write and its audit row commit together.
 func (h *Handler) PutProjectJenkinsBinding(w http.ResponseWriter, r *http.Request) {
-	project, member, ok := h.authorizeProjectCredential(w, r)
+	project, member, ok := h.authorizeProjectJenkinsBinding(w, r)
 	if !ok {
 		return
 	}
@@ -201,7 +242,7 @@ func (h *Handler) PutProjectJenkinsBinding(w http.ResponseWriter, r *http.Reques
 // DeleteProjectJenkinsBinding unbinds the project, so its runs start without
 // the connection's Jenkins settings.
 func (h *Handler) DeleteProjectJenkinsBinding(w http.ResponseWriter, r *http.Request) {
-	project, member, ok := h.authorizeProjectCredential(w, r)
+	project, member, ok := h.authorizeProjectJenkinsBinding(w, r)
 	if !ok {
 		return
 	}

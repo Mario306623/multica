@@ -24,22 +24,39 @@ type CredentialGap struct {
 // refused because the workspace stores no value for a credential its
 // instructions declare, written in locale.
 //
-// The link is site-relative and slug-less (`/settings?tab=credentials`): the
-// clients' link handler prepends the current workspace slug, so the notice
-// keeps working after the workspace is renamed and needs no lookup here.
+// A key the workspace store no longer answers for at all gets its own paragraph
+// and its own shortcut: telling the reader to add a credential that has moved
+// would send them to a page that cannot fix the refusal.
+//
+// Both links are site-relative and slug-less (`/settings?tab=…`): the clients'
+// link handler prepends the current workspace slug, so the notice keeps working
+// after the workspace is renamed and needs no lookup here.
 //
 // The notice is the only place this refusal is explained, so it follows the
 // reader: see RepoNoticeLocale for whose language that is.
 func WorkspaceCredentialMissingNotice(gap *CredentialGap, locale string) string {
 	copy := credentialNoticeCopyFor(locale)
-	var keys []string
+	var stored, retired []string
 	if gap != nil {
 		for _, key := range gap.Missing {
-			keys = append(keys, "`"+key+"`")
+			if key == issueworkflow.RetiredGitLabTokenKey {
+				retired = append(retired, "`"+key+"`")
+				continue
+			}
+			stored = append(stored, "`"+key+"`")
 		}
 	}
-	return fmt.Sprintf(copy.missing, strings.Join(keys, copy.list)) +
-		"\n\n[" + copy.link + "](/settings?tab=credentials)"
+
+	var parts []string
+	if len(stored) > 0 || len(retired) == 0 {
+		parts = append(parts, fmt.Sprintf(copy.missing, strings.Join(stored, copy.list))+
+			"\n\n["+copy.link+"](/settings?tab=credentials)")
+	}
+	if len(retired) > 0 {
+		parts = append(parts, fmt.Sprintf(copy.retired, strings.Join(retired, copy.list))+
+			"\n\n["+copy.retiredLink+"](/settings?tab=repositories)")
+	}
+	return strings.Join(parts, "\n\n")
 }
 
 // WorkspaceCredentialGap reports the workspace credentials the run would read

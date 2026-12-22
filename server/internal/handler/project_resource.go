@@ -1025,10 +1025,10 @@ type claimProjectContext struct {
 	Archived    bool
 	Resources   []ProjectResourceData
 	Repos       []RepoData
-	// Credentials are the project's own environment variables, layered over
-	// the agent's env in applyTo. Not a wire field: the daemon receives them
-	// as part of the agent's custom_env, never as a separate block.
-	Credentials map[string]string
+	// JenkinsEnv is the build target's JENKINS_* settings, layered over the
+	// agent's env in applyTo. Not a wire field: the daemon receives them as
+	// part of the agent's custom_env, never as a separate block.
+	JenkinsEnv map[string]string
 	// Repo is the project's single github_repo resource resolved for
 	// placeholder substitution in claimed agent instructions. Not a wire
 	// field — applyTo deliberately skips it.
@@ -1059,16 +1059,16 @@ func (c claimProjectContext) applyTo(resp *AgentTaskResponse) {
 		// Credential declarations render regardless of the project: they name a
 		// workspace credential, which exists whether or not a repository does.
 		resp.Agent.Instructions = issueworkflow.ResolveCredentialPlaceholders(instructions)
-		// Project credentials win over the agent's own custom_env and over the
-		// workspace credentials layered under it: they are this project's
-		// settings, while an agent's env is shared by every project it runs on.
-		// A project that stores none adds nothing, so an agent keeps whatever
-		// it runs with today.
-		if len(c.Credentials) > 0 {
+		// The build target's Jenkins settings win over the agent's own
+		// custom_env and over the workspace credentials layered under it: they
+		// are this project's build target, while an agent's env is shared by
+		// every project it runs on. A project with no binding adds nothing, so
+		// an agent keeps whatever it runs with today.
+		if len(c.JenkinsEnv) > 0 {
 			if resp.Agent.CustomEnv == nil {
 				resp.Agent.CustomEnv = map[string]string{}
 			}
-			for k, v := range c.Credentials {
+			for k, v := range c.JenkinsEnv {
 				resp.Agent.CustomEnv[k] = v
 			}
 		}
@@ -1093,12 +1093,11 @@ func (c claimProjectContext) applyTo(resp *AgentTaskResponse) {
 //     deleted, or points outside this workspace, and the claim degrades to
 //     workspace context.
 //
-// Project credentials follow the same failure rule, and more strictly than the
-// workspace credential list a claim layers under the agent's env: a project
-// credential decides whether a step builds, so a read that fails or a sealed
-// value that cannot be opened must not degrade into "nothing configured" and
-// let the agent skip a build the project asked for. A Jenkins binding resolves
-// the same way and overrides the project's own JENKINS_* keys.
+// A Jenkins binding follows the same failure rule, and more strictly than the
+// workspace credential list a claim layers under the agent's env: the binding
+// decides whether a step builds, so a read that fails or a token that cannot be
+// opened must not degrade into "nothing configured" and let the agent skip a
+// build the project asked for.
 //
 // Repo precedence: project-bound github_repo resources override workspace repos
 // when present. Mixing both would just confuse the agent — if a project
@@ -1129,27 +1128,11 @@ func (h *Handler) resolveClaimProjectContext(ctx context.Context, projectID, wor
 			}
 			out.Resources, out.Repos, out.Repo = projectResourcesForClaim(rows)
 
-			credentialRows, credErr := h.Queries.ListProjectCredentials(ctx, db.ListProjectCredentialsParams{
-				ProjectID:   project.ID,
-				WorkspaceID: workspaceID,
-			})
-			if credErr != nil {
-				return claimProjectContext{}, fmt.Errorf("list project credentials: %w", credErr)
-			}
-			if len(credentialRows) > 0 {
-				opened, openErr := h.openProjectCredentials(credentialRows)
-				if openErr != nil {
-					return claimProjectContext{}, fmt.Errorf("open project credentials: %w", openErr)
-				}
-				out.Credentials = opened
-			}
-
-			// A Jenkins binding replaces the project's own JENKINS_* keys with
-			// the connection's settings, so a workspace that builds many
-			// projects on one instance keeps the credential in one place. It
-			// follows the same failure rule as the project credentials: a
-			// binding that cannot be resolved fails the claim instead of
-			// letting a step skip the build the project asked for.
+			// A Jenkins binding hands the run the connection's settings, so a
+			// workspace that builds many projects on one instance keeps the
+			// credential in one place. A binding that cannot be resolved fails
+			// the claim instead of letting a step skip the build the project
+			// asked for.
 			binding, bindErr := h.Queries.GetProjectJenkinsBinding(ctx, db.GetProjectJenkinsBindingParams{
 				ProjectID:   project.ID,
 				WorkspaceID: workspaceID,
@@ -1160,14 +1143,9 @@ func (h *Handler) resolveClaimProjectContext(ctx context.Context, projectID, wor
 				if envErr != nil {
 					return claimProjectContext{}, fmt.Errorf("resolve project jenkins binding: %w", envErr)
 				}
-				if out.Credentials == nil {
-					out.Credentials = map[string]string{}
-				}
-				for k, v := range env {
-					out.Credentials[k] = v
-				}
+				out.JenkinsEnv = env
 			case errors.Is(bindErr, pgx.ErrNoRows):
-				// No binding: the project's own build credentials stand.
+				// No binding: the project builds nothing.
 			default:
 				return claimProjectContext{}, fmt.Errorf("get project jenkins binding: %w", bindErr)
 			}

@@ -5354,30 +5354,40 @@ export const WorkspaceCredentialValueSchema = z.object({
 }).loose();
 
 /**
- * One project credential as the list endpoint reports it. The server returns
- * `value` only for the keys it reports in the clear — the Jenkins build target
- * — and leaves it out for every other key, the API token included. A server
- * that predates the field leaves it out for every key.
+ * One repository credential as the list endpoint reports it. The value is never
+ * part of this shape — `has_value` only says whether one is stored — so a
+ * drifted response cannot leak a secret into a list render. The repository is
+ * named by its identity rather than by a URL, because the server keys the row
+ * by it and the ssh and https spellings of one repository share a row.
  */
-export interface ProjectCredential {
-  key: string;
+export interface WorkspaceRepoCredential {
+  repo_identity: string;
   has_value: boolean;
-  value: string;
   updated_at: string;
 }
 
-export const ProjectCredentialSchema = z.object({
-  key: z.string(),
+export const WorkspaceRepoCredentialSchema = z.object({
+  repo_identity: z.string(),
   has_value: BooleanWithDefaultSchema(false),
-  value: z.string().default(""),
   updated_at: z.string().default(""),
 }).loose();
 
-export const ProjectCredentialListResponseSchema = z.object({
-  credentials: z.array(ProjectCredentialSchema).default([]),
+export const WorkspaceRepoCredentialListResponseSchema = z.object({
+  credentials: z.array(WorkspaceRepoCredentialSchema).default([]),
 }).loose();
 
-export const EMPTY_PROJECT_CREDENTIALS: ProjectCredential[] = [];
+export const EMPTY_WORKSPACE_REPO_CREDENTIALS: WorkspaceRepoCredential[] = [];
+
+/** The single plaintext value the repository reveal endpoint hands back. */
+export interface WorkspaceRepoCredentialValue {
+  repo_identity: string;
+  value: string;
+}
+
+export const WorkspaceRepoCredentialValueSchema = z.object({
+  repo_identity: z.string().default(""),
+  value: z.string().default(""),
+}).loose();
 
 /**
  * One workspace Jenkins connection as the list endpoint reports it. The API

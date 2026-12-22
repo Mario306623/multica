@@ -80,18 +80,25 @@ Configuration that may contain credentials, such as environment variables and MC
 
 **Settings → Workspace → Connections & extensions → Credentials** stores the secrets a whole workspace shares, so a token no longer has to be pasted into every agent. Only workspace `owner`s and `admin`s can open the page or change anything on it.
 
-A credential reaches two places:
+A credential reaches the agent process: every run in the workspace starts with the variable in its environment. It does not authenticate git — each repository authenticates with its own token, see [Repository tokens](#repository-tokens).
 
-- **The agent process** — every run in the workspace starts with the variable in its environment.
-- **The daemon's git commands** — the clone and fetch that check out a repository use it too, so a token can push a branch without ever being written to disk.
-
-A workspace that stores `GITLAB_TOKEN` has its git authorization header and `GITLAB_API_URL` derived from that token and the workspace's repository URLs, so neither has to be stored as a credential. The header is derived only while every http(s) repository the workspace keeps sits on one origin; a workspace that mixes hosts gets no derived header. A `GIT_CONFIG_*` or `GITLAB_API_URL` credential you set yourself is never replaced. Every workspace also receives `GIT_SSL_NO_VERIFY=true`, `GITLAB_SSL_VERIFY=false` and `GIT_TERMINAL_PROMPT=0` from the server; they are fixed and replace a stored credential of the same name.
+`GITLAB_API_URL` is derived from the workspace's repository URLs, so it does not have to be stored as a credential. It is derived only while every http(s) repository the workspace keeps sits on one origin; a workspace that mixes hosts gets none. A `GIT_CONFIG_*` or `GITLAB_API_URL` credential you set yourself is never replaced. Every workspace also receives `GIT_SSL_NO_VERIFY=true`, `GITLAB_SSL_VERIFY=false` and `GIT_TERMINAL_PROMPT=0` from the server; they are fixed and replace a stored credential of the same name.
 
 An agent that sets the same name in its own environment variables keeps its own value; a workspace credential only fills in what the agent leaves unset.
 
 Values are encrypted at rest and never appear in the list. Showing one is a separate request, and the server records it in the activity log.
 
 Names the agent runtime reserves are rejected, because the daemon would drop them before the process starts: every `MULTICA_*` variable, `HOME`, `PATH`, `USER`, `SHELL`, `TERM`, `TMPDIR`, `TMP`, `TEMP`, `CODEX_HOME`, `REASONIX_STATE_HOME`, `CURSOR_DATA_DIR`, `CURSOR_MCP_AUTH_SOURCE`, `OPENCLAW_CONFIG_PATH`, and `OPENCLAW_INCLUDE_ROOTS`.
+
+## Repository tokens
+
+**Settings → Code → Repositories** stores one token per repository, beside the repository it authenticates: open that repository's **⋯** menu and choose **Token**. Only workspace `owner`s and `admin`s can see or change these tokens.
+
+Git authenticates every clone, fetch and push of a repository with the token saved for that repository, so a token can push a branch without ever being written to disk. The HTTPS and SSH spellings of one repository share a single token. A repository git reaches over SSH or a local path needs none, and a repository with no token stays unauthenticated.
+
+Values are encrypted at rest and never appear in the list. Showing one is a separate request, and the server records it in the activity log.
+
+`GITLAB_TOKEN` is no longer a workspace credential, so instructions that still declare it no longer start a run. Remove the declaration — a run that only clones, fetches or pushes needs none — or store the token under another name when the run calls the GitLab API itself.
 
 ## Online, offline, and workload status
 

@@ -16,6 +16,16 @@ SELECT * FROM project_resource
 WHERE project_id = ANY(sqlc.arg('project_ids')::uuid[])
 ORDER BY project_id, position ASC, created_at ASC;
 
+-- name: ListWorkspaceRepoResourceRefs :many
+-- Every github_repo resource in the workspace, across all of its projects. A
+-- project-bound repository is absent from the workspace repository list, but
+-- the daemon clones it all the same, so per-repository git credentials have to
+-- be derived for it too.
+SELECT resource_ref
+FROM project_resource
+WHERE workspace_id = $1 AND resource_type = 'github_repo'
+ORDER BY created_at ASC;
+
 -- name: GetProjectResource :one
 SELECT * FROM project_resource
 WHERE id = $1;

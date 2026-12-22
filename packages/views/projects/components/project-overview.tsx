@@ -20,7 +20,6 @@ import { OBJECT_PAGE_BODY, ObjectSection } from "../../layout/object-page";
 import { TitleEditor, ContentEditor, ReadonlyContent } from "../../editor";
 import { useT } from "../../i18n";
 import { ProjectIcon } from "./project-icon";
-import { ProjectCredentialsSection } from "./project-credentials-section";
 import { ProjectJenkinsSection } from "./project-jenkins-section";
 import { ProjectResourcesSection } from "./project-resources-section";
 
@@ -231,8 +230,6 @@ export function ProjectOverviewBody({
         </ObjectSection>
 
         <ProjectResourcesSection projectId={project.id} />
-
-        <ProjectCredentialsSection projectId={project.id} />
 
         <ProjectJenkinsSection projectId={project.id} />
       </div>

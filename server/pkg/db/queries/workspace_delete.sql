@@ -799,9 +799,6 @@ deleted_project_subscribers AS (
 deleted_project_folders AS (
     DELETE FROM project_folder WHERE project_folder.workspace_id = $1
 ),
-deleted_project_credentials AS (
-    DELETE FROM project_credential WHERE project_credential.workspace_id = $1
-),
 deleted_project_jenkins_bindings AS (
     DELETE FROM project_jenkins_binding WHERE project_jenkins_binding.workspace_id = $1
 )

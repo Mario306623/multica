@@ -302,6 +302,37 @@ func (q *Queries) ListProjectResourcesInWorkspace(ctx context.Context, arg ListP
 	return items, nil
 }
 
+const listWorkspaceRepoResourceRefs = `-- name: ListWorkspaceRepoResourceRefs :many
+SELECT resource_ref
+FROM project_resource
+WHERE workspace_id = $1 AND resource_type = 'github_repo'
+ORDER BY created_at ASC
+`
+
+// Every github_repo resource in the workspace, across all of its projects. A
+// project-bound repository is absent from the workspace repository list, but
+// the daemon clones it all the same, so per-repository git credentials have to
+// be derived for it too.
+func (q *Queries) ListWorkspaceRepoResourceRefs(ctx context.Context, workspaceID pgtype.UUID) ([][]byte, error) {
+	rows, err := q.db.Query(ctx, listWorkspaceRepoResourceRefs, workspaceID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := [][]byte{}
+	for rows.Next() {
+		var resource_ref []byte
+		if err := rows.Scan(&resource_ref); err != nil {
+			return nil, err
+		}
+		items = append(items, resource_ref)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const updateProjectResource = `-- name: UpdateProjectResource :one
 UPDATE project_resource
 SET resource_ref = $2,

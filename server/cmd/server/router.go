@@ -2044,6 +2044,13 @@ func NewRouterWithOptions(pool *pgxpool.Pool, hub *realtime.Hub, bus *events.Bus
 					r.With(handler.RequireHumanActor).Put("/credentials/{key}", h.UpsertWorkspaceCredential)
 					r.With(handler.RequireHumanActor).Delete("/credentials/{key}", h.DeleteWorkspaceCredential)
 					r.With(handler.RequireHumanActor).Post("/credentials/{key}/reveal", h.RevealWorkspaceCredential)
+					// A repository credential authenticates every agent run and
+					// every checkout of that one repository, so only a human
+					// admin reads or rotates it.
+					r.With(handler.RequireHumanActor).Get("/repo-credentials", h.ListWorkspaceRepoCredentials)
+					r.With(handler.RequireHumanActor).Put("/repo-credentials", h.UpsertWorkspaceRepoCredential)
+					r.With(handler.RequireHumanActor).Delete("/repo-credentials", h.DeleteWorkspaceRepoCredential)
+					r.With(handler.RequireHumanActor).Post("/repo-credentials/reveal", h.RevealWorkspaceRepoCredential)
 					// A Jenkins connection carries the credential every project
 					// bound to it builds with, so only a human admin reads,
 					// rotates or spends it.
@@ -2585,14 +2592,10 @@ func NewRouterWithOptions(pool *pgxpool.Pool, hub *realtime.Hub, bus *events.Bus
 					r.Post("/resources", h.CreateProjectResource)
 					r.Put("/resources/{resourceId}", h.UpdateProjectResource)
 					r.Delete("/resources/{resourceId}", h.DeleteProjectResource)
-					// Human-only: an agent run must never read or rotate the
-					// credentials every run on this project starts with.
-					r.With(handler.RequireHumanActor).Get("/credentials", h.ListProjectCredentials)
-					r.With(handler.RequireHumanActor).Put("/credentials/{key}", h.UpsertProjectCredential)
-					r.With(handler.RequireHumanActor).Delete("/credentials/{key}", h.DeleteProjectCredential)
 					// The build target a project builds through, chosen from the
-					// workspace's Jenkins connections. Human-only for the same
-					// reason as the credentials it replaces.
+					// workspace's Jenkins connections. Human-only: an agent run
+					// must never read or change what every run on this project
+					// starts with.
 					r.With(handler.RequireHumanActor).Get("/jenkins", h.GetProjectJenkinsBinding)
 					r.With(handler.RequireHumanActor).Put("/jenkins", h.PutProjectJenkinsBinding)
 					r.With(handler.RequireHumanActor).Delete("/jenkins", h.DeleteProjectJenkinsBinding)

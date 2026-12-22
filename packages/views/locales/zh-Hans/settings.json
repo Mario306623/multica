@@ -647,13 +647,13 @@
     "remove_failed_toast": "无法移除共享 MCP 服务器"
   },
   "credentials": {
-    "description": "本工作区的所有智能体运行和仓库克隆共用的密钥。",
+    "description": "本工作区所有智能体运行共用的密钥。",
     "section_title": "已保存的凭据",
     "section_description": "值已加密，本列表不会返回。显示某个值会记录到活动日志。",
     "add_action": "添加凭据",
     "key_label": "名称",
     "value_label": "值",
-    "key_placeholder": "GITLAB_TOKEN",
+    "key_placeholder": "API_TOKEN",
     "value_placeholder": "粘贴密钥",
     "save_action": "保存",
     "cancel_action": "取消",
@@ -663,7 +663,7 @@
     "remove_action": "删除",
     "no_value": "未保存值",
     "empty_title": "还没有凭据",
-    "empty_description": "在这里添加的变量会注入智能体进程，以及克隆仓库时使用的 git 命令。",
+    "empty_description": "在这里添加的变量会注入本工作区的每个智能体进程。",
     "reserved_note": "智能体运行时保留的名称（例如 MULTICA_*、PATH、HOME）会被拒绝。",
     "load_failed": "无法加载凭据",
     "key_required": "请输入名称。",
@@ -1512,7 +1512,30 @@
     "url_label": "仓库 URL",
     "description_label": "描述",
     "duplicate": "这个仓库已经添加过了。",
-    "actions_aria": "{{url}} 的操作"
+    "actions_aria": "{{url}} 的操作",
+    "credential": {
+      "menu_action": "Token",
+      "title": "仓库 Token",
+      "description": "git 在 clone、fetch 和 push 这个仓库时都用它完成认证。",
+      "stored": "已保存 Token",
+      "not_stored": "未保存 Token",
+      "value_label": "Token",
+      "value_placeholder": "粘贴 token",
+      "value_required": "请输入 token。",
+      "value_too_long": "Token 最长 8 KB。",
+      "save_action": "保存",
+      "cancel_action": "取消",
+      "close_action": "关闭",
+      "replace_action": "替换 Token",
+      "show_action": "显示 Token",
+      "hide_action": "隐藏 Token",
+      "delete_action": "删除 Token",
+      "saved_toast": "Token 已保存",
+      "removed_toast": "Token 已删除",
+      "save_failed_toast": "无法保存 Token",
+      "remove_failed_toast": "无法删除 Token",
+      "reveal_failed_toast": "无法显示 Token"
+    }
   },
   "desktop": {
     "tabs": {

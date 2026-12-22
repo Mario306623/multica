@@ -45,12 +45,21 @@ const githubRepositoriesRef = vi.hoisted(() => ({
   }[],
 }));
 const repositorySelectionRef = vi.hoisted(() => ({ current: "unknown" }));
+const repoCredentialsRef = vi.hoisted(() => ({
+  current: [] as { repo_identity: string; has_value: boolean; updated_at: string }[],
+}));
+const mockUpsertRepoCredential = vi.hoisted(() => vi.fn());
+const mockDeleteRepoCredential = vi.hoisted(() => vi.fn());
+const mockRevealRepoCredential = vi.hoisted(() => vi.fn());
 const searchParamsRef = vi.hoisted(() => ({
   current: new URLSearchParams("tab=code"),
 }));
 
 vi.mock("@tanstack/react-query", () => ({
-  useQuery: () => ({ data: githubRef.current, ...githubQueryStateRef.current }),
+  useQuery: (options?: { queryKey?: readonly unknown[] }) =>
+    Array.isArray(options?.queryKey) && options.queryKey.includes("repo-credentials")
+      ? { data: repoCredentialsRef.current, isPending: false, isFetching: false }
+      : { data: githubRef.current, ...githubQueryStateRef.current },
   useInfiniteQuery: () => ({
     data: {
       pages: [
@@ -87,6 +96,14 @@ vi.mock("@multica/core/api", () => ({
   api: {
     updateWorkspace: mockUpdateWorkspace,
   },
+}));
+vi.mock("@multica/core/repo-credentials/queries", () => ({
+  workspaceRepoCredentialListOptions: (wsId: string) => ({
+    queryKey: ["workspaces", wsId, "repo-credentials", "list"],
+  }),
+  useUpsertWorkspaceRepoCredential: () => ({ mutateAsync: mockUpsertRepoCredential }),
+  useDeleteWorkspaceRepoCredential: () => ({ mutateAsync: mockDeleteRepoCredential }),
+  useRevealWorkspaceRepoCredential: () => ({ mutateAsync: mockRevealRepoCredential }),
 }));
 vi.mock("sonner", () => ({ toast: { success: vi.fn(), error: mockToastError } }));
 vi.mock("../../navigation", () => ({
@@ -137,6 +154,10 @@ beforeEach(() => {
   repositorySelectionRef.current = "unknown";
   searchParamsRef.current = new URLSearchParams("tab=code");
   connection.connectedInstallationID = "";
+  repoCredentialsRef.current = [];
+  mockUpsertRepoCredential.mockResolvedValue({});
+  mockDeleteRepoCredential.mockResolvedValue(undefined);
+  mockRevealRepoCredential.mockResolvedValue({ repo_identity: "", value: "" });
   mockUpdateWorkspace.mockImplementation(async (_id: string, payload: object) => ({
     ...workspaceRef.current,
     ...payload,
@@ -314,6 +335,37 @@ describe("RepositoriesSection", () => {
 
     expect(screen.queryByRole("button", { name: /Add repository/ })).toBeNull();
     expect(screen.queryByRole("button", { name: /Actions for/ })).toBeNull();
+  });
+
+  it("marks the repositories that already have a token", () => {
+    repoCredentialsRef.current = [
+      { repo_identity: "github.com/multica-ai/multica", has_value: true, updated_at: "" },
+      { repo_identity: "github.com/acme/api", has_value: false, updated_at: "" },
+    ];
+    render(<RepositoriesSection connection={connection} />, { wrapper: Wrapper });
+
+    expect(screen.getAllByText("Token saved")).toHaveLength(1);
+  });
+
+  it("stores a token for the repository the dialog was opened for", async () => {
+    const user = userEvent.setup();
+    render(<RepositoriesSection connection={connection} />, { wrapper: Wrapper });
+
+    await user.click(
+      screen.getByRole("button", { name: /Actions for https:\/\/github.com\/multica-ai\/multica/ }),
+    );
+    await user.click(await screen.findByRole("menuitem", { name: "Token" }));
+    const dialog = await screen.findByRole("dialog", { name: "Repository token" });
+    await user.type(within(dialog).getByLabelText("Token"), "glpat-secret");
+    await user.click(within(dialog).getByRole("button", { name: "Save" }));
+
+    await waitFor(() =>
+      expect(mockUpsertRepoCredential).toHaveBeenCalledWith({
+        repoURL: "https://github.com/multica-ai/multica",
+        value: "glpat-secret",
+      }),
+    );
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
   });
 
   it("starts GitHub connection through the shared handler", async () => {
