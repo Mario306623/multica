@@ -2,6 +2,8 @@
 
 import { describe, expect, it } from "vitest";
 import {
+  AVATAR_FACE_IDS,
+  AVATAR_MARK_IDS,
   DEFAULT_AVATAR_IDS,
   formatAvatarDefault,
   getDefaultAvatarDataUri,
@@ -32,14 +34,22 @@ describe("default avatar markers", () => {
     expect(getDefaultAvatarSvg("nope")).toBeNull();
   });
 
-  it("produces valid, self-closing svg markup for every preset", () => {
+  it("produces valid svg markup for every preset", () => {
     for (const id of DEFAULT_AVATAR_IDS) {
       const svg = getDefaultAvatarSvg(id)!;
       expect(svg.startsWith('<svg xmlns="http://www.w3.org/2000/svg"')).toBe(true);
       expect(svg.endsWith("</svg>")).toBe(true);
-      // Every cartoon face carries a background plate and a pair of eyes.
       expect(svg).toContain('<rect width="64" height="64"');
-      expect(svg).toContain('fill="#3f3f46"><circle');
+    }
+  });
+
+  it("gives every face a pair of eyes and keeps marks eye-free", () => {
+    for (const id of AVATAR_FACE_IDS) {
+      expect(getDefaultAvatarSvg(id)).toContain('fill="#3f3f46"><circle');
+    }
+    for (const id of AVATAR_MARK_IDS) {
+      // Abstract workspace marks must not render as a face.
+      expect(getDefaultAvatarSvg(id)).not.toContain('#3f3f46');
     }
   });
 });

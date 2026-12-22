@@ -445,4 +445,28 @@ describe("AvatarUploadControl", () => {
       "false",
     );
   });
+
+  // A workspace is not a person: its picker swaps the face family for the
+  // abstract mark family under a different heading.
+  it("offers abstract marks instead of faces for workspaces", async () => {
+    const onDefaultSelected = vi.fn();
+    renderWithI18n(
+      <AvatarUploadControl
+        variant="workspace"
+        value={null}
+        onUploaded={vi.fn()}
+        onDefaultSelected={onDefaultSelected}
+      />,
+    );
+
+    openPicker();
+    expect(await screen.findByText("Default icons")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "orbit" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "rimo" })).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: "orbit" }));
+    await waitFor(() =>
+      expect(onDefaultSelected).toHaveBeenCalledWith("default:orbit"),
+    );
+  });
 });

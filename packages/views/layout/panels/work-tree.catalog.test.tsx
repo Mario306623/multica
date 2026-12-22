@@ -70,6 +70,7 @@ function renderSection() {
           pathname="/acme/issues"
           projects={[PROJECT]}
           totalProjects={1}
+          closedProjects={0}
           plainRowsLit
           activeIssueId={null}
           litSource={null}

@@ -134,6 +134,7 @@ function renderSection(
   projects = PROJECTS,
   projectSettings: Partial<SidebarProjectSettings> = {},
   order: string[] = ["p9"],
+  closedProjects = 0,
 ) {
   const qc = new QueryClient({ defaultOptions: { queries: { enabled: false, retry: false } } });
   qc.setQueryData(issueTableFacetsOptions("ws-1", noProjectCountRequest([])).queryKey, {
@@ -157,6 +158,7 @@ function renderSection(
         pathname="/acme/issues"
         projects={projects}
         totalProjects={4}
+        closedProjects={closedProjects}
         plainRowsLit
         activeIssueId={null}
         litSource={null}
@@ -172,6 +174,36 @@ const rowNames = () =>
     .map((button) => button.getAttribute("aria-label")?.replace(/^Issues in /, "") ?? button.textContent);
 
 describe("ProjectsSection", () => {
+  it("counts the closed projects beside the section label", () => {
+    renderSection(PROJECTS, {}, ["p9"], 3);
+    const count = screen.getByRole("img", { name: "3 closed" });
+    expect(count).toHaveTextContent("3");
+    // It belongs to the section heading row, not to a project row.
+    expect(count.closest("h3")).toBeNull();
+    expect(count.closest("section")).toHaveAccessibleName("Projects");
+  });
+
+  it("leaves the closed count out when no project is closed", () => {
+    renderSection(PROJECTS);
+    expect(screen.queryByRole("img", { name: "3 closed" })).toBeNull();
+  });
+
+  it("shows the project's progress under its title", () => {
+    renderSection([project("p1", "Desktop")]);
+    const progress = screen.getByRole("img", { name: "1 of 4 issues done" });
+    expect(progress).toHaveTextContent("1/4");
+    // It sits inside the row's link, below the title rather than beside it.
+    const link = screen.getByRole("link", { name: /^Desktop/ });
+    expect(link).toContainElement(progress);
+    expect(link.textContent).toMatch(/Desktop.*1\/4/);
+  });
+
+  it("keeps a single line for a project with no issues", () => {
+    renderSection([{ ...project("p1", "Empty"), issue_count: 0, done_count: 0 }]);
+    expect(screen.queryByRole("img", { name: "0 of 0 issues done" })).toBeNull();
+    expect(screen.getByRole("link", { name: "Empty" })).toHaveTextContent("Empty");
+  });
+
   it("shows the project's chosen icon, keeping the folder when it has none", () => {
     renderSection([project("p1", "Desktop", "🚀"), project("p2", "Mobile")]);
     const iconSlot = (name: string) =>
@@ -224,11 +256,11 @@ describe("ProjectsSection", () => {
   it("files projects under their folders, which only expand", () => {
     provideFolders([GROWTH], { p2: "f1" });
     renderSection([project("p1", "Desktop"), project("p2", "Mobile")], {}, []);
-    expect(screen.queryByRole("link", { name: "Mobile" })).toBeNull();
+    expect(screen.queryByRole("link", { name: /^Mobile/ })).toBeNull();
 
     fireEvent.click(screen.getByRole("button", { name: "Growth" }));
     expect(useSidebarTreeStore.getState().expanded).toEqual(["folder:f1"]);
-    const mobile = screen.getByRole("link", { name: "Mobile" });
+    const mobile = screen.getByRole("link", { name: /^Mobile/ });
     expect(mobile.closest("ul")).toHaveAttribute("id", screen.getByRole("button", { name: "Growth" }).getAttribute("aria-controls"));
     expect(rowNames()).toEqual(["No project", "Mobile", "Desktop"]);
   });
@@ -298,7 +330,7 @@ describe("ProjectsSection", () => {
   // click, so the row must not wait for it before opening on the next one.
   it("does not open the project released at the end of a drag, and opens it on the next click", async () => {
     renderSection();
-    const row = screen.getByRole("link", { name: "Mobile" });
+    const row = screen.getByRole("link", { name: /^Mobile/ });
     const pointer = { isPrimary: true, button: 0, clientX: 30, clientY: 100 };
     fireEvent.pointerDown(row, pointer);
     fireEvent.pointerMove(document, { ...pointer, clientY: 110 });

@@ -27,7 +27,7 @@ import {
   type ProjectListFilters,
   type ProjectSortField,
 } from "@multica/core/projects";
-import { PROJECT_STATUS_CONFIG } from "@multica/core/projects/config";
+import { PROJECT_CLOSED_STATUSES, PROJECT_STATUS_CONFIG } from "@multica/core/projects/config";
 import {
   pinListOptions,
   useCreatePin,
@@ -181,11 +181,10 @@ function ProjectInlineCell({
 // lifecycle scopes, in their own. (MUL-8861)
 type ProjectScope = "all" | "active" | "closed" | "archived";
 const PROJECT_SCOPES: ProjectScope[] = ["all", "active", "closed", "archived"];
-const CLOSED_STATUSES: ReadonlySet<ProjectStatus> = new Set(["completed", "cancelled"]);
 
 function statusInScope(status: ProjectStatus, scope: ProjectScope): boolean {
   if (scope === "all" || scope === "archived") return true;
-  return CLOSED_STATUSES.has(status) === (scope === "closed");
+  return PROJECT_CLOSED_STATUSES.has(status) === (scope === "closed");
 }
 
 function inScope(project: Project, scope: ProjectScope): boolean {

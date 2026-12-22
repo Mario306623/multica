@@ -16,7 +16,8 @@
     "more_emojis": "More emojis...",
     "emoji_loading": "Loading...",
     "text_icon": "Text icon",
-    "default_label": "Default avatars"
+    "default_label": "Default avatars",
+    "default_label_workspace": "Default icons"
   },
   "avatar_crop": {
     "title": "Edit avatar",

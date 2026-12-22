@@ -11,6 +11,7 @@ import { NO_PROJECT_SIDEBAR_SOURCE, projectSidebarSource, sidebarProjects } from
 import { useSidebarProjectPrefs } from "@multica/core/issues/sidebar-project-prefs";
 import { useSidebarKeptStore } from "@multica/core/issues/stores/sidebar-kept-store";
 import { useSidebarTreeStore } from "@multica/core/issues/stores/sidebar-tree-store";
+import { isProjectClosed } from "@multica/core/projects/config";
 import { projectListOptions } from "@multica/core/projects/queries";
 import type { Project } from "@multica/core/types";
 import { resolveClickIntent, useHeldUntilArrival, useNavigation } from "../../navigation";
@@ -172,6 +173,12 @@ export function WorkPanel() {
     [projects, projectSettings, projectOrder, userId],
   );
   const activeProjectCount = useMemo(() => projects.filter((project) => !project.archived_at).length, [projects]);
+  // Closed ones are counted off the same unarchived set, so the section's two
+  // numbers stay in step when a project is archived.
+  const closedProjectCount = useMemo(
+    () => projects.filter((project) => !project.archived_at && isProjectClosed(project)).length,
+    [projects],
+  );
   const openProject = projects.find((project) => isPathWithin(pathname, p.projectDetail(project.id)));
   const shownProjects = useKeptActiveItem(PROJECTS_LIST, filteredProjects, openProject?.id ?? null, openProject);
   const plainRowsLit = !pins.isActivePinnedRoute;
@@ -264,6 +271,7 @@ export function WorkPanel() {
               pathname={pathname}
               projects={shownProjects}
               totalProjects={activeProjectCount}
+              closedProjects={closedProjectCount}
               plainRowsLit={plainRowsLit}
               activeIssueId={currentIssueId}
               litSource={litSource}

@@ -616,6 +616,29 @@ describe("WorkPanel issue highlight", () => {
   });
 });
 
+describe("WorkPanel closed project count", () => {
+  const CLOSED = { ...PROJECT, id: "p-closed", title: "Shipped", status: "completed" } as unknown as Project;
+  const CANCELLED = { ...PROJECT, id: "p-cancelled", title: "Dropped", status: "cancelled" } as unknown as Project;
+  const ARCHIVED_CLOSED = {
+    ...CLOSED,
+    id: "p-archived",
+    title: "Retired",
+    archived_at: "2026-01-01T00:00:00Z",
+  } as unknown as Project;
+
+  it("counts completed and cancelled projects, not the archived ones", () => {
+    renderPanel("/acme/issues", [], [PROJECT, CLOSED, CANCELLED, ARCHIVED_CLOSED]);
+
+    expect(screen.getByRole("img", { name: "2 closed" })).toHaveTextContent("2");
+  });
+
+  it("shows no count while every project is still open", () => {
+    renderPanel("/acme/issues", [], [PROJECT, ARCHIVED_CLOSED]);
+
+    expect(screen.queryByRole("img", { name: /closed/ })).toBeNull();
+  });
+});
+
 describe("WorkPanel and the open issue's project", () => {
   const PROJECT_SOURCE = `project:${PROJECT.id}`;
   const IN_PROJECT = { ...ISSUE, project_id: PROJECT.id } as Issue;

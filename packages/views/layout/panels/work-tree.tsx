@@ -16,9 +16,10 @@ import {
 import { SortableContext, arrayMove, useSortable, verticalListSortingStrategy } from "@dnd-kit/sortable";
 import { restrictToFirstScrollableAncestor, restrictToVerticalAxis } from "@dnd-kit/modifiers";
 import { CSS } from "@dnd-kit/utilities";
-import { Folder, FolderKanban, FolderMinus, FolderOpen, Plus } from "@multica/ui/icons";
+import { Check, Folder, FolderKanban, FolderMinus, FolderOpen, Plus } from "@multica/ui/icons";
 import { cn } from "@multica/ui/lib/utils";
 import { IconButton } from "@multica/ui/components/common/icon-button";
+import { TooltipHint } from "@multica/ui/components/common/tooltip-hint";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -52,7 +53,7 @@ import {
   type SidebarProjectRow,
 } from "@multica/core/projects/folder-tree";
 import type { SidebarFolder } from "@multica/core/projects/folder-tree";
-import type { Issue, ListIssuesResponse, Project } from "@multica/core/types";
+import type { Issue, ListIssuesResponse, Project, ProjectProgress } from "@multica/core/types";
 import { useT } from "../../i18n";
 import {
   PANEL_ROW_CLASS,
@@ -65,6 +66,7 @@ import {
   panelRowStateClass,
 } from "../panel-nav";
 import { ProjectIcon } from "../../projects/components/project-icon";
+import { getProjectProgress } from "../../projects/components/project-issue-metrics";
 import { ProjectMenu } from "../../projects/components/project-row-actions";
 import { getProjectFoldersExtension, useProjectFolders, type ProjectFolders } from "../../extensions";
 import { shouldOpenRowMenu, useRowMenu } from "../../common/point-menu";
@@ -176,6 +178,8 @@ interface ProjectsSectionProps {
   /** Already filtered and ordered by the section's settings. */
   projects: readonly Project[];
   totalProjects: number;
+  /** Non-archived projects that reached a closed status, whatever the section's settings show. */
+  closedProjects: number;
   plainRowsLit: boolean;
   activeIssueId: string | null;
   /** The one list that lights the open issue. */
@@ -190,6 +194,7 @@ export function ProjectsSection({
   pathname,
   projects,
   totalProjects,
+  closedProjects,
   plainRowsLit,
   activeIssueId,
   litSource,
@@ -201,6 +206,7 @@ export function ProjectsSection({
   const setCollapsed = useSidebarTreeStore((s) => s.setProjectsCollapsed);
   const setExpanded = useSidebarTreeStore((s) => s.setExpanded);
   const locate = useSidebarTreeStore((s) => s.locate);
+  const closedProjectsLabel = t(($) => $.panels.work.closed_projects, { count: closedProjects });
   const { projectSettings, issueSettings, projectOrder } = useSidebarProjectPrefs(wsId);
   const updatePrefs = useUpdateSidebarProjectPrefs(wsId);
   const folders = useProjectFolders(wsId);
@@ -303,6 +309,18 @@ export function ProjectsSection({
       onCollapsedChange={setCollapsed}
       action={
         <>
+          {closedProjects > 0 && (
+            <TooltipHint label={closedProjectsLabel} side="bottom">
+              <span
+                role="img"
+                aria-label={closedProjectsLabel}
+                className="flex shrink-0 items-center gap-0.5 text-caption tabular-nums text-faint-foreground"
+              >
+                <Check aria-hidden className="size-3" />
+                {closedProjects}
+              </span>
+            </TooltipHint>
+          )}
           <ProjectsSectionSettings wsId={wsId} className={SECTION_SETTINGS_REVEAL_CLASS} />
           {foldersExtension ? (
             <DropdownMenu>
@@ -671,6 +689,26 @@ function NoProjectTreeItem({
   );
 }
 
+/** The project's progress under its title: the bar is the in-scope share that
+ *  is done, the numbers next to it are the same count in full. */
+function ProjectProgressLine({ progress }: { progress: ProjectProgress }) {
+  const { t } = useT("layout");
+  const label = t(($) => $.panels.work.project_progress, {
+    completed: progress.completed,
+    total: progress.scope,
+  });
+  return (
+    <span role="img" aria-label={label} className="flex items-center gap-1.5">
+      <span aria-hidden className="h-0.5 w-10 shrink-0 overflow-hidden rounded-full bg-muted">
+        <span className="block h-full rounded-full bg-info" style={{ width: `${progress.percent}%` }} />
+      </span>
+      <span className="tabular-nums">
+        {progress.completed}/{progress.scope}
+      </span>
+    </span>
+  );
+}
+
 function ProjectTreeItem({
   wsId,
   userId,
@@ -706,6 +744,7 @@ function ProjectTreeItem({
     ? undefined
     : projectSidebarRequest(project.id, issueSettings, statusCatalog.statuses, userId);
   const prefetch = usePrefetch(wsId, source, params);
+  const progress = getProjectProgress(project);
 
   const { listeners, setNodeRef, setActivatorNodeRef, transform, transition, isDragging } = useSortable({ id: project.id });
   // Right-click opens the projects page's row menu at the cursor. It mounts on
@@ -743,6 +782,7 @@ function ProjectTreeItem({
         toggleLabel={t(($) => $.panels.work.project_issues, { name: project.title })}
         onPrefetch={prefetch}
         labelSuffix={project.visibility === "private" && <PrivateProjectLock />}
+        sublabel={progress.scope > 0 ? <ProjectProgressLine progress={progress} /> : undefined}
         onContextMenu={(event: MouseEvent) => {
           if (shouldOpenRowMenu(event)) rowMenu.openAtPointer(event);
         }}

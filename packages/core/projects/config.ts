@@ -1,4 +1,4 @@
-import type { ProjectStatus, ProjectPriority } from "../types";
+import type { Project, ProjectStatus, ProjectPriority } from "../types";
 
 export const PROJECT_STATUS_ORDER: ProjectStatus[] = [
   "planned",
@@ -7,6 +7,14 @@ export const PROJECT_STATUS_ORDER: ProjectStatus[] = [
   "completed",
   "cancelled",
 ];
+
+/** Statuses that end a project's lifecycle, so it is no longer worked on. */
+export const PROJECT_CLOSED_STATUSES: ReadonlySet<ProjectStatus> = new Set(["completed", "cancelled"]);
+
+/** Whether a project is closed, whatever its archived state. */
+export function isProjectClosed(project: Pick<Project, "status">): boolean {
+  return PROJECT_CLOSED_STATUSES.has(project.status);
+}
 
 export const PROJECT_STATUS_CONFIG: Record<
   ProjectStatus,

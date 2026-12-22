@@ -54,6 +54,9 @@ interface TreeRowProps extends React.ComponentProps<"div"> {
   onPrefetch?: () => void;
   /** Right after the label, which truncates before it: a marker like a lock. */
   labelSuffix?: React.ReactNode;
+  /** A muted line under the label, which grows the row to two lines. Only rows
+   *  with room to spare should use it. */
+  sublabel?: React.ReactNode;
   /** End of the row: a count, or a settings button. */
   trailing?: React.ReactNode;
   onNavigate?: (event: React.MouseEvent<HTMLAnchorElement>) => void;
@@ -163,6 +166,7 @@ export const TreeRow = forwardRef<HTMLAnchorElement, TreeRowProps>(function Tree
     toggleLabel,
     onPrefetch,
     labelSuffix,
+    sublabel,
     trailing,
     onNavigate,
     onNavigateInPlace,
@@ -233,8 +237,20 @@ export const TreeRow = forwardRef<HTMLAnchorElement, TreeRowProps>(function Tree
           onNavigateInPlace={onNavigateInPlace}
           className="flex min-w-0 flex-1 items-center gap-1.5 outline-none after:absolute after:inset-0 after:rounded-lg focus-visible:after:outline-2 focus-visible:after:outline-ring"
         >
-          <span className="min-w-0 truncate">{label}</span>
-          {labelSuffix}
+          {sublabel ? (
+            <span className="flex min-w-0 flex-1 flex-col">
+              <span className="flex min-w-0 items-center gap-1.5">
+                <span className="min-w-0 truncate">{label}</span>
+                {labelSuffix}
+              </span>
+              <span className="min-w-0 truncate text-caption text-muted-foreground">{sublabel}</span>
+            </span>
+          ) : (
+            <>
+              <span className="min-w-0 truncate">{label}</span>
+              {labelSuffix}
+            </>
+          )}
         </AppLink>
       </TruncatedTooltip>
       {trailing}

@@ -12,7 +12,8 @@ import {
   parseAvatarEmoji,
 } from "@multica/ui/lib/avatar-emoji";
 import {
-  DEFAULT_AVATAR_IDS,
+  AVATAR_FACE_IDS,
+  AVATAR_MARK_IDS,
   formatAvatarDefault,
   getDefaultAvatarDataUri,
   parseAvatarDefault,
@@ -187,6 +188,8 @@ export function AvatarUploadControl({
 
   const emoji = parseAvatarEmoji(value);
   const defaultId = parseAvatarDefault(value);
+  // Workspaces are not people, so they get abstract marks instead of faces.
+  const defaultIds = variant === "workspace" ? AVATAR_MARK_IDS : AVATAR_FACE_IDS;
   const resolved =
     value && !emoji && !defaultId ? resolvePublicFileUrl(value) : null;
   const hasImage = !!resolved && !previewError;
@@ -415,10 +418,12 @@ export function AvatarUploadControl({
 
                     <div className="p-1">
                       <p className="px-1.5 py-1 text-caption font-medium text-muted-foreground">
-                        {t(($) => $.avatar_upload.default_label)}
+                        {variant === "workspace"
+                          ? t(($) => $.avatar_upload.default_label_workspace)
+                          : t(($) => $.avatar_upload.default_label)}
                       </p>
                       <div className="grid grid-cols-6 gap-1">
-                        {DEFAULT_AVATAR_IDS.map((id) => (
+                        {defaultIds.map((id) => (
                           <button
                             key={id}
                             type="button"
@@ -426,7 +431,7 @@ export function AvatarUploadControl({
                             aria-pressed={defaultId === id}
                             onClick={() => handleDefaultSelected(id)}
                             className={cn(
-                              "flex h-8 w-8 items-center justify-center overflow-hidden rounded-avatar outline-hidden transition-colors hover:ring-2 hover:ring-ring focus-visible:ring-2 focus-visible:ring-ring",
+                              "flex size-8 justify-self-center items-center justify-center overflow-hidden rounded-avatar outline-hidden transition-colors hover:ring-2 hover:ring-ring focus-visible:ring-2 focus-visible:ring-ring",
                               defaultId === id && "ring-2 ring-ring",
                             )}
                           >
