@@ -9,8 +9,6 @@ import { buildIssueStatusCatalog } from "@multica/core/issue-statuses/queries";
 import { issueTableFacetsOptions } from "@multica/core/issues/queries";
 import {
   NO_PROJECT_FACET_KEY,
-  NO_PROJECT_ORDER_ID,
-  NO_PROJECT_SIDEBAR_SOURCE,
   noProjectCountRequest,
 } from "@multica/core/issues/sidebar-list";
 import { SIDEBAR_PROJECTS_SCOPE } from "@multica/core/issues/sidebar-project-prefs";
@@ -170,7 +168,7 @@ function renderSection(
 
 const rowNames = () =>
   screen
-    .getAllByRole("button", { name: /^(No project|Issues in .+)$/ })
+    .getAllByRole("button", { name: /^Issues in .+$/ })
     .map((button) => button.getAttribute("aria-label")?.replace(/^Issues in /, "") ?? button.textContent);
 
 describe("ProjectsSection", () => {
@@ -245,24 +243,24 @@ describe("ProjectsSection", () => {
   });
 
   it("saves a manual order for every device, keeping hidden projects after the shown ones", async () => {
-    renderSection(PROJECTS, { showNoProject: true });
+    renderSection(PROJECTS);
     act(() => dnd.onDragEnd?.({ active: { id: "p3" }, over: { id: "p1" } } as DragEndEvent));
     await waitFor(() => expect(apiMock.putIssueViewPreference).toHaveBeenCalledTimes(1));
     const { prefs } = apiMock.putIssueViewPreference.mock.calls[0]![0];
-    expect(prefs.order).toEqual([NO_PROJECT_ORDER_ID, "p3", "p1", "p2", "p9"]);
+    expect(prefs.order).toEqual(["p3", "p1", "p2", "p9"]);
     expect(prefs.projects.ordering).toBe("manual");
   });
 
   it("files projects under their folders, which only expand", () => {
     provideFolders([GROWTH], { p2: "f1" });
-    renderSection([project("p1", "Desktop"), project("p2", "Mobile")], { showNoProject: true }, []);
+    renderSection([project("p1", "Desktop"), project("p2", "Mobile")], {}, []);
     expect(screen.queryByRole("link", { name: /^Mobile/ })).toBeNull();
 
     fireEvent.click(screen.getByRole("button", { name: "Growth" }));
     expect(useSidebarTreeStore.getState().expanded).toEqual(["folder:f1"]);
     const mobile = screen.getByRole("link", { name: /^Mobile/ });
     expect(mobile.closest("ul")).toHaveAttribute("id", screen.getByRole("button", { name: "Growth" }).getAttribute("aria-controls"));
-    expect(rowNames()).toEqual(["No project", "Mobile", "Desktop"]);
+    expect(rowNames()).toEqual(["Mobile", "Desktop"]);
   });
 
   it("keeps an empty folder so projects can be filed in it", () => {
@@ -290,12 +288,12 @@ describe("ProjectsSection", () => {
   it("moves a project dragged out of its folder to the top level, where it was dropped", async () => {
     useSidebarTreeStore.setState({ expanded: ["folder:f1"] });
     provideFolders([GROWTH], { p2: "f1" });
-    renderSection(PROJECTS, { showNoProject: true }, []);
+    renderSection(PROJECTS, {}, []);
     act(() => dnd.onDragEnd?.({ active: { id: "p2" }, over: { id: "p3" } } as DragEndEvent));
     expect(moveProject).toHaveBeenCalledWith("p2", null);
     await waitFor(() => expect(apiMock.putIssueViewPreference).toHaveBeenCalledTimes(1));
     const { prefs } = apiMock.putIssueViewPreference.mock.calls[0]![0];
-    expect(prefs.order).toEqual([NO_PROJECT_ORDER_ID, "f1", "p1", "p2", "p3"]);
+    expect(prefs.order).toEqual(["f1", "p1", "p2", "p3"]);
   });
 
   it("files nothing while filing is unavailable, but still lets projects out", () => {
@@ -368,45 +366,8 @@ describe("ProjectsSection", () => {
     expect(openCreateIssue).toHaveBeenCalledWith({ project_id: "p2" });
   });
 
-  it("lists issues outside every project under No project, which only expands", () => {
+  it("leaves out No project (feature removed)", () => {
     renderSection(PROJECTS, { showNoProject: true });
-    expect(screen.queryByRole("link", { name: "No project" })).toBeNull();
-
-    fireEvent.click(screen.getByRole("button", { name: "No project" }));
-    expect(useSidebarTreeStore.getState().expanded).toEqual([NO_PROJECT_SIDEBAR_SOURCE]);
-    expect(screen.getByRole("button", { name: "No project" })).toHaveAttribute("aria-expanded", "true");
-    expect(document.querySelector(`[data-sidebar-list="${NO_PROJECT_SIDEBAR_SOURCE}"]`)).not.toBeNull();
-  });
-
-  it("counts the open issues outside every project", () => {
-    renderSection(PROJECTS, { showCount: true, showNoProject: true });
-    expect(screen.getByRole("button", { name: "No project" }).parentElement).toHaveTextContent("7");
-  });
-
-  it("shows no counts by default", () => {
-    renderSection(PROJECTS, { showNoProject: true });
-    expect(screen.queryByText("3")).toBeNull();
-    expect(screen.getByRole("button", { name: "No project" }).parentElement).not.toHaveTextContent("7");
-  });
-
-  it("lists No project first, and saves where it is dragged", async () => {
-    renderSection(PROJECTS, { showNoProject: true });
-    expect(rowNames()).toEqual(["No project", "Desktop", "Mobile", "Web"]);
-
-    act(() => dnd.onDragEnd?.({ active: { id: NO_PROJECT_ORDER_ID }, over: { id: "p2" } } as DragEndEvent));
-    await waitFor(() => expect(apiMock.putIssueViewPreference).toHaveBeenCalledTimes(1));
-    const { prefs } = apiMock.putIssueViewPreference.mock.calls[0]![0];
-    expect(prefs.order).toEqual(["p1", "p2", NO_PROJECT_ORDER_ID, "p3", "p9"]);
-    expect(prefs.projects.ordering).toBe("manual");
-  });
-
-  it("keeps No project where it was dragged", () => {
-    renderSection(PROJECTS, { ordering: "manual", showNoProject: true }, ["p1", NO_PROJECT_ORDER_ID, "p2", "p3"]);
-    expect(rowNames()).toEqual(["Desktop", "No project", "Mobile", "Web"]);
-  });
-
-  it("leaves out No project when its setting is off", () => {
-    renderSection(PROJECTS, { showNoProject: false });
     expect(screen.queryByRole("button", { name: "No project" })).toBeNull();
   });
 

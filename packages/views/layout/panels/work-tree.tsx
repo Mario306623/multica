@@ -214,7 +214,7 @@ export function ProjectsSection({
   const sensors = useSensors(useSensor(PointerSensor, { activationConstraint: { distance: 5 } }));
   const { arm: armClickGuard, release: releaseClickGuard } = useDragClickGuard();
   const rows = useMemo(
-    () => sidebarProjectRows(projects, folders.folders, folders.folderOf, projectSettings, projectOrder),
+    () => sidebarProjectRows(projects, folders.folders, folders.folderOf, { ...projectSettings, showNoProject: false }, projectOrder),
     [projects, folders.folders, folders.folderOf, projectSettings, projectOrder],
   );
   const topIds = useMemo(() => rows.map((row) => row.id), [rows]);

@@ -7,7 +7,7 @@ import { useCurrentWorkspace, useWorkspacePaths } from "@multica/core/paths";
 import { isIssueUuid } from "@multica/core/issues/canonical-id";
 import { issueDetailOptions } from "@multica/core/issues/queries";
 import { useInboxSelectionStore } from "@multica/core/inbox/selection-store";
-import { NO_PROJECT_SIDEBAR_SOURCE, projectSidebarSource, sidebarProjects } from "@multica/core/issues/sidebar-list";
+import { projectSidebarSource, sidebarProjects } from "@multica/core/issues/sidebar-list";
 import { useSidebarProjectPrefs } from "@multica/core/issues/sidebar-project-prefs";
 import { useSidebarKeptStore } from "@multica/core/issues/stores/sidebar-kept-store";
 import { useSidebarTreeStore } from "@multica/core/issues/stores/sidebar-tree-store";
@@ -187,24 +187,20 @@ export function WorkPanel() {
   // user toggles a row or asks to show the issue there.
   const projectsCollapsed = useSidebarTreeStore((s) => s.projectsCollapsed);
   const issueProjectId = currentIssue?.project_id ?? null;
-  const showNoProject = !projectsCollapsed && projectSettings.showNoProject;
-  // The Projects row the open issue belongs under: its project's, or "No project".
+  // The Projects row the open issue belongs under (no "No project" fallback).
   const issueHomeSource = projectsCollapsed
     ? null
     : issueProjectId
       ? shownProjects.some((project) => project.id === issueProjectId)
         ? projectSidebarSource(issueProjectId)
         : null
-      : currentIssue && showNoProject
-        ? NO_PROJECT_SIDEBAR_SOURCE
-        : null;
+      : null;
   // An expanded row always lists its open issue (`ownsOpen`).
   const issueHomeExpanded = useSidebarTreeStore((s) => !!issueHomeSource && s.expanded.includes(issueHomeSource));
   const listing = issueHomeExpanded ? [...inTree.sources, issueHomeSource!] : inTree.sources;
   const listOrder = [
     ...viewActions.sidebar.items.map(sidebarViewItemSource),
     ...shownProjects.map((project) => projectSidebarSource(project.id)),
-    ...(showNoProject ? [NO_PROJECT_SIDEBAR_SOURCE] : []),
   ];
   const litSource =
     !plainRowsLit || !currentIssueId

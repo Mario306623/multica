@@ -11,7 +11,6 @@ import { inboxListOptions } from "@multica/core/inbox/queries";
 import { useInboxSelectionStore } from "@multica/core/inbox/selection-store";
 import { issueDetailOptions, issueKeys } from "@multica/core/issues/queries";
 import { issueUnreadOptions } from "@multica/core/issues/unread";
-import { NO_PROJECT_SIDEBAR_SOURCE } from "@multica/core/issues/sidebar-list";
 import { SIDEBAR_PROJECTS_SCOPE } from "@multica/core/issues/sidebar-project-prefs";
 import { useSidebarKeptStore } from "@multica/core/issues/stores/sidebar-kept-store";
 import {
@@ -251,7 +250,6 @@ function renderPanel(
 
 const issueRow = () => screen.getByRole("link", { name: ISSUE.title });
 const allIssues = () => screen.getByRole("link", { name: "All issues" });
-const noProjectLocated = () => !!screen.getByRole("button", { name: "No project" }).closest("[data-located]");
 
 beforeEach(() => {
   useSidebarTreeStore.setState({
@@ -514,10 +512,7 @@ describe("WorkPanel issue highlight", () => {
     expect(issueRow()).toHaveAttribute("aria-current", "page");
   });
 
-  it("marks No project for an issue without a project no expanded row lists", async () => {
-    useSidebarTreeStore.setState({
-      projectSettings: { ...DEFAULT_SIDEBAR_PROJECT_SETTINGS, showNoProject: true },
-    });
+  it("lights All issues for an issue without a project that no expanded row lists", async () => {
     const qc = renderPanel("/acme/issues/9c8d7e6f-5a4b-4c3d-8e2f-1a0b9c8d7e6f");
     act(() => {
       qc.setQueryData(issueDetailOptions("ws-1", "9c8d7e6f-5a4b-4c3d-8e2f-1a0b9c8d7e6f").queryKey, {
@@ -527,8 +522,7 @@ describe("WorkPanel issue highlight", () => {
     });
 
     await screen.findByRole("link", { name: ISSUE.title });
-    await waitFor(() => expect(noProjectLocated()).toBe(true));
-    expect(allIssues()).not.toHaveAttribute("aria-current");
+    await waitFor(() => expect(allIssues()).toHaveAttribute("aria-current", "page"));
   });
 
   it("keeps an issue its list drops lit in place until another issue opens", async () => {
@@ -587,9 +581,6 @@ describe("WorkPanel issue highlight", () => {
   });
 
   it("ends the keep after leaving Work and coming back to the issue", async () => {
-    useSidebarTreeStore.setState({
-      projectSettings: { ...DEFAULT_SIDEBAR_PROJECT_SETTINGS, showNoProject: true },
-    });
     const qc = renderPanel("/acme/my-issues");
     fireEvent.click(await screen.findByRole("link", { name: ISSUE.title }));
     qc.setQueryData(issueDetailOptions("ws-1", ISSUE.id).queryKey, { ...ISSUE, title: "Fixed the sidebar", status: "done" });
@@ -602,7 +593,6 @@ describe("WorkPanel issue highlight", () => {
 
     expect(await screen.findByRole("link", { name: OTHER.title })).toBeInTheDocument();
     expect(screen.queryByRole("link", { name: "Fixed the sidebar" })).toBeNull();
-    expect(noProjectLocated()).toBe(true);
   });
 
   it("keeps the open project in the tree after it leaves the projects filter", async () => {
@@ -693,44 +683,8 @@ describe("WorkPanel and the open issue's project", () => {
     expect(useSidebarTreeStore.getState().expanded).toEqual([]);
   });
 
-  it("marks No project for an issue without a project that no list shows", async () => {
-    useSidebarTreeStore.setState({
-      expanded: [],
-      projectSettings: { ...DEFAULT_SIDEBAR_PROJECT_SETTINGS, showNoProject: true },
-    });
-    const qc = renderPanel(`/acme/issues/${ISSUE.id}`, [], [PROJECT]);
-    act(() => {
-      qc.setQueryData(issueDetailOptions("ws-1", ISSUE.id).queryKey, ISSUE);
-    });
-
-    await waitFor(() => expect(noProjectLocated()).toBe(true));
-    expect(allIssues()).not.toHaveAttribute("aria-current");
-  });
-
-  it("lights the issue in the expanded No project row", async () => {
-    useSidebarTreeStore.setState({
-      expanded: [NO_PROJECT_SIDEBAR_SOURCE],
-      projectSettings: { ...DEFAULT_SIDEBAR_PROJECT_SETTINGS, showNoProject: true },
-    });
-    const qc = renderPanel(`/acme/issues/${ISSUE.id}`, [], [PROJECT]);
-    act(() => {
-      qc.setQueryData(issueDetailOptions("ws-1", ISSUE.id).queryKey, ISSUE);
-    });
-
-    const list = await waitFor(
-      () => document.querySelector(`[data-sidebar-list="${NO_PROJECT_SIDEBAR_SOURCE}"]`) as HTMLElement,
-    );
-    await waitFor(() =>
-      expect(within(list).getByRole("link", { name: ISSUE.title })).toHaveAttribute("aria-current", "page"),
-    );
-    expect(allIssues()).not.toHaveAttribute("aria-current");
-  });
-
-  it("lights All issues for an issue without a project once No project is hidden", async () => {
-    useSidebarTreeStore.setState({
-      expanded: [],
-      projectSettings: { ...DEFAULT_SIDEBAR_PROJECT_SETTINGS, showNoProject: false },
-    });
+  it("lights All issues for an issue without a project", async () => {
+    useSidebarTreeStore.setState({ expanded: [] });
     const qc = renderPanel(`/acme/issues/${ISSUE.id}`, [], [PROJECT]);
     act(() => {
       qc.setQueryData(issueDetailOptions("ws-1", ISSUE.id).queryKey, ISSUE);

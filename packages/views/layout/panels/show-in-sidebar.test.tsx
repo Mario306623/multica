@@ -4,7 +4,6 @@ import { renderHook } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { EMPTY_ISSUE_VIEW_PREFERENCE } from "@multica/core/api/schemas";
 import { issueViewPreferenceOptions } from "@multica/core/issue-views/preferences";
-import { NO_PROJECT_SIDEBAR_SOURCE } from "@multica/core/issues/sidebar-list";
 import { SIDEBAR_PROJECTS_SCOPE } from "@multica/core/issues/sidebar-project-prefs";
 import {
   DEFAULT_SIDEBAR_PROJECT_SETTINGS,
@@ -102,15 +101,12 @@ describe("useShowInSidebar", () => {
     expect(render("/acme/inbox", PROJECT.id).current).toBeNull();
   });
 
-  it("shows an issue without a project under No project", () => {
+  it("is not offered for an issue without a project (no \"No project\" section)", () => {
     useSidebarTreeStore.setState({ projectSettings: { ...DEFAULT_SIDEBAR_PROJECT_SETTINGS, showNoProject: true } });
-    render(`/acme/issues/${ISSUE_ID}`, null).current?.();
-    expect(useSidebarTreeStore.getState().locate).toEqual({ issueId: ISSUE_ID, source: NO_PROJECT_SIDEBAR_SOURCE });
+    expect(render(`/acme/issues/${ISSUE_ID}`, null).current).toBeNull();
   });
 
   it("is not offered for an issue whose row the sidebar leaves out", () => {
     expect(render(`/acme/issues/${ISSUE_ID}`, DONE_PROJECT.id).current).toBeNull();
-    useSidebarTreeStore.setState({ projectSettings: { ...DEFAULT_SIDEBAR_PROJECT_SETTINGS, showNoProject: false } });
-    expect(render(`/acme/issues/${ISSUE_ID}`, null).current).toBeNull();
   });
 });
