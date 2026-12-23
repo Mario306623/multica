@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useMemo } from "react";
-import { useQueryClient } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { api } from "@multica/core/api";
 import { useWorkspaceId } from "@multica/core/hooks";
@@ -49,11 +49,22 @@ export function useStageAdvance(issue: Pick<Issue, "id" | "status" | "project_id
     () => stageAdvanceTargets(workflow, issue.status, categoryOf),
     [workflow, issue.status, categoryOf],
   );
+  const hasTargets = !!(targets.accept || targets.reject);
+
+  // While a run is still going, advancing would either cancel it out from
+  // under the agent or land the issue on the next step before the current
+  // work is done. The same cached task list the section/menu already warms
+  // tells us when to hold the buttons; task events keep it live.
+  const { data: tasks } = useQuery({ ...issueTasksOptions(issue.id), enabled: hasTargets });
+  const agentRunning = useMemo(
+    () => !!tasks?.some((task) => ACTIVE_TASK_STATUSES.includes(task.status)),
+    [tasks],
+  );
 
   const advance = useCallback(
     async (direction: "accept" | "reject") => {
       const target = direction === "accept" ? targets.accept : targets.reject;
-      if (!target || updateIssue.isPending) return;
+      if (!target || updateIssue.isPending || agentRunning) return;
       const from = issue.status;
 
       // Snapshot task ids BEFORE the write: the handoff creates its runs after
@@ -127,8 +138,8 @@ export function useStageAdvance(issue: Pick<Issue, "id" | "status" | "project_id
         },
       );
     },
-    [issue.id, issue.status, labelOf, qc, t, targets, updateIssue, workflow],
+    [agentRunning, issue.id, issue.status, labelOf, qc, t, targets, updateIssue, workflow],
   );
 
-  return { targets, advance, busy: updateIssue.isPending };
+  return { targets, advance, busy: updateIssue.isPending, agentRunning };
 }

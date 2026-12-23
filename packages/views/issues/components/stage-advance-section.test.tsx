@@ -13,12 +13,13 @@ import { StageAdvanceMenuItems, StageAdvanceSection } from "./stage-advance-sect
 //     only the runs the move itself triggered — pre-existing tasks are never
 //     touched, because killing an unrelated run is worse than not undoing.
 
-const { fetchQuery, invalidateQueries, updateMock, cancelTaskMock, wfRef, toastCalls } = vi.hoisted(() => ({
+const { fetchQuery, invalidateQueries, updateMock, cancelTaskMock, wfRef, tasksRef, toastCalls } = vi.hoisted(() => ({
   fetchQuery: vi.fn(),
   invalidateQueries: vi.fn(),
   updateMock: vi.fn(),
   cancelTaskMock: vi.fn(),
   wfRef: { current: null as unknown },
+  tasksRef: { current: [] as { id: string; status: string; agent_id: string }[] },
   toastCalls: [] as { kind: string; message: string; opts?: { action?: { label: string; onClick: () => void } } }[],
 }));
 
@@ -32,6 +33,9 @@ vi.mock("@multica/core/api", async (importOriginal) => {
 vi.mock("@tanstack/react-query", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@tanstack/react-query")>()),
   useQueryClient: () => ({ fetchQuery, invalidateQueries }),
+  // The hook subscribes to the issue's task list to hold the buttons while a
+  // run is going; feed it from a ref so each case controls the active state.
+  useQuery: () => ({ data: tasksRef.current }),
 }));
 
 // Only the workflow lookup is faked; stageAdvanceTargets stays the real one so
@@ -131,6 +135,7 @@ beforeEach(() => {
   cancelTaskMock.mockResolvedValue(undefined);
   toastCalls.length = 0;
   wfRef.current = PIPELINE;
+  tasksRef.current = [];
   // One pre-existing running task, present in both snapshots.
   fetchQuery.mockResolvedValue([task("t-old", "running")]);
 });
@@ -152,6 +157,21 @@ describe("StageAdvanceSection", () => {
     wfRef.current = null;
     rerender(<StageAdvanceSection issue={ISSUE} />);
     expect(screen.queryByText("Stage advance")).not.toBeInTheDocument();
+  });
+
+  it("holds the buttons while an agent is still running", () => {
+    tasksRef.current = [task("t-live", "running", "agent-code")];
+    renderWithI18n(<StageAdvanceSection issue={ISSUE} />);
+    expect(screen.getByRole("button", { name: /Accept/ })).toBeDisabled();
+    expect(screen.getByRole("button", { name: /Reject/ })).toBeDisabled();
+    expect(updateMock).not.toHaveBeenCalled();
+  });
+
+  it("enables the buttons once no run is active", () => {
+    tasksRef.current = [task("t-done", "completed", "agent-code")];
+    renderWithI18n(<StageAdvanceSection issue={ISSUE} />);
+    expect(screen.getByRole("button", { name: /Accept/ })).toBeEnabled();
+    expect(screen.getByRole("button", { name: /Reject/ })).toBeEnabled();
   });
 
   it("accept writes the next status and the toast offers an undo", async () => {
@@ -240,5 +260,12 @@ describe("StageAdvanceMenuItems", () => {
       <StageAdvanceMenuItems issue={{ ...ISSUE, status: "coding" }} primitives={menuStub} />,
     );
     expect(screen.queryByRole("button")).not.toBeInTheDocument();
+  });
+
+  it("disables the moves while an agent is running", () => {
+    tasksRef.current = [task("t-live", "running", "agent-code")];
+    renderWithI18n(<StageAdvanceMenuItems issue={ISSUE} primitives={menuStub} />);
+    expect(screen.getByRole("button", { name: /Accept · move to building/ })).toBeDisabled();
+    expect(screen.getByRole("button", { name: /Reject · send back to Blocked/ })).toBeDisabled();
   });
 });

@@ -27,13 +27,13 @@ function useStageAdvanceView(issue: StageIssue) {
   const wsId = useWorkspaceId();
   const labelOf = useStatusLabel(wsId);
   const { categoryOf, colorOf, iconOf } = useIssueStatuses(wsId);
-  const { targets, advance, busy } = useStageAdvance(issue);
+  const { targets, advance, busy, agentRunning } = useStageAdvance(issue);
   const hasAny = !!targets.accept || !!targets.reject;
-  return { t, labelOf, categoryOf, colorOf, iconOf, targets, advance, busy, hasAny };
+  return { t, labelOf, categoryOf, colorOf, iconOf, targets, advance, busy, agentRunning, hasAny };
 }
 
 export function StageAdvanceSection({ issue }: { issue: StageIssue }) {
-  const { t, labelOf, categoryOf, colorOf, iconOf, targets, advance, busy, hasAny } = useStageAdvanceView(issue);
+  const { t, labelOf, categoryOf, colorOf, iconOf, targets, advance, busy, agentRunning, hasAny } = useStageAdvanceView(issue);
   const [open, setOpen] = useState(true);
 
   if (!hasAny) return null;
@@ -44,10 +44,11 @@ export function StageAdvanceSection({ issue }: { issue: StageIssue }) {
   ) => {
     const target = kind === "accept" ? targets.accept : targets.reject;
     if (!target) return null;
+    const disabled = busy || agentRunning;
     const body = (
       <button
         type="button"
-        disabled={busy}
+        disabled={disabled}
         onClick={() => void advance(kind)}
         className={cn(
           "group flex w-full items-center gap-2 rounded-md px-2 py-2 text-left text-caption transition-colors",
@@ -80,9 +81,11 @@ export function StageAdvanceSection({ issue }: { issue: StageIssue }) {
       <Tooltip key={kind}>
         <TooltipTrigger render={<div>{body}</div>} />
         <TooltipContent side="left">
-          {kind === "accept"
-            ? t(($) => $.detail.stage_accept_tooltip, { status: labelOf(target) })
-            : t(($) => $.detail.stage_reject_tooltip, { status: labelOf(target) })}
+          {agentRunning
+            ? t(($) => $.detail.stage_running_tooltip)
+            : kind === "accept"
+              ? t(($) => $.detail.stage_accept_tooltip, { status: labelOf(target) })
+              : t(($) => $.detail.stage_reject_tooltip, { status: labelOf(target) })}
         </TooltipContent>
       </Tooltip>
     );
@@ -103,18 +106,18 @@ export function StageAdvanceSection({ issue }: { issue: StageIssue }) {
 
 /** The same two moves as entries of the issue actions menu. */
 export function StageAdvanceMenuItems({ issue, primitives: P }: { issue: StageIssue; primitives: MenuPrimitives }) {
-  const { t, labelOf, targets, advance, busy, hasAny } = useStageAdvanceView(issue);
+  const { t, labelOf, targets, advance, busy, agentRunning, hasAny } = useStageAdvanceView(issue);
   if (!hasAny) return null;
   return (
     <>
       {targets.accept && (
-        <P.Item disabled={busy} onClick={() => void advance("accept")}>
+        <P.Item disabled={busy || agentRunning} onClick={() => void advance("accept")}>
           <CircleCheck className="h-3.5 w-3.5 text-success" />
           {t(($) => $.actions.stage_accept, { status: labelOf(targets.accept) })}
         </P.Item>
       )}
       {targets.reject && (
-        <P.Item disabled={busy} onClick={() => void advance("reject")}>
+        <P.Item disabled={busy || agentRunning} onClick={() => void advance("reject")}>
           <XCircle className="h-3.5 w-3.5 text-destructive" />
           {t(($) => $.actions.stage_reject, { status: labelOf(targets.reject) })}
         </P.Item>

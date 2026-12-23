@@ -511,6 +511,7 @@
     "stage_reject": "拒绝",
     "stage_accept_tooltip": "推进到 \"{{status}}\" 并开始该阶段",
     "stage_reject_tooltip": "退回到 \"{{status}}\"",
+    "stage_running_tooltip": "等待智能体执行完成",
     "stage_accepted": "已接受，进入 \"{{status}}\"",
     "stage_rejected": "已拒绝，退回 \"{{status}}\"",
     "stage_reverted": "已撤销，回到 \"{{status}}\"",

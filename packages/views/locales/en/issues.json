@@ -520,6 +520,7 @@
     "stage_reject": "Reject",
     "stage_accept_tooltip": "Move to {{status}} and start that step",
     "stage_reject_tooltip": "Send back to {{status}}",
+    "stage_running_tooltip": "Waiting for the agent to finish",
     "stage_accepted": "Accepted — moved to {{status}}",
     "stage_rejected": "Rejected — sent back to {{status}}",
     "stage_reverted": "Moved back to {{status}}",
