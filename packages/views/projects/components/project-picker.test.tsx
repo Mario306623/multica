@@ -28,6 +28,11 @@ vi.mock("./project-icon", () => ({
   ProjectIcon: () => <span data-testid="project-icon" />,
 }));
 
+vi.mock("@multica/core/auth", () => ({
+  useAuthStore: (selector: (state: { user: { id: string } }) => unknown) =>
+    selector({ user: { id: "user-1" } }),
+}));
+
 function withI18n(children: React.ReactNode) {
   return (
     <I18nProvider locale="en" resources={{ en: { projects: enProjects, issues: enIssues } }}>
@@ -67,47 +72,34 @@ describe("ProjectPicker", () => {
     expect(screen.getByRole("button", { name: /launch command center/i })).toBeInTheDocument();
   });
 
-  it("clears the selection from the No project row", async () => {
+  it("lists real projects and no No-project row", async () => {
+    // Clearing to "no project" is gone: a project-less issue lands in a personal
+    // space instead, so the picker only offers real projects.
     const user = userEvent.setup();
-    const onUpdate = vi.fn();
-
-    renderPicker({ onUpdate });
-
+    renderPicker();
     await user.click(screen.getByRole("button", { name: /launch command center/i }));
-    await user.click(await screen.findByRole("button", { name: /no project/i }));
+    await screen.findByPlaceholderText(SEARCH_PLACEHOLDER);
 
-    expect(onUpdate).toHaveBeenCalledWith({ project_id: null });
+    expect(screen.queryByRole("button", { name: /no project/i })).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /mobile web/i })).toBeInTheDocument();
   });
 
-  it("keeps the empty row first while searching", async () => {
-    // The empty value is the fixed first row of every picker in the app — a
-    // typed query must not move or hide it, or "clear this field" lands
-    // somewhere different depending on what the user typed.
-    const user = userEvent.setup();
-    const onUpdate = vi.fn();
-
-    renderPicker({ onUpdate });
-
-    await user.click(screen.getByRole("button", { name: /launch command center/i }));
-    await user.type(await screen.findByPlaceholderText(SEARCH_PLACEHOLDER), "zzzznomatch");
-
-    await user.click(screen.getByRole("button", { name: /no project/i }));
-    expect(onUpdate).toHaveBeenCalledWith({ project_id: null });
-  });
-
-  it("keeps the empty row ahead of the filtered matches", async () => {
-    const user = userEvent.setup();
-
+  it("shows the select-project placeholder on an unset trigger", async () => {
     renderPicker({ projectId: null });
 
-    // Unset, the trigger adopts the "No project" label too, so both it and
-    // the row match — before and after typing.
-    await user.click(screen.getByRole("button", { name: /no project/i }));
-    expect(screen.getAllByRole("button", { name: /no project/i })).toHaveLength(2);
+    expect(screen.getByRole("button", { name: /select project/i })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /no project/i })).not.toBeInTheDocument();
+  });
 
-    await user.type(await screen.findByPlaceholderText(SEARCH_PLACEHOLDER), "mobile");
-    expect(screen.getAllByRole("button", { name: /no project/i })).toHaveLength(2);
-    expect(screen.getByRole("button", { name: /mobile web/i })).toBeInTheDocument();
+  it("assigns a project from the list when none is set", async () => {
+    const user = userEvent.setup();
+    const onUpdate = vi.fn();
+
+    renderPicker({ projectId: null, onUpdate });
+    await user.click(screen.getByRole("button", { name: /select project/i }));
+    await user.click(await screen.findByRole("button", { name: /mobile web/i }));
+
+    expect(onUpdate).toHaveBeenCalledWith({ project_id: "project-2" });
   });
 
   it("shows a truncated project name on keyboard focus, not a fitting one", async () => {

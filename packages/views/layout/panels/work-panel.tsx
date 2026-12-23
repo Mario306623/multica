@@ -172,11 +172,11 @@ export function WorkPanel() {
     () => sidebarProjects(projects, projectSettings, projectOrder, userId),
     [projects, projectSettings, projectOrder, userId],
   );
-  const activeProjectCount = useMemo(() => projects.filter((project) => !project.archived_at).length, [projects]);
+  const activeProjectCount = useMemo(() => projects.filter((project) => !project.archived_at && !project.personal_owner_id).length, [projects]);
   // Closed ones are counted off the same unarchived set, so the section's two
   // numbers stay in step when a project is archived.
   const closedProjectCount = useMemo(
-    () => projects.filter((project) => !project.archived_at && isProjectClosed(project)).length,
+    () => projects.filter((project) => !project.archived_at && !project.personal_owner_id && isProjectClosed(project)).length,
     [projects],
   );
   const openProject = projects.find((project) => isPathWithin(pathname, p.projectDetail(project.id)));

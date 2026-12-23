@@ -22,4 +22,13 @@ describe("project creator response compatibility", () => {
       expect(parsed.creator_id).toBe("creator");
     }
   });
+
+  it("keeps a missing or malformed personal_owner_id off the project", () => {
+    // Servers pre-dating personal spaces omit the field entirely; a bad value
+    // must degrade to null (a normal project) rather than break parsing.
+    expect(ProjectSchema.parse(project).personal_owner_id).toBeNull();
+    expect(ProjectSchema.parse({ ...project, personal_owner_id: null }).personal_owner_id).toBeNull();
+    expect(ProjectSchema.parse({ ...project, personal_owner_id: 42 }).personal_owner_id).toBeNull();
+    expect(ProjectSchema.parse({ ...project, personal_owner_id: "user-1" }).personal_owner_id).toBe("user-1");
+  });
 });

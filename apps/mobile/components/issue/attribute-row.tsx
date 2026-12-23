@@ -38,6 +38,7 @@ import { findProject, projectListOptions } from "@/data/queries/projects";
 import { useWorkspaceStore } from "@/data/workspace-store";
 import { PRIORITY_LABEL as PRIORITY_FULL_LABEL } from "@/lib/issue-status";
 import { useIssueStatuses } from "@/lib/use-issue-statuses";
+import { useProjectLabel } from "@/lib/use-project-label";
 import { i18n, useT } from "@/lib/i18n";
 
 // Chip placeholder shortens `none` from "No priority" → "Priority" so the
@@ -102,6 +103,7 @@ export function AttributeRow({
   // Project read-only — fetch list to look up the title + icon. Cheap
   // (cached after first issue-detail visit).
   const { data: projects = [] } = useQuery(projectListOptions(wsId));
+  const projectLabel = useProjectLabel();
   const project = useMemo(
     () => findProject(projects, issue.project_id),
     [projects, issue.project_id],
@@ -213,7 +215,7 @@ export function AttributeRow({
       {project ? (
         <AttributeChip
           icon={<ProjectIcon icon={project.icon} size="sm" />}
-          label={project.title}
+          label={projectLabel(project)}
           variant="filled"
           onPress={pickerFor("project")}
         />

@@ -163,6 +163,13 @@ export interface Project {
   archived_at?: string | null;
   archived_by_type?: "member" | "agent" | null;
   archived_by_id?: string | null;
+  /**
+   * Set to the owning user's id for a personal-space project, null for an
+   * ordinary one. Clients render the personal space's label from i18n rather
+   * than `title` when this names the current user. Optional because older
+   * servers do not send it.
+   */
+  personal_owner_id?: string | null;
 }
 
 export interface ArchiveProjectResponse extends Project {

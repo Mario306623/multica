@@ -1867,6 +1867,9 @@ export const ProjectSchema = z.object({
   archived_at: z.string().nullable().default(null).catch(null),
   archived_by_type: z.enum(["member", "agent"]).nullable().default(null).catch(null),
   archived_by_id: z.string().nullable().default(null).catch(null),
+  // Personal-space marker: the owning user for a personal space, null for an
+  // ordinary project. Older backends omit it; treat as null.
+  personal_owner_id: z.string().nullable().default(null).catch(null),
 }).loose();
 
 export const ArchiveProjectResponseSchema = ProjectSchema.extend({

@@ -38,6 +38,11 @@ vi.mock("./project-icon", () => ({
   ProjectIcon: () => <span data-testid="project-icon" />,
 }));
 
+vi.mock("@multica/core/auth", () => ({
+  useAuthStore: (selector: (state: { user: { id: string } }) => unknown) =>
+    selector({ user: { id: "user-1" } }),
+}));
+
 function withI18n(children: React.ReactNode) {
   return (
     <I18nProvider locale="en" resources={{ en: { projects: enProjects, issues: enIssues } }}>
@@ -88,8 +93,8 @@ describe("ProjectPicker open state under create-dialog wiring", () => {
 
     render(<CreateDialogHarness onUpdate={onUpdate} />);
 
-    // Open the picker via its trigger (unselected → trigger reads "No project").
-    await user.click(screen.getByRole("button", { name: /no project/i }));
+    // Open the picker via its trigger (unselected → trigger reads "Select project").
+    await user.click(screen.getByRole("button", { name: /select project/i }));
     const item = await screen.findByRole("button", { name: /mobile web/i });
 
     // Select a project — the selection must register AND the popup must close.
@@ -103,7 +108,7 @@ describe("ProjectPicker open state under create-dialog wiring", () => {
 
     render(<CreateDialogHarness onUpdate={vi.fn()} />);
 
-    await user.click(screen.getByRole("button", { name: /no project/i }));
+    await user.click(screen.getByRole("button", { name: /select project/i }));
     await user.click(await screen.findByRole("button", { name: /launch command center/i }));
     await expectClosed();
 
@@ -132,7 +137,7 @@ describe("ProjectPicker clearable pill", () => {
 
     render(<CreateDialogHarness onUpdate={onUpdate} />);
 
-    await user.click(screen.getByRole("button", { name: /no project/i }));
+    await user.click(screen.getByRole("button", { name: /select project/i }));
     await user.click(await screen.findByRole("button", { name: /mobile web/i }));
     await expectClosed();
 
@@ -141,7 +146,7 @@ describe("ProjectPicker clearable pill", () => {
     expect(onUpdate).toHaveBeenLastCalledWith({ project_id: null });
     // Trigger is back to the empty label, the × is gone, and the click never
     // reached the trigger underneath it.
-    expect(screen.getByRole("button", { name: /no project/i })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /select project/i })).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Clear project" })).not.toBeInTheDocument();
     await expectClosed();
   });
@@ -153,7 +158,7 @@ describe("ProjectPicker search", () => {
 
     render(withI18n(<ProjectPicker projectId={null} onUpdate={vi.fn()} triggerRender={<PillButton />} />));
 
-    await user.click(screen.getByRole("button", { name: /no project/i }));
+    await user.click(screen.getByRole("button", { name: /select project/i }));
     const search = await screen.findByPlaceholderText("Search projects...");
 
     await user.type(search, "mobile");
@@ -166,7 +171,7 @@ describe("ProjectPicker search", () => {
 
     render(withI18n(<ProjectPicker projectId={null} onUpdate={vi.fn()} triggerRender={<PillButton />} />));
 
-    await user.click(screen.getByRole("button", { name: /no project/i }));
+    await user.click(screen.getByRole("button", { name: /select project/i }));
     const search = await screen.findByPlaceholderText("Search projects...");
 
     // "数据透明化" → full pinyin "shujutouminghua"; a prefix must match.
@@ -180,7 +185,7 @@ describe("ProjectPicker search", () => {
 
     render(withI18n(<ProjectPicker projectId={null} onUpdate={vi.fn()} triggerRender={<PillButton />} />));
 
-    await user.click(screen.getByRole("button", { name: /no project/i }));
+    await user.click(screen.getByRole("button", { name: /select project/i }));
     const search = await screen.findByPlaceholderText("Search projects...");
 
     await user.type(search, "zzzznomatch");
@@ -199,7 +204,7 @@ describe("ProjectPicker search", () => {
 
     render(<CreateDialogHarness onUpdate={onUpdate} />);
 
-    await user.click(screen.getByRole("button", { name: /no project/i }));
+    await user.click(screen.getByRole("button", { name: /select project/i }));
     await user.type(await screen.findByPlaceholderText("Search projects..."), "mobile");
     await user.keyboard("{Enter}");
 
@@ -215,28 +220,11 @@ describe("ProjectPicker search", () => {
 
     render(<CreateDialogHarness onUpdate={onUpdate} />);
 
-    await user.click(screen.getByRole("button", { name: /no project/i }));
+    await user.click(screen.getByRole("button", { name: /select project/i }));
     await user.type(await screen.findByPlaceholderText("Search projects..."), "zzzznomatch");
     await user.keyboard("{Enter}");
 
     expect(onUpdate).not.toHaveBeenCalled();
-  });
-
-  it("still reaches the empty row by arrow key while searching", async () => {
-    // Skipping it as the Enter default must not make it unreachable.
-    // jsdom has no layout, so scrollIntoView isn't defined at all — assign it
-    // rather than spy on it (vi.spyOn requires an existing property).
-    HTMLElement.prototype.scrollIntoView = vi.fn();
-    const user = userEvent.setup();
-    const onUpdate = vi.fn();
-
-    render(<CreateDialogHarness onUpdate={onUpdate} />);
-
-    await user.click(screen.getByRole("button", { name: /no project/i }));
-    await user.type(await screen.findByPlaceholderText("Search projects..."), "mobile");
-    await user.keyboard("{ArrowUp}{Enter}");
-
-    expect(onUpdate).toHaveBeenCalledWith({ project_id: null });
   });
 
   // Regression: selecting a row closes the popover by calling `setOpen(false)`
@@ -248,7 +236,7 @@ describe("ProjectPicker search", () => {
 
     render(<CreateDialogHarness onUpdate={vi.fn()} />);
 
-    await user.click(screen.getByRole("button", { name: /no project/i }));
+    await user.click(screen.getByRole("button", { name: /select project/i }));
     await user.type(await screen.findByPlaceholderText("Search projects..."), "mobile");
     await user.click(await screen.findByRole("button", { name: /mobile web/i }));
     await expectClosed();

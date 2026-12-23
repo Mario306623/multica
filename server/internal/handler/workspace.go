@@ -411,6 +411,15 @@ func (h *Handler) CreateWorkspace(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	// Give the owner their personal space in the same transaction, so the first
+	// issue they file without choosing a project already has a home. (Personal
+	// space default; no foreign keys, cleaned up on member removal.)
+	if _, err := h.ensurePersonalSpaceProject(r.Context(), qtx, ws.ID, parseUUID(userID)); err != nil {
+		slog.Warn("create personal space failed", append(logger.RequestAttrs(r), "error", err)...)
+		writeError(w, http.StatusInternalServerError, "failed to create personal space")
+		return
+	}
+
 	// NOTE: CreateWorkspace deliberately does NOT mark the user as
 	// onboarded. The `onboarded_at` flag is owned by CompleteOnboarding
 	// (Step 3 of the flow) and by AcceptInvitation (invitee joining an

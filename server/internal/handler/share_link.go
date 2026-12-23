@@ -441,6 +441,13 @@ func (h *Handler) JoinByShareLink(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusInternalServerError, "failed to finalize onboarding")
 		return
 	}
+
+	// Give the joining member a personal space in the same transaction.
+	if _, err := h.ensurePersonalSpaceProject(r.Context(), qtx, link.WorkspaceID, user.ID); err != nil {
+		slog.Warn("join workspace: create personal space failed", append(logger.RequestAttrs(r), "error", err)...)
+		writeError(w, http.StatusInternalServerError, "failed to create personal space")
+		return
+	}
 	if capacityToken != uuid.Nil {
 		if err := transitionCapacityIntentToConfirm(r.Context(), qtx, capacityToken, uuid.UUID(member.ID.Bytes), seatcapacity.ActionClaimShareJoin); err != nil {
 			writeError(w, http.StatusInternalServerError, "failed to join workspace")

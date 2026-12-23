@@ -48,10 +48,29 @@ FOR UPDATE;
 INSERT INTO project (
     workspace_id, title, description, icon, status,
     lead_type, lead_id, priority, start_date, due_date, workflow_id,
-    creator_type, creator_id
+    creator_type, creator_id, personal_owner_id
 ) VALUES (
-    $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13
+    $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14
 ) RETURNING *;
+
+-- name: UpsertPersonalSpaceProject :one
+-- Idempotent personal-space create: the first call for a (workspace, user)
+-- inserts, a concurrent or repeated call is a no-op that returns no row, after
+-- which GetPersonalSpaceProject reads the existing one back. The partial unique
+-- index from migration 800 is the conflict arbiter.
+INSERT INTO project (
+    workspace_id, title, status, visibility,
+    personal_owner_id, creator_type, creator_id, lead_type, lead_id
+) VALUES (
+    sqlc.arg('workspace_id')::uuid, sqlc.arg('title')::text, 'in_progress', 'private',
+    sqlc.arg('personal_owner_id')::uuid, 'member', sqlc.arg('personal_owner_id')::uuid, 'member', sqlc.arg('personal_owner_id')::uuid
+)
+ON CONFLICT (workspace_id, personal_owner_id) WHERE personal_owner_id IS NOT NULL DO NOTHING
+RETURNING *;
+
+-- name: GetPersonalSpaceProject :one
+SELECT * FROM project
+WHERE workspace_id = $1 AND personal_owner_id = $2;
 
 -- name: UpdateProject :one
 UPDATE project SET

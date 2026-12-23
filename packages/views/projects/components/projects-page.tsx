@@ -16,6 +16,7 @@ import { useQuery } from "@tanstack/react-query";
 import {
   boardGroupBy,
   isProjectArchived,
+  isPersonalProject,
   projectLastActivityAt,
   useProjectsPagePrefsSync,
   projectListOptions,
@@ -349,7 +350,13 @@ export function ProjectsPage() {
   const formatRelativeDate = useFormatRelativeDate();
   const updateProject = useUpdateProject();
 
-  const { data: projects = [], isLoading } = useQuery(projectListOptions(wsId));
+  const { data: allProjects = [], isLoading } = useQuery(projectListOptions(wsId));
+  // Personal spaces are a filing default for project-less issues, not a project
+  // the user browses or manages, so they stay out of the Projects list.
+  const projects = useMemo(
+    () => allProjects.filter((p) => !isPersonalProject(p)),
+    [allProjects],
+  );
   const { data: members = [] } = useQuery(memberListOptions(wsId));
   const { data: agents = [] } = useQuery(agentListOptions(wsId));
   const { data: pins = [] } = useQuery({

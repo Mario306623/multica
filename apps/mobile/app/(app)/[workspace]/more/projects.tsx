@@ -41,7 +41,9 @@ export default function ProjectsPage() {
 
   const sorted = useMemo(() => {
     if (!data) return [];
-    return data.filter((p) => !p.archived_at).sort(
+    // Personal spaces are a filing default for project-less issues, not a
+    // project the user browses or manages, so they stay out of the list.
+    return data.filter((p) => !p.archived_at && !p.personal_owner_id).sort(
       (a, b) =>
         new Date(b.updated_at).getTime() - new Date(a.updated_at).getTime(),
     );

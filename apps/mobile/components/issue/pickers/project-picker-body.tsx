@@ -14,14 +14,13 @@ import { useColorScheme } from "nativewind";
 import type { Project } from "@multica/core/types";
 import { Text } from "@/components/ui/text";
 import { ProjectIcon } from "@/components/ui/project-icon";
-import { MOBILE_PLACEHOLDER_COLOR } from "@/components/ui/input-tokens";
 import { projectListOptions } from "@/data/queries/projects";
 import { useWorkspaceStore } from "@/data/workspace-store";
 import { useScrollToTopOnChange } from "@/lib/use-scroll-to-top-on-change";
 import { THEME } from "@/lib/theme";
 import { useT } from "@/lib/i18n";
 
-type Row = { kind: "none" } | { kind: "project"; project: Project };
+type Row = { kind: "project"; project: Project };
 
 interface Props {
   value: Project | null;
@@ -41,7 +40,10 @@ export function ProjectPickerBody({ value, query, onChange }: Props) {
   const rows = useMemo<Row[]>(() => {
     const q = query.trim().toLowerCase();
     const matchName = (n: string) => !q || n.toLowerCase().includes(q);
+    // Personal spaces are a filing default, never a pick destination, so they
+    // stay out of the list. Only the viewer's own ever reaches the client.
     const projectRows: Row[] = [...projects]
+      .filter((p) => !p.personal_owner_id)
       .filter((p) => !p.archived_at || p.id === value?.id)
       .filter((p) => matchName(p.title))
       .sort((a, b) => a.title.localeCompare(b.title))
@@ -49,13 +51,12 @@ export function ProjectPickerBody({ value, query, onChange }: Props) {
 
     if (q) return projectRows;
 
-    // Pin selected project to the top (below "No project"). Apple HIG
-    // doesn't require this — product UX choice that mirrors assignee.
+    // Pin the selected project to the top. Apple HIG doesn't require this —
+    // a product UX choice that mirrors the assignee picker.
     const selected = projectRows.find(
       (r) => r.kind === "project" && r.project.id === value?.id,
     );
     return [
-      { kind: "none" },
       ...(selected ? [selected] : []),
       ...projectRows.filter(
         (r) => !(r.kind === "project" && r.project.id === value?.id),
@@ -64,7 +65,6 @@ export function ProjectPickerBody({ value, query, onChange }: Props) {
   }, [projects, query, value]);
 
   const isSelected = (row: Row) => {
-    if (row.kind === "none") return value === null;
     return value !== null && row.project.id === value.id;
   };
 
@@ -76,32 +76,18 @@ export function ProjectPickerBody({ value, query, onChange }: Props) {
       keyboardShouldPersistTaps="handled"
       automaticallyAdjustKeyboardInsets
       contentInsetAdjustmentBehavior="automatic"
-      keyExtractor={(row) =>
-        row.kind === "none" ? "none" : `p:${row.project.id}`
-      }
+      keyExtractor={(row) => `p:${row.project.id}`}
       renderItem={({ item }) => (
         <Pressable
-          onPress={() =>
-            item.kind === "none" ? onChange(null) : onChange(item.project)
-          }
+          onPress={() => onChange(item.project)}
           className="flex-row items-center gap-3 px-4 py-3 active:bg-secondary"
         >
-          {item.kind === "none" ? (
-            <Ionicons
-              name="close-circle-outline"
-              size={28}
-              color={MOBILE_PLACEHOLDER_COLOR}
-            />
-          ) : (
-            <ProjectIcon icon={item.project.icon} size="md" />
-          )}
+          <ProjectIcon icon={item.project.icon} size="md" />
           <Text
             className="flex-1 text-base text-foreground"
             numberOfLines={1}
           >
-            {item.kind === "none"
-              ? t("picker.no_project")
-              : item.project.title}
+            {item.project.title}
           </Text>
           {isSelected(item) ? (
             <Ionicons name="checkmark" size={20} color={checkColor} />

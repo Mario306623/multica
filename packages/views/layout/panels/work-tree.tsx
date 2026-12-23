@@ -648,23 +648,13 @@ function NoProjectTreeItem({
         listId={listId}
         onPrefetch={prefetch}
         trailing={
-          <span className="relative flex h-5 min-w-5 items-center justify-end">
+          <span className="flex h-5 min-w-5 items-center justify-end">
             {showCount && (
               <PanelCount
                 value={count}
-                className="transition-opacity group-focus-within/row:opacity-0 group-hover/row:opacity-0 [@media(pointer:coarse)]:opacity-0"
+                className="transition-opacity"
               />
             )}
-            <IconButton
-              label={t(($) => $.panels.work.new_issue_no_project)}
-              size="icon-xs"
-              className="absolute -right-2 z-10 text-muted-foreground opacity-0 transition-opacity group-focus-within/row:opacity-100 group-hover/row:opacity-100 focus-visible:opacity-100 [@media(pointer:coarse)]:opacity-100"
-              onPointerDown={(event) => event.stopPropagation()}
-              // Explicit: an unfinished draft's project must not fill in.
-              onClick={() => openCreateIssueWithPreference({ project_id: null })}
-            >
-              <Plus />
-            </IconButton>
           </span>
         }
       />

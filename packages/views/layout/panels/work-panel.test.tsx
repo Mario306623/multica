@@ -515,6 +515,9 @@ describe("WorkPanel issue highlight", () => {
   });
 
   it("marks No project for an issue without a project no expanded row lists", async () => {
+    useSidebarTreeStore.setState({
+      projectSettings: { ...DEFAULT_SIDEBAR_PROJECT_SETTINGS, showNoProject: true },
+    });
     const qc = renderPanel("/acme/issues/9c8d7e6f-5a4b-4c3d-8e2f-1a0b9c8d7e6f");
     act(() => {
       qc.setQueryData(issueDetailOptions("ws-1", "9c8d7e6f-5a4b-4c3d-8e2f-1a0b9c8d7e6f").queryKey, {
@@ -584,6 +587,9 @@ describe("WorkPanel issue highlight", () => {
   });
 
   it("ends the keep after leaving Work and coming back to the issue", async () => {
+    useSidebarTreeStore.setState({
+      projectSettings: { ...DEFAULT_SIDEBAR_PROJECT_SETTINGS, showNoProject: true },
+    });
     const qc = renderPanel("/acme/my-issues");
     fireEvent.click(await screen.findByRole("link", { name: ISSUE.title }));
     qc.setQueryData(issueDetailOptions("ws-1", ISSUE.id).queryKey, { ...ISSUE, title: "Fixed the sidebar", status: "done" });
@@ -688,7 +694,10 @@ describe("WorkPanel and the open issue's project", () => {
   });
 
   it("marks No project for an issue without a project that no list shows", async () => {
-    useSidebarTreeStore.setState({ expanded: [] });
+    useSidebarTreeStore.setState({
+      expanded: [],
+      projectSettings: { ...DEFAULT_SIDEBAR_PROJECT_SETTINGS, showNoProject: true },
+    });
     const qc = renderPanel(`/acme/issues/${ISSUE.id}`, [], [PROJECT]);
     act(() => {
       qc.setQueryData(issueDetailOptions("ws-1", ISSUE.id).queryKey, ISSUE);
@@ -699,7 +708,10 @@ describe("WorkPanel and the open issue's project", () => {
   });
 
   it("lights the issue in the expanded No project row", async () => {
-    useSidebarTreeStore.setState({ expanded: [NO_PROJECT_SIDEBAR_SOURCE] });
+    useSidebarTreeStore.setState({
+      expanded: [NO_PROJECT_SIDEBAR_SOURCE],
+      projectSettings: { ...DEFAULT_SIDEBAR_PROJECT_SETTINGS, showNoProject: true },
+    });
     const qc = renderPanel(`/acme/issues/${ISSUE.id}`, [], [PROJECT]);
     act(() => {
       qc.setQueryData(issueDetailOptions("ws-1", ISSUE.id).queryKey, ISSUE);

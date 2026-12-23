@@ -47,7 +47,7 @@ describe("repository credential response compatibility", () => {
     ["a list instead of an object", []],
     ["a credential list that is not a list", { credentials: "nope" }],
     ["a row whose identity is not text", { credentials: [{ repo_identity: 42 }] }],
-    ["a row that is not an object", { credentials: ["git.example.com/acme/api"]]],
+    ["a row that is not an object", { credentials: ["git.example.com/acme/api"] }],
   ])("falls back to no credentials for %s", (_reason, raw) => {
     expect(
       parseWithFallback(raw, WorkspaceRepoCredentialListResponseSchema, LIST_FALLBACK, {

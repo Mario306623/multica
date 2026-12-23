@@ -3473,6 +3473,23 @@ func (h *Handler) CreateIssue(w http.ResponseWriter, r *http.Request) {
 		}
 		projectID = id
 	}
+	// A member filing a top-level issue without choosing a project has it land in
+	// their personal space, so "no project" is not a reachable state for people.
+	// Agent/daemon creates keep whatever they sent, and a sub-issue inherits the
+	// parent's project (resolved in IssueService.Create), so neither is defaulted.
+	if !projectID.Valid && !parentIssueID.Valid {
+		if actorType, actorID := h.resolveActor(r, creatorID, workspaceID); actorType == "member" {
+			if ownerUUID, perr := util.ParseUUID(actorID); perr == nil {
+				space, err := h.ensurePersonalSpaceProject(r.Context(), h.Queries, wsUUID, ownerUUID)
+				if err != nil {
+					slog.Error("create issue: resolve personal space", append(logger.RequestAttrs(r), "error", err)...)
+					writeError(w, http.StatusInternalServerError, "failed to resolve personal space")
+					return
+				}
+				projectID = space.ID
+			}
+		}
+	}
 	// MUL-8472: an issue can only be filed into, or under a parent in, a
 	// project the caller can see.
 	if !h.requireProjectVisible(w, r, workspaceID, projectID, http.StatusBadRequest, "project not found in this workspace") {

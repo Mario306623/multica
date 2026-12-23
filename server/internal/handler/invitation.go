@@ -658,6 +658,14 @@ func (h *Handler) AcceptInvitation(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
+	// Every new member gets a personal space, created in the same transaction as
+	// the membership so their first project-less issue has a home.
+	if _, err := h.ensurePersonalSpaceProject(r.Context(), qtx, accepted.WorkspaceID, user.ID); err != nil {
+		slog.Warn("accept invitation: create personal space failed", append(logger.RequestAttrs(r), "error", err)...)
+		writeError(w, http.StatusInternalServerError, "failed to create personal space")
+		return
+	}
+
 	// Accepting an invite marks the invitee as onboarded. The web /
 	// desktop workspace layout has a hard onboarded_at gate; without
 	// this mark, an invitee landing on their first workspace would be

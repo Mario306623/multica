@@ -286,7 +286,7 @@ export function builtinSidebarRequest(
 
 /** The projects the sidebar lists, filtered and ordered by its settings. */
 export function sidebarProjects<
-  P extends Pick<Project, "id" | "title" | "status" | "lead_type" | "lead_id" | "created_at" | "updated_at" | "archived_at">,
+  P extends Pick<Project, "id" | "title" | "status" | "lead_type" | "lead_id" | "created_at" | "updated_at" | "archived_at" | "personal_owner_id">,
 >(
   projects: readonly P[],
   settings: SidebarProjectSettings,
@@ -297,6 +297,9 @@ export function sidebarProjects<
   const shown = projects.filter(
     (p) =>
       !p.archived_at &&
+      // A personal space is a filing default for project-less issues, never a
+      // browsable sidebar row.
+      !p.personal_owner_id &&
       statuses.has(p.status) &&
       (!settings.onlyMine || (p.lead_type === "member" && !!userId && p.lead_id === userId)),
   );

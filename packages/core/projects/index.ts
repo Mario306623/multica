@@ -16,7 +16,7 @@ export {
   useSetProjectSubscription,
   ProjectDeletionOfflineError,
 } from "./mutations";
-export { isProjectArchived, selectableProjects } from "./archive";
+export { isProjectArchived, isPersonalProject, isOwnPersonalSpace, selectableProjects } from "./archive";
 export { useProjectDraftStore } from "./draft-store";
 export {
   useProjectViewStore,

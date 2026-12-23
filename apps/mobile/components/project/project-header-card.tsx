@@ -17,6 +17,7 @@ import type { Project } from "@multica/core/types";
 import { Text } from "@/components/ui/text";
 import { ProjectIcon } from "@/components/ui/project-icon";
 import { Markdown } from "@/lib/markdown";
+import { useProjectLabel } from "@/lib/use-project-label";
 import { useT } from "@/lib/i18n";
 
 interface Props {
@@ -26,6 +27,7 @@ interface Props {
 
 export function ProjectHeaderCard({ project, onEdit }: Props) {
   const { t } = useT("projects");
+  const projectLabel = useProjectLabel();
   return (
     <Pressable
       onPress={onEdit}
@@ -38,7 +40,7 @@ export function ProjectHeaderCard({ project, onEdit }: Props) {
           className="text-2xl font-bold text-foreground"
           selectable
         >
-          {project.title}
+          {projectLabel(project)}
         </Text>
         {project.description?.trim() ? (
           <View className="w-full">

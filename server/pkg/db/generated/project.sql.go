@@ -18,7 +18,7 @@ UPDATE project SET
     archived_by_id = $4,
     updated_at = now()
 WHERE id = $1 AND workspace_id = $2 AND archived_at IS NULL
-RETURNING id, workspace_id, title, description, icon, status, lead_type, lead_id, created_at, updated_at, priority, start_date, due_date, workflow_id, creator_type, creator_id, visibility, archived_at, archived_by_type, archived_by_id, folder_id
+RETURNING id, workspace_id, title, description, icon, status, lead_type, lead_id, created_at, updated_at, priority, start_date, due_date, workflow_id, creator_type, creator_id, visibility, archived_at, archived_by_type, archived_by_id, folder_id, personal_owner_id
 `
 
 type ArchiveProjectParams struct {
@@ -60,6 +60,7 @@ func (q *Queries) ArchiveProject(ctx context.Context, arg ArchiveProjectParams) 
 		&i.ArchivedByType,
 		&i.ArchivedByID,
 		&i.FolderID,
+		&i.PersonalOwnerID,
 	)
 	return i, err
 }
@@ -80,26 +81,27 @@ const createProject = `-- name: CreateProject :one
 INSERT INTO project (
     workspace_id, title, description, icon, status,
     lead_type, lead_id, priority, start_date, due_date, workflow_id,
-    creator_type, creator_id
+    creator_type, creator_id, personal_owner_id
 ) VALUES (
-    $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13
-) RETURNING id, workspace_id, title, description, icon, status, lead_type, lead_id, created_at, updated_at, priority, start_date, due_date, workflow_id, creator_type, creator_id, visibility, archived_at, archived_by_type, archived_by_id, folder_id
+    $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14
+) RETURNING id, workspace_id, title, description, icon, status, lead_type, lead_id, created_at, updated_at, priority, start_date, due_date, workflow_id, creator_type, creator_id, visibility, archived_at, archived_by_type, archived_by_id, folder_id, personal_owner_id
 `
 
 type CreateProjectParams struct {
-	WorkspaceID pgtype.UUID `json:"workspace_id"`
-	Title       string      `json:"title"`
-	Description pgtype.Text `json:"description"`
-	Icon        pgtype.Text `json:"icon"`
-	Status      string      `json:"status"`
-	LeadType    pgtype.Text `json:"lead_type"`
-	LeadID      pgtype.UUID `json:"lead_id"`
-	Priority    string      `json:"priority"`
-	StartDate   pgtype.Date `json:"start_date"`
-	DueDate     pgtype.Date `json:"due_date"`
-	WorkflowID  pgtype.UUID `json:"workflow_id"`
-	CreatorType pgtype.Text `json:"creator_type"`
-	CreatorID   pgtype.UUID `json:"creator_id"`
+	WorkspaceID     pgtype.UUID `json:"workspace_id"`
+	Title           string      `json:"title"`
+	Description     pgtype.Text `json:"description"`
+	Icon            pgtype.Text `json:"icon"`
+	Status          string      `json:"status"`
+	LeadType        pgtype.Text `json:"lead_type"`
+	LeadID          pgtype.UUID `json:"lead_id"`
+	Priority        string      `json:"priority"`
+	StartDate       pgtype.Date `json:"start_date"`
+	DueDate         pgtype.Date `json:"due_date"`
+	WorkflowID      pgtype.UUID `json:"workflow_id"`
+	CreatorType     pgtype.Text `json:"creator_type"`
+	CreatorID       pgtype.UUID `json:"creator_id"`
+	PersonalOwnerID pgtype.UUID `json:"personal_owner_id"`
 }
 
 func (q *Queries) CreateProject(ctx context.Context, arg CreateProjectParams) (Project, error) {
@@ -117,6 +119,7 @@ func (q *Queries) CreateProject(ctx context.Context, arg CreateProjectParams) (P
 		arg.WorkflowID,
 		arg.CreatorType,
 		arg.CreatorID,
+		arg.PersonalOwnerID,
 	)
 	var i Project
 	err := row.Scan(
@@ -141,6 +144,7 @@ func (q *Queries) CreateProject(ctx context.Context, arg CreateProjectParams) (P
 		&i.ArchivedByType,
 		&i.ArchivedByID,
 		&i.FolderID,
+		&i.PersonalOwnerID,
 	)
 	return i, err
 }
@@ -160,8 +164,48 @@ func (q *Queries) DeleteProject(ctx context.Context, arg DeleteProjectParams) er
 	return err
 }
 
+const getPersonalSpaceProject = `-- name: GetPersonalSpaceProject :one
+SELECT id, workspace_id, title, description, icon, status, lead_type, lead_id, created_at, updated_at, priority, start_date, due_date, workflow_id, creator_type, creator_id, visibility, archived_at, archived_by_type, archived_by_id, folder_id, personal_owner_id FROM project
+WHERE workspace_id = $1 AND personal_owner_id = $2
+`
+
+type GetPersonalSpaceProjectParams struct {
+	WorkspaceID     pgtype.UUID `json:"workspace_id"`
+	PersonalOwnerID pgtype.UUID `json:"personal_owner_id"`
+}
+
+func (q *Queries) GetPersonalSpaceProject(ctx context.Context, arg GetPersonalSpaceProjectParams) (Project, error) {
+	row := q.db.QueryRow(ctx, getPersonalSpaceProject, arg.WorkspaceID, arg.PersonalOwnerID)
+	var i Project
+	err := row.Scan(
+		&i.ID,
+		&i.WorkspaceID,
+		&i.Title,
+		&i.Description,
+		&i.Icon,
+		&i.Status,
+		&i.LeadType,
+		&i.LeadID,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+		&i.Priority,
+		&i.StartDate,
+		&i.DueDate,
+		&i.WorkflowID,
+		&i.CreatorType,
+		&i.CreatorID,
+		&i.Visibility,
+		&i.ArchivedAt,
+		&i.ArchivedByType,
+		&i.ArchivedByID,
+		&i.FolderID,
+		&i.PersonalOwnerID,
+	)
+	return i, err
+}
+
 const getProjectInWorkspace = `-- name: GetProjectInWorkspace :one
-SELECT id, workspace_id, title, description, icon, status, lead_type, lead_id, created_at, updated_at, priority, start_date, due_date, workflow_id, creator_type, creator_id, visibility, archived_at, archived_by_type, archived_by_id, folder_id FROM project
+SELECT id, workspace_id, title, description, icon, status, lead_type, lead_id, created_at, updated_at, priority, start_date, due_date, workflow_id, creator_type, creator_id, visibility, archived_at, archived_by_type, archived_by_id, folder_id, personal_owner_id FROM project
 WHERE id = $1 AND workspace_id = $2
 `
 
@@ -195,6 +239,7 @@ func (q *Queries) GetProjectInWorkspace(ctx context.Context, arg GetProjectInWor
 		&i.ArchivedByType,
 		&i.ArchivedByID,
 		&i.FolderID,
+		&i.PersonalOwnerID,
 	)
 	return i, err
 }
@@ -440,7 +485,7 @@ func (q *Queries) ListProjectProgressIssues(ctx context.Context, arg ListProject
 }
 
 const listProjects = `-- name: ListProjects :many
-SELECT id, workspace_id, title, description, icon, status, lead_type, lead_id, created_at, updated_at, priority, start_date, due_date, workflow_id, creator_type, creator_id, visibility, archived_at, archived_by_type, archived_by_id, folder_id FROM project
+SELECT id, workspace_id, title, description, icon, status, lead_type, lead_id, created_at, updated_at, priority, start_date, due_date, workflow_id, creator_type, creator_id, visibility, archived_at, archived_by_type, archived_by_id, folder_id, personal_owner_id FROM project
 WHERE workspace_id = $1
   AND ($2::text IS NULL OR status = $2)
   AND ($3::text IS NULL OR priority = $3)
@@ -491,6 +536,7 @@ func (q *Queries) ListProjects(ctx context.Context, arg ListProjectsParams) ([]P
 			&i.ArchivedByType,
 			&i.ArchivedByID,
 			&i.FolderID,
+			&i.PersonalOwnerID,
 		); err != nil {
 			return nil, err
 		}
@@ -549,7 +595,7 @@ UPDATE project SET
     archived_by_id = NULL,
     updated_at = now()
 WHERE id = $1 AND workspace_id = $2 AND archived_at IS NOT NULL
-RETURNING id, workspace_id, title, description, icon, status, lead_type, lead_id, created_at, updated_at, priority, start_date, due_date, workflow_id, creator_type, creator_id, visibility, archived_at, archived_by_type, archived_by_id, folder_id
+RETURNING id, workspace_id, title, description, icon, status, lead_type, lead_id, created_at, updated_at, priority, start_date, due_date, workflow_id, creator_type, creator_id, visibility, archived_at, archived_by_type, archived_by_id, folder_id, personal_owner_id
 `
 
 type RestoreProjectParams struct {
@@ -582,6 +628,7 @@ func (q *Queries) RestoreProject(ctx context.Context, arg RestoreProjectParams) 
 		&i.ArchivedByType,
 		&i.ArchivedByID,
 		&i.FolderID,
+		&i.PersonalOwnerID,
 	)
 	return i, err
 }
@@ -599,7 +646,7 @@ UPDATE project SET
     due_date = CASE WHEN $15::boolean THEN $16 ELSE due_date END,
     updated_at = now()
 WHERE id = $1
-RETURNING id, workspace_id, title, description, icon, status, lead_type, lead_id, created_at, updated_at, priority, start_date, due_date, workflow_id, creator_type, creator_id, visibility, archived_at, archived_by_type, archived_by_id, folder_id
+RETURNING id, workspace_id, title, description, icon, status, lead_type, lead_id, created_at, updated_at, priority, start_date, due_date, workflow_id, creator_type, creator_id, visibility, archived_at, archived_by_type, archived_by_id, folder_id, personal_owner_id
 `
 
 type UpdateProjectParams struct {
@@ -663,6 +710,59 @@ func (q *Queries) UpdateProject(ctx context.Context, arg UpdateProjectParams) (P
 		&i.ArchivedByType,
 		&i.ArchivedByID,
 		&i.FolderID,
+		&i.PersonalOwnerID,
+	)
+	return i, err
+}
+
+const upsertPersonalSpaceProject = `-- name: UpsertPersonalSpaceProject :one
+INSERT INTO project (
+    workspace_id, title, status, visibility,
+    personal_owner_id, creator_type, creator_id, lead_type, lead_id
+) VALUES (
+    $1::uuid, $2::text, 'in_progress', 'private',
+    $3::uuid, 'member', $3::uuid, 'member', $3::uuid
+)
+ON CONFLICT (workspace_id, personal_owner_id) WHERE personal_owner_id IS NOT NULL DO NOTHING
+RETURNING id, workspace_id, title, description, icon, status, lead_type, lead_id, created_at, updated_at, priority, start_date, due_date, workflow_id, creator_type, creator_id, visibility, archived_at, archived_by_type, archived_by_id, folder_id, personal_owner_id
+`
+
+type UpsertPersonalSpaceProjectParams struct {
+	WorkspaceID     pgtype.UUID `json:"workspace_id"`
+	Title           string      `json:"title"`
+	PersonalOwnerID pgtype.UUID `json:"personal_owner_id"`
+}
+
+// Idempotent personal-space create: the first call for a (workspace, user)
+// inserts, a concurrent or repeated call is a no-op that returns no row, after
+// which GetPersonalSpaceProject reads the existing one back. The partial unique
+// index from migration 800 is the conflict arbiter.
+func (q *Queries) UpsertPersonalSpaceProject(ctx context.Context, arg UpsertPersonalSpaceProjectParams) (Project, error) {
+	row := q.db.QueryRow(ctx, upsertPersonalSpaceProject, arg.WorkspaceID, arg.Title, arg.PersonalOwnerID)
+	var i Project
+	err := row.Scan(
+		&i.ID,
+		&i.WorkspaceID,
+		&i.Title,
+		&i.Description,
+		&i.Icon,
+		&i.Status,
+		&i.LeadType,
+		&i.LeadID,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+		&i.Priority,
+		&i.StartDate,
+		&i.DueDate,
+		&i.WorkflowID,
+		&i.CreatorType,
+		&i.CreatorID,
+		&i.Visibility,
+		&i.ArchivedAt,
+		&i.ArchivedByType,
+		&i.ArchivedByID,
+		&i.FolderID,
+		&i.PersonalOwnerID,
 	)
 	return i, err
 }

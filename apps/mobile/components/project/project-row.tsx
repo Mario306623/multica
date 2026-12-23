@@ -18,6 +18,7 @@ import {
   projectPriorityLabel,
   projectStatusLabel,
 } from "@/lib/project-status";
+import { useProjectLabel } from "@/lib/use-project-label";
 import { timeAgo } from "@/lib/time-ago";
 
 interface Props {
@@ -26,6 +27,7 @@ interface Props {
 }
 
 export function ProjectRow({ project, onPress }: Props) {
+  const projectLabel = useProjectLabel();
   const totalIssues = project.issue_count;
   const showCount = totalIssues > 0;
 
@@ -38,7 +40,7 @@ export function ProjectRow({ project, onPress }: Props) {
             className="text-base text-foreground font-medium"
             numberOfLines={1}
           >
-            {project.title}
+            {projectLabel(project)}
           </Text>
           <View className="flex-row items-center gap-3">
             <View className="flex-row items-center gap-1.5">

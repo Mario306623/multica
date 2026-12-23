@@ -103,6 +103,7 @@ describe("useShowInSidebar", () => {
   });
 
   it("shows an issue without a project under No project", () => {
+    useSidebarTreeStore.setState({ projectSettings: { ...DEFAULT_SIDEBAR_PROJECT_SETTINGS, showNoProject: true } });
     render(`/acme/issues/${ISSUE_ID}`, null).current?.();
     expect(useSidebarTreeStore.getState().locate).toEqual({ issueId: ISSUE_ID, source: NO_PROJECT_SIDEBAR_SOURCE });
   });

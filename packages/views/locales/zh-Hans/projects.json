@@ -248,7 +248,8 @@
     "archive_hint": "归档会隐藏项目，但保留它的任务、历史和设置，随时可以恢复。"
   },
   "picker": {
-    "no_project": "无项目",
+    "select_project": "选择项目",
+    "personal_space": "我的空间",
     "empty": "还没有项目",
     "search_placeholder": "搜索项目...",
     "clear_aria": "清除项目"

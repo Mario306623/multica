@@ -4,7 +4,8 @@ import { useState } from "react";
 import { FolderKanban } from "@multica/ui/icons";
 import { useQuery } from "@tanstack/react-query";
 import { projectListOptions } from "@multica/core/projects/queries";
-import { isProjectArchived, selectableProjects } from "@multica/core/projects";
+import { isOwnPersonalSpace, isProjectArchived, selectableProjects } from "@multica/core/projects";
+import { useAuthStore } from "@multica/core/auth";
 import { useWorkspaceId } from "@multica/core/hooks";
 import type { UpdateIssueRequest } from "@multica/core/types";
 import { ProjectIcon } from "./project-icon";
@@ -53,8 +54,16 @@ export function ProjectPicker({
 }) {
   const { t } = useT("projects");
   const wsId = useWorkspaceId();
+  const userId = useAuthStore((s) => s.user?.id ?? null);
   const { data: projects = [] } = useQuery(projectListOptions(wsId));
   const current = projects.find((p) => p.id === projectId);
+  // A personal space is filed under a stored title set at creation; render it
+  // from i18n so it follows the viewer's language.
+  const currentLabel = current
+    ? isOwnPersonalSpace(current, userId)
+      ? t(($) => $.picker.personal_space)
+      : current.title
+    : null;
   const [filter, setFilter] = useState("");
   // Normalize to an always-boolean controlled `open`, matching the other
   // pickers (status/priority/assignee/labels). Base UI latches a controlled
@@ -95,31 +104,16 @@ export function ProjectPicker({
           customTrigger ?? (current ? (
             <>
               <ProjectIcon project={current} size="sm" />
-              <span className="truncate">{current.title}</span>
+              <span className="truncate">{currentLabel}</span>
             </>
           ) : (
             <>
               <FolderKanban className="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
-              <span className="truncate">{t(($) => $.picker.no_project)}</span>
+              <span className="truncate">{t(($) => $.picker.select_project)}</span>
             </>
           ))
         }
       >
-        {/* "No project" — always the first row, search active or not, and the
-            only clear entry now that the pill carries no inline ×. Mirrors
-            the unassigned row in the assignee picker. */}
-        <PickerItem
-          emptyValue
-          selected={projectId === null}
-          onClick={() => {
-            onUpdate({ project_id: null });
-            setOpen(false);
-          }}
-        >
-          <FolderKanban className="h-3.5 w-3.5 text-muted-foreground" />
-          <span className="text-muted-foreground">{t(($) => $.picker.no_project)}</span>
-        </PickerItem>
-
         {filtered.map((p) => (
           <PickerItem
             key={p.id}

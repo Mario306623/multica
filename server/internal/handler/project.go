@@ -66,6 +66,10 @@ type ProjectResponse struct {
 	ArchivedAt     *string `json:"archived_at"`
 	ArchivedByType *string `json:"archived_by_type"`
 	ArchivedByID   *string `json:"archived_by_id"`
+	// PersonalOwnerID is the owning user for a personal-space project and null
+	// for ordinary ones. Clients render the personal space's label from i18n when
+	// it names the current user.
+	PersonalOwnerID *string `json:"personal_owner_id"`
 }
 
 func projectToResponse(p db.Project) ProjectResponse {
@@ -94,6 +98,7 @@ func projectToResponse(p db.Project) ProjectResponse {
 		ArchivedAt:     timestampToPtr(p.ArchivedAt),
 		ArchivedByType: textToPtr(p.ArchivedByType),
 		ArchivedByID:   uuidToPtr(p.ArchivedByID),
+		PersonalOwnerID: uuidToPtr(p.PersonalOwnerID),
 	}
 }
 

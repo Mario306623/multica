@@ -80,6 +80,7 @@ vi.mock("@tanstack/react-query", () => ({
 vi.mock("@multica/core/projects", () => ({
   projectListOptions: () => ({ queryKey: ["projects"] }),
   isProjectArchived: (project: { archived_at?: string | null }) => !!project.archived_at,
+  isPersonalProject: (project: { personal_owner_id?: string | null }) => !!project.personal_owner_id,
   useUpdateProject: () => ({ mutate: mocks.updateProject }),
   useDeleteProject: () => ({ mutateAsync: mocks.deleteProject }),
   useArchiveProject: () => ({ mutateAsync: vi.fn() }),

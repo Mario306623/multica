@@ -46,7 +46,10 @@ export const DEFAULT_SIDEBAR_PROJECT_SETTINGS: SidebarProjectSettings = {
   statuses: ["planned", "in_progress", "paused"],
   onlyMine: false,
   showCount: false,
-  showNoProject: true,
+  // People no longer file project-less issues (they land in a personal space),
+  // so the "No project" row is hidden by default. It stays available for the
+  // aggregate view of any project-less issue, e.g. one an agent created.
+  showNoProject: false,
   minimalIcons: false,
 };
 

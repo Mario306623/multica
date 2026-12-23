@@ -252,7 +252,8 @@
     "archive_hint": "Archiving keeps all issues, history, and settings intact."
   },
   "picker": {
-    "no_project": "No project",
+    "select_project": "Select project",
+    "personal_space": "My Space",
     "empty": "No projects yet",
     "search_placeholder": "Search projects...",
     "clear_aria": "Clear project"

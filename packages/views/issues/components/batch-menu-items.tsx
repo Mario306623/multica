@@ -25,6 +25,7 @@ import { PRIORITY_CONFIG, PRIORITY_DISPLAY_ORDER } from "@multica/core/issues/co
 import { addDaysDateOnly, todayDateOnly } from "@multica/core/issues/date";
 import type { CommonIssueFields } from "@multica/core/issues/batch";
 import { projectListOptions } from "@multica/core/projects/queries";
+import { isPersonalProject } from "@multica/core/projects";
 import { propertyListOptions } from "@multica/core/properties";
 import { paletteColor } from "@multica/core/appearance";
 import type {
@@ -409,12 +410,13 @@ function ProjectSub({
   onUpdate: (updates: Partial<UpdateIssueRequest>) => void;
 }) {
   const { t } = useT("issues");
-  const { t: tProjects } = useT("projects");
   const wsId = useWorkspaceId();
   const { data: projects = [] } = useQuery(projectListOptions(wsId));
   const first = issues[0]?.project_id ?? null;
   const current = issues.every((issue) => (issue.project_id ?? null) === first) ? first : undefined;
-  const live = projects.filter((project) => project.status !== "cancelled" || project.id === current);
+  const live = projects.filter(
+    (project) => !isPersonalProject(project) && (project.status !== "cancelled" || project.id === current),
+  );
   return (
     <P.Sub>
       <P.SubTrigger disabled={disabled}>
@@ -422,11 +424,6 @@ function ProjectSub({
         {t(($) => $.batch.project)}
       </P.SubTrigger>
       <P.SubContent className="max-h-80 overflow-y-auto">
-        <P.Item onClick={() => onUpdate({ project_id: null })}>
-          <FolderKanban className="h-3.5 w-3.5 text-muted-foreground" />
-          <span className="text-muted-foreground">{tProjects(($) => $.picker.no_project)}</span>
-          {current === null && <Check className="ml-auto size-3.5 text-muted-foreground" />}
-        </P.Item>
         {live.map((project) => (
           <P.Item key={project.id} onClick={() => onUpdate({ project_id: project.id })}>
             <ProjectIcon project={project} size="sm" />

@@ -178,7 +178,6 @@
     "leader_needs_runtime": "Leader needs runtime",
     "squad": "Squad",
     "no_matches": "No matches.",
-    "no_project": "No project",
     "no_projects": "No projects in this workspace yet.",
     "no_labels": "No labels in this workspace yet.",
     "create_label": "Create \"{{name}}\"",

@@ -6,13 +6,37 @@ export function isProjectArchived(project: Pick<Project, "archived_at"> | null |
 }
 
 /**
- * The projects a picker should offer: everything not archived, plus the
- * currently selected one so an issue already in an archived project still
- * shows its value.
+ * A personal-space project (the private, self-only "我的空间" every member gets
+ * per workspace). It is a filing default and a home for project-less issues,
+ * never an ordinary project a user picks, groups, or browses, so it stays out of
+ * every picker and project list.
  */
-export function selectableProjects<T extends Pick<Project, "id" | "archived_at">>(
+export function isPersonalProject(project: Pick<Project, "personal_owner_id"> | null | undefined): boolean {
+  return !!project?.personal_owner_id;
+}
+
+/**
+ * Whether `project` is the personal space belonging to `userId`. Consumers use
+ * this to render the label from i18n ("我的空间" / "My Space") instead of the
+ * stored title, which only reflects the language at creation time.
+ */
+export function isOwnPersonalSpace(
+  project: Pick<Project, "personal_owner_id"> | null | undefined,
+  userId?: string | null,
+): boolean {
+  return !!userId && !!project?.personal_owner_id && project.personal_owner_id === userId;
+}
+
+/**
+ * The projects a picker should offer: everything not archived and not a personal
+ * space, plus the currently selected one so an issue already in an archived
+ * project still shows its value.
+ */
+export function selectableProjects<T extends Pick<Project, "id" | "archived_at" | "personal_owner_id">>(
   projects: readonly T[],
   selectedId?: string | null,
 ): T[] {
-  return projects.filter((p) => !isProjectArchived(p) || p.id === selectedId);
+  return projects.filter(
+    (p) => !isPersonalProject(p) && (!isProjectArchived(p) || p.id === selectedId),
+  );
 }
