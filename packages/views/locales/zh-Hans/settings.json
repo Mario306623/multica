@@ -679,7 +679,7 @@
     "reveal_failed_toast": "无法显示凭据",
     "chaoxing": {
       "title": "超星账密",
-      "description": "需求导入智能体用它登录超星抓取需求单。留空表示保持已保存的值。",
+      "description": "智能体用它登录超星，供需求导入、日志提交等功能使用。留空表示保持已保存的值。",
       "username_label": "账号",
       "password_label": "密码",
       "configured": "已保存",

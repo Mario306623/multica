@@ -46,7 +46,8 @@ const MASKED_VALUE = "••••••••";
 const DRAFT_ROW = " draft";
 
 /**
- * The Chaoxing account the requirement import agent signs in with. It is two
+ * The Chaoxing account the agent signs in with for features like requirement
+ * import and log submission. It is two
  * workspace credentials behind one form: the pair is typed together, and the
  * generic list below hides both keys so the account reads as one setting
  * instead of two unrelated variables.

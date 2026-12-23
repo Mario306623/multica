@@ -15,6 +15,7 @@ import { runtimeDisplayLabel } from "@multica/core/runtimes";
 import type { RuntimeDevice } from "@multica/core/types";
 import { agentListOptions } from "@multica/core/workspace/queries";
 import { Button } from "@multica/ui/components/ui/button";
+import { Label } from "@multica/ui/components/ui/label";
 import { cn } from "@multica/ui/lib/utils";
 import { useBackOrReplace, useNavigation } from "../../navigation";
 import { useT } from "../../i18n";
@@ -303,16 +304,21 @@ function RuntimeSummaryCard({
       ? t(($) => $.creation_studio.runtime_step.groups.cloud)
       : splitRuntimeName(runtime.name).hostname ?? runtime.device_info;
   return (
-    <div>
-      <p className="mb-1.5 text-label font-medium">
-        {t(($) => $.creation_studio.runtime_label)}
-      </p>
-      <div className="flex min-h-10 items-center gap-2.5 rounded-lg border bg-muted/30 px-3 py-2">
+    // Header/trigger geometry mirrors ModelDropdown (its side-by-side grid
+    // sibling): a fixed h-6 label row plus an mt-1.5 py-2.5 box, so the two
+    // boxes share a top edge and height instead of drifting apart.
+    <div className="flex flex-col min-w-0">
+      <div className="flex h-6 items-center">
+        <Label className="text-caption text-muted-foreground">
+          {t(($) => $.creation_studio.runtime_label)}
+        </Label>
+      </div>
+      <div className="mt-1.5 flex items-center gap-2.5 rounded-lg border bg-muted/30 px-3 py-2.5">
         {runtime ? (
           <>
             <ProviderLogo provider={runtime.provider} className="size-4 shrink-0" />
             <span className="min-w-0 flex-1">
-              <span className="block truncate text-label font-medium">
+              <span className="block truncate text-body font-medium">
                 {runtimeDisplayLabel(runtime)}
               </span>
               <span className="flex items-center gap-1.5 truncate text-caption text-muted-foreground">
@@ -328,7 +334,7 @@ function RuntimeSummaryCard({
             </span>
           </>
         ) : (
-          <span className="flex-1 text-label text-muted-foreground">
+          <span className="flex-1 text-body text-muted-foreground">
             {loading
               ? t(($) => $.creation_studio.runtime_loading)
               : t(($) => $.creation_studio.runtime_missing)}

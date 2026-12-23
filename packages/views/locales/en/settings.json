@@ -685,7 +685,7 @@
     "reveal_failed_toast": "Couldn't show the credential",
     "chaoxing": {
       "title": "Chaoxing sign-in",
-      "description": "The requirement import agent signs in with this account to read a Chaoxing form. A blank field keeps the stored value.",
+      "description": "The agent signs in to Chaoxing with this account for features such as requirement import and log submission. A blank field keeps the stored value.",
       "username_label": "Account",
       "password_label": "Password",
       "configured": "Stored",
