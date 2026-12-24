@@ -8,7 +8,8 @@ import (
 	"github.com/robfig/cron/v3"
 )
 
-// cronParser accepts standard 5-field cron expressions.
+// cronParser accepts standard 5-field cron expressions, optionally led by the
+// WORKDAY marker handled in parseCronSchedule.
 var cronParser = cron.NewParser(cron.Minute | cron.Hour | cron.Dom | cron.Month | cron.Dow)
 
 // NextOccurrenceAfterUTC parses cronExpr in the named IANA timezone and
@@ -120,21 +121,31 @@ func ValidateTimezone(timezone string) error {
 }
 
 func parseCronSchedule(cronExpr, timezone string) (cron.Schedule, *time.Location, error) {
+	// The WORKDAY marker is ours, not robfig's: strip it off the head (past an
+	// optional TZ= token) before the parser sees the fields, then filter the
+	// resulting schedule against the China workday calendar below.
+	fields, marked := extractWorkdayMarker(cronExpr)
 	// robfig v3.0.1 reads an optional "TZ="/"CRON_TZ=" prefix up to the first
 	// space and panics (parser.go:99, slice[:-1]) when that space is missing.
 	// The preview endpoint feeds raw user text here, so reject the shape the
 	// parser cannot survive instead of turning a typo into a 500.
-	if (strings.HasPrefix(cronExpr, "TZ=") || strings.HasPrefix(cronExpr, "CRON_TZ=")) &&
-		!strings.Contains(cronExpr, " ") {
+	if (strings.HasPrefix(fields, "TZ=") || strings.HasPrefix(fields, "CRON_TZ=")) &&
+		!strings.Contains(fields, " ") {
 		return nil, nil, fmt.Errorf("parse cron: missing schedule after timezone prefix %q", cronExpr)
 	}
-	sched, err := cronParser.Parse(cronExpr)
+	sched, err := cronParser.Parse(fields)
 	if err != nil {
 		return nil, nil, fmt.Errorf("parse cron: %w", err)
 	}
 	loc, err := time.LoadLocation(timezone)
 	if err != nil {
 		return nil, nil, fmt.Errorf("invalid timezone %q: %w", timezone, err)
+	}
+	if marked {
+		// The filter judges dates in the zone that actually drives the
+		// schedule — an embedded TZ= prefix overrules the timezone column for
+		// robfig, so it must overrule here too.
+		sched = &workdaySchedule{inner: sched, loc: embeddedZoneLocation(fields, loc)}
 	}
 	return sched, loc, nil
 }

@@ -18,7 +18,8 @@ export type TimePattern =
 export type DayPattern =
   | { kind: "every" }
   | { kind: "weekly"; daysOfWeek: number[] } // 0=Sun … 6=Sat, non-empty, deduped, ascending
-  | { kind: "monthly"; dayOfMonth: number }; // 1-31
+  | { kind: "monthly"; dayOfMonth: number } // 1-31
+  | { kind: "workdays" }; // China statutory workdays only: skips holidays, fires on makeup weekend workdays. Wire form: a "WORKDAY" marker token ahead of the five fields (see cron-mapping).
 
 export interface ScheduleConfig {
   time: TimePattern;
