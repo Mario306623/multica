@@ -358,6 +358,20 @@ function collapseWildcardList(field: string, bounds: FieldBounds): string {
   return ranges.some((r) => r!.wildcard && r!.step === 1) ? "*" : field;
 }
 
+/** The token the server reads as "fire only on mainland-China statutory
+ *  workdays": holidays are skipped, makeup weekend workdays fire as usual.
+ *  It rides ahead of the five fields, after an optional `TZ=` prefix. */
+export const WORKDAY_MARKER = "WORKDAY";
+
+/** Splits the marker off the head of an expression's body. Anywhere but the
+ *  head the token is not a marker — it stays and fails the field parser,
+ *  which is exactly how the server treats it. */
+function stripWorkdayMarker(body: string): { fields: string; marked: boolean } {
+  const parts = body.trim().split(/\s+/);
+  if (parts[0] !== WORKDAY_MARKER) return { fields: body, marked: false };
+  return { fields: parts.slice(1).join(" "), marked: true };
+}
+
 /** The two prefixes robfig's Parse reads a timezone from. */
 export function hasTimezonePrefix(s: string): boolean {
   return s.startsWith("TZ=") || s.startsWith("CRON_TZ=");
@@ -431,7 +445,12 @@ export function parseCron(expr: string, timezone: string): ScheduleConfig {
     ...getDefaultScheduleConfig(tz),
     raw: body,
   };
-  const parts = body.trim().split(/\s+/);
+  // The WORKDAY marker is ours, not robfig's: it rides ahead of the five
+  // fields and leaves the day decision to the server's China workday
+  // calendar. `raw` keeps it (advanced mode round-trips verbatim); the
+  // structured model only takes it when the fields pin no day of their own.
+  const { fields, marked } = stripWorkdayMarker(body);
+  const parts = fields.trim().split(/\s+/);
   if (parts.length !== 5) return advanced;
   const [rawMinute, rawHour, rawDom, rawMonth, rawDow] = parts.map(normalizeField) as [
     string,
@@ -447,11 +466,14 @@ export function parseCron(expr: string, timezone: string): ScheduleConfig {
   const dowField = collapseWildcardList(rawDow, DOW);
 
   if (monthField !== "*") return advanced;
+  // A marked expression that also pins days means "these days, minus
+  // holidays" — a combination the controls cannot show, so it stays raw.
+  if (marked && (domField !== "*" || dowField !== "*")) return advanced;
 
   let days: DayPattern;
   if (domField === "*") {
     if (dowField === "*") {
-      days = { kind: "every" };
+      days = marked ? { kind: "workdays" } : { kind: "every" };
     } else {
       const daysOfWeek = expandDow(dowField);
       if (daysOfWeek === null) return advanced;
@@ -547,5 +569,8 @@ export function cronFields(config: ScheduleConfig): string {
       hourField = from.hour === to.hour ? String(from.hour) : `${from.hour}-${to.hour}`;
     }
   }
-  return `${minuteField} ${hourField} ${dom} * ${dow}`;
+  const fields = `${minuteField} ${hourField} ${dom} * ${dow}`;
+  // Only a workday schedule carries the marker; every other kind keeps its
+  // plain five-field form.
+  return config.days.kind === "workdays" ? `${WORKDAY_MARKER} ${fields}` : fields;
 }

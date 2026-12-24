@@ -405,7 +405,10 @@
     "days_every": "每天",
     "days_weekly": "每周指定几天",
     "days_monthly": "每月指定日期",
+    "days_workdays": "仅工作日（法定节假日除外）",
+    "clear_days": "清除",
     "monthly_short_month_hint": "没有 {{day}} 日的月份将跳过。",
+    "workdays_hint": "仅在中国大陆工作日执行：法定节假日跳过，调休补班的周末照常执行。",
     "days_short": {
       "sun": "日",
       "mon": "一",
@@ -431,6 +434,7 @@
     "describe": {
       "days_every": "每天",
       "days_monthly": "每月 {{day}} 日",
+      "days_workdays": "仅工作日（跳过法定节假日）",
       "days_long": {
         "sun": "周日",
         "mon": "周一",

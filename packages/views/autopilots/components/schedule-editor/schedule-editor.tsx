@@ -529,9 +529,10 @@ export function ScheduleEditor({
   const dayKindLabel = (kind: DayPattern["kind"]): string => {
     if (kind === "every") return t(($) => $.schedule_editor.days_every);
     if (kind === "weekly") return t(($) => $.schedule_editor.days_weekly);
+    if (kind === "workdays") return t(($) => $.schedule_editor.days_workdays);
     return t(($) => $.schedule_editor.days_monthly);
   };
-  const dayKindItems = (["every", "weekly", "monthly"] as const).map((kind) => ({
+  const dayKindItems = (["every", "weekly", "monthly", "workdays"] as const).map((kind) => ({
     value: kind,
     label: dayKindLabel(kind),
   }));
@@ -584,48 +585,66 @@ export function ScheduleEditor({
             size by the template alone — unlike flex, which let each box's own
             padding and w-fit/w-full skew the split and knocked the columns out of
             line. When there is no day-of-month box the select spans both tracks,
-            so every/weekly still fill the width. */}
-        <div className="grid grid-cols-[7fr_4fr] items-center gap-2">
-          <Select
-            items={dayKindItems}
-            value={value.days.kind}
-            onValueChange={(v) => {
-              if (!v || v === value.days.kind) return;
-              if (v === "every") setDays({ kind: "every" });
-              else if (v === "weekly")
-                setDays({ kind: "weekly", daysOfWeek: daysOfWeekAnchorRef.current });
-              else {
-                // Only monthly reveals a field to type into; the day box takes the
-                // caret so the day can be set without a second click.
-                focusDayFieldRef.current = true;
-                setDays({ kind: "monthly", dayOfMonth: dayOfMonthAnchorRef.current });
-              }
-            }}
-          >
-            <SelectTrigger
-              aria-label={t(($) => $.schedule_editor.a11y.day_pattern)}
-              className={cn("w-full min-w-0", value.days.kind !== "monthly" && "col-span-2")}
+            so every/weekly still fill the width. The grid keeps its template
+            inside a flex row; the clear control sits beside it only while a
+            cycle is set, so an unset (every day) schedule renders exactly as it
+            always has. */}
+        <div className="flex min-w-0 items-center gap-2">
+          <div className="grid min-w-0 flex-1 grid-cols-[7fr_4fr] items-center gap-2">
+            <Select
+              items={dayKindItems}
+              value={value.days.kind}
+              onValueChange={(v) => {
+                if (!v || v === value.days.kind) return;
+                if (v === "every") setDays({ kind: "every" });
+                else if (v === "weekly")
+                  setDays({ kind: "weekly", daysOfWeek: daysOfWeekAnchorRef.current });
+                else if (v === "workdays") setDays({ kind: "workdays" });
+                else {
+                  // Only monthly reveals a field to type into; the day box takes
+                  // the caret so the day can be set without a second click.
+                  focusDayFieldRef.current = true;
+                  setDays({ kind: "monthly", dayOfMonth: dayOfMonthAnchorRef.current });
+                }
+              }}
             >
-              <SelectValue>{dayKindLabel(value.days.kind)}</SelectValue>
-            </SelectTrigger>
-            <SelectContent>
-              {dayKindItems.map((item) => (
-                <SelectItem key={item.value} value={item.value}>
-                  {item.label}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-          {value.days.kind === "monthly" && (
-            <NumberField
-              value={value.days.dayOfMonth}
-              min={1}
-              max={31}
-              ariaLabel={t(($) => $.schedule_editor.a11y.day_of_month)}
-              onCommit={(n) => setDays({ kind: "monthly", dayOfMonth: n })}
-              className="h-8 min-w-0"
-              autoFocus={focusDayFieldRef.current}
-            />
+              <SelectTrigger
+                aria-label={t(($) => $.schedule_editor.a11y.day_pattern)}
+                className={cn("w-full min-w-0", value.days.kind !== "monthly" && "col-span-2")}
+              >
+                <SelectValue>{dayKindLabel(value.days.kind)}</SelectValue>
+              </SelectTrigger>
+              <SelectContent>
+                {dayKindItems.map((item) => (
+                  <SelectItem key={item.value} value={item.value}>
+                    {item.label}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+            {value.days.kind === "monthly" && (
+              <NumberField
+                value={value.days.dayOfMonth}
+                min={1}
+                max={31}
+                ariaLabel={t(($) => $.schedule_editor.a11y.day_of_month)}
+                onCommit={(n) => setDays({ kind: "monthly", dayOfMonth: n })}
+                className="h-8 min-w-0"
+                autoFocus={focusDayFieldRef.current}
+              />
+            )}
+          </div>
+          {/* A chosen cycle can be taken back: clearing returns the days to
+              their unset default (every day), which is also the state a new
+              schedule starts in. */}
+          {value.days.kind !== "every" && (
+            <button
+              type="button"
+              onClick={() => setDays({ kind: "every" })}
+              className="shrink-0 rounded-md px-1.5 text-caption text-muted-foreground transition-colors hover:text-foreground"
+            >
+              {t(($) => $.schedule_editor.clear_days)}
+            </button>
           )}
         </div>
         {value.days.kind === "weekly" && (
@@ -669,6 +688,11 @@ export function ScheduleEditor({
             {t(($) => $.schedule_editor.monthly_short_month_hint, {
               day: value.days.dayOfMonth,
             })}
+          </p>
+        )}
+        {value.days.kind === "workdays" && (
+          <p className="text-caption text-muted-foreground">
+            {t(($) => $.schedule_editor.workdays_hint)}
           </p>
         )}
       </ScheduleField>
