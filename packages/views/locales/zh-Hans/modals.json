@@ -142,11 +142,10 @@
     "repos_pill": "代码仓库",
     "repos_pill_count_other": "{{count}} 个仓库",
     "repos_heading": "为此项目添加 GitHub 仓库",
-    "repos_empty": "工作区还没有仓库，可以在下方粘贴链接添加。",
+    "repos_empty": "工作区还没有仓库，请前往「设置 → 代码」添加。",
     "repos_search_placeholder": "搜索仓库...",
     "repos_search_empty": "没有匹配的仓库。",
-    "repos_url_placeholder": "https://github.com/owner/repo 或 git@github.com:owner/repo.git",
-    "repos_add": "添加",
+    "repos_manage_hint": "仓库需在「设置 → 代码」中添加。",
     "repos_selected": "已选",
     "source_pill_local": "本地文件夹",
     "source_tab_repos": "GitHub 仓库",
@@ -162,7 +161,6 @@
     "local_pick_failed": "无法打开文件夹选择器。",
     "local_invalid_dir": "这个文件夹不可用，请重新选择。",
     "local_hint": "其他电脑上的智能体无法访问此文件夹，因此不会启动。需要跨设备或团队协作时，请使用代码仓库。",
-    "repos_ref_default": "默认分支",
     "repos_remove_aria": "移除 {{repo}}"
   },
   "create_issue": {

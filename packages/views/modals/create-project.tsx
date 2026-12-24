@@ -29,7 +29,6 @@ import {
   PROJECT_STATUS_ORDER,
   PROJECT_PRIORITY_ORDER,
 } from "@multica/core/projects/config";
-import { splitGithubUrlRef } from "@multica/core/github";
 import { useWorkspaceId } from "@multica/core/hooks";
 import { useCurrentWorkspace, useWorkspacePaths } from "@multica/core/paths";
 import { memberListOptions, agentListOptions } from "@multica/core/workspace/queries";
@@ -38,7 +37,6 @@ import type { ProjectStatus, ProjectPriority, ProjectVisibility } from "@multica
 import { cn } from "@multica/ui/lib/utils";
 import { toast } from "sonner";
 import { Dialog, DialogContent, DialogTitle } from "@multica/ui/components/ui/dialog";
-import { Collapsible, CollapsibleContent } from "@multica/ui/components/ui/collapsible";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -196,17 +194,20 @@ export function CreateProjectModal({
   // created. Stored as URLs (not full ProjectResource rows) — they're not
   // persisted until handleSubmit fires the createProjectResource calls.
   // A project carries a single repository (the placeholders resolve against one
-  // repo or none), so selecting a new one replaces the current pick.
+  // repo or none), so selecting a new one replaces the current pick. Only
+  // repositories already registered in the workspace are offered here — adding
+  // a new one lives in Settings → Repositories, not in this picker.
   const [selectedRepos, setSelectedRepos] = useState<string[]>([]);
-  // Checkout ref per selected repo URL, absent when the repo starts from its
-  // default branch. Keyed by URL rather than folded into selectedRepos so
-  // toggling a repo off and on again does not silently drop the ref.
-  const [repoRefs, setRepoRefs] = useState<Record<string, string>>({});
+  // Pipeline branches per selected repo URL, mirroring the project detail
+  // resource panel: the work/base branches the {{work_branch}} /
+  // {{base_branch}} placeholders resolve against. Keyed by URL rather than
+  // folded into selectedRepos so toggling a repo off and on again does not
+  // silently drop the branches.
+  const [repoBranches, setRepoBranches] = useState<
+    Record<string, { work?: string; base?: string }>
+  >({});
   const [repoPopoverOpen, setRepoPopoverOpen] = useState(false);
   const [repoSearch, setRepoSearch] = useState("");
-  const [customRepoUrl, setCustomRepoUrl] = useState("");
-  const [customRepoRef, setCustomRepoRef] = useState("");
-  const [editingRefFor, setEditingRefFor] = useState<string | null>(null);
   const workspaceRepos = workspace?.repos ?? [];
   const repoQuery = repoSearch.trim().toLowerCase();
   const filteredWorkspaceRepos = workspaceRepos.filter((repo) =>
@@ -367,13 +368,17 @@ export function CreateProjectModal({
   const createProject = useCreateProject();
   const paidFeatureError = usePaidFeatureErrorMessage();
 
-  // Every selected repo's branch, not just the one in the add field. A branch
-  // edited on an already-selected row goes through setRepoRef and used to
-  // reach the payload with only an inline error to show for it — the server
-  // accepts commit ids by design, so nothing downstream would have caught it.
-  const hasRejectedRepoRef = selectedRepos.some((url) =>
-    githubRefHasError(repoRefs[url] ?? ""),
-  );
+  // Every selected repo's branches, not just the ones being typed. A branch
+  // edited on an already-selected row used to reach the payload with only an
+  // inline error to show for it — the server accepts commit ids by design, so
+  // nothing downstream would have caught it.
+  const hasRejectedRepoRef = selectedRepos.some((url) => {
+    const branches = repoBranches[url];
+    return (
+      githubRefHasError(branches?.work ?? "") ||
+      githubRefHasError(branches?.base ?? "")
+    );
+  });
 
   const handleSubmit = async () => {
     // Checked here as well as on the button: TitleEditor's onSubmit calls this
@@ -388,12 +393,18 @@ export function CreateProjectModal({
       | undefined;
     if (sourceMode === "repos" && selectedRepos.length > 0) {
       resources = selectedRepos.map((url) => {
-        const ref = repoRefs[url]?.trim();
+        const branches = repoBranches[url];
+        const work = branches?.work?.trim();
+        const base = branches?.base?.trim();
         return {
           resource_type: "github_repo" as const,
-          // Omit the key entirely when empty: an absent ref is what "use the
-          // default branch" looks like on the wire.
-          resource_ref: ref ? { url, ref } : { url },
+          // Omit a key entirely when empty rather than sending "": an absent
+          // branch is what leaves its workflow placeholder unresolved.
+          resource_ref: {
+            url,
+            ...(work ? { work_branch: work } : {}),
+            ...(base ? { base_branch: base } : {}),
+          },
         };
       });
     } else if (
@@ -453,48 +464,21 @@ export function CreateProjectModal({
     setSelectedRepos((prev) => (prev.includes(url) ? [] : [url]));
   };
 
-  const addCustomRepo = () => {
-    const url = customRepoUrl.trim();
-    const ref = customRepoRef.trim();
-    if (!url || githubRefHasError(ref)) return;
-    setSelectedRepos(() => [url]);
-    setRepoRefs((prev) => {
-      if (!ref) {
+  const setRepoBranch = (
+    url: string,
+    field: "work" | "base",
+    value: string,
+  ) => {
+    const trimmed = value.trim();
+    setRepoBranches((prev) => {
+      const next = { ...prev[url] };
+      if (trimmed) next[field] = trimmed;
+      else delete next[field];
+      if (!next.work && !next.base) {
         const { [url]: _dropped, ...rest } = prev;
         return rest;
       }
-      return { ...prev, [url]: ref };
-    });
-    setCustomRepoUrl("");
-    setCustomRepoRef("");
-  };
-
-  // Someone who wants a branch copies it out of the address bar, so a pasted
-  // .../tree/<branch> URL is split into its two halves rather than added whole
-  // as a clone URL that does not exist. Both halves land in visible fields, so
-  // a wrong guess is obvious before the project is created.
-  //
-  // Normalising the URL is unconditional. Gating it on the branch field being
-  // empty meant a second pasted browse URL — changing your mind about which
-  // repo — was stored whole, producing a clone target that does not exist.
-  // Whether to overwrite the BRANCH is the separate question, and the pasted
-  // pair wins: the branch field only appears once a URL is present, so a value
-  // sitting in it came from the previous URL, not from something the user
-  // typed ahead of time.
-  const handleCustomRepoUrlChange = (next: string) => {
-    const split = splitGithubUrlRef(next);
-    setCustomRepoUrl(split.url);
-    if (split.ref) setCustomRepoRef(split.ref);
-  };
-
-  const setRepoRef = (url: string, ref: string) => {
-    const trimmed = ref.trim();
-    setRepoRefs((prev) => {
-      if (!trimmed) {
-        const { [url]: _dropped, ...rest } = prev;
-        return rest;
-      }
-      return { ...prev, [url]: trimmed };
+      return { ...prev, [url]: next };
     });
   };
 
@@ -870,9 +854,14 @@ export function CreateProjectModal({
                       </div>
                       <div className="max-h-48 space-y-1 overflow-y-auto">
                         {filteredWorkspaceRepos.length === 0 && repoQuery && (
-                          <p className="py-2 text-center text-caption text-muted-foreground">
-                            {t(($) => $.create_project.repos_search_empty)}
-                          </p>
+                          <div className="space-y-1 py-2 text-center">
+                            <p className="text-caption text-muted-foreground">
+                              {t(($) => $.create_project.repos_search_empty)}
+                            </p>
+                            <p className="text-micro text-muted-foreground">
+                              {t(($) => $.create_project.repos_manage_hint)}
+                            </p>
+                          </div>
                         )}
                         {filteredWorkspaceRepos.map((repo) => {
                           const checked = selectedRepos.includes(repo.url);
@@ -904,105 +893,54 @@ export function CreateProjectModal({
                       {t(($) => $.create_project.repos_empty)}
                     </p>
                   )}
-                  <form
-                    onSubmit={(e) => {
-                      e.preventDefault();
-                      addCustomRepo();
-                    }}
-                    className="space-y-1.5 pt-1 border-t"
-                  >
-                    <div className="flex items-center gap-1.5">
-                      <input
-                        type="text"
-                        value={customRepoUrl}
-                        onChange={(e) => handleCustomRepoUrlChange(e.target.value)}
-                        placeholder={t(($) => $.create_project.repos_url_placeholder)}
-                        className="flex-1 min-w-0 bg-transparent text-caption px-2 py-1 outline-none placeholder:text-muted-foreground"
-                      />
-                      <Button
-                        type="submit"
-                        size="sm"
-                        variant="ghost"
-                        className="h-6 px-2 text-caption"
-                        disabled={!customRepoUrl.trim() || githubRefHasError(customRepoRef)}
-                      >
-                        {t(($) => $.create_project.repos_add)}
-                      </Button>
-                    </div>
-                    {/* Only once a URL is entered: an empty form should still
-                        read as one field, and the default branch is the right
-                        answer often enough that this must not look like a
-                        second required step. */}
-                    <Collapsible open={Boolean(customRepoUrl.trim())}>
-                      <CollapsibleContent>
-                        <GithubRefField
-                          id="create-project-repo-ref"
-                          value={customRepoRef}
-                          onChange={setCustomRepoRef}
-                        />
-                      </CollapsibleContent>
-                    </Collapsible>
-                  </form>
                   {selectedRepos.length > 0 && (
-                    <div className="space-y-1 pt-1 border-t">
+                    <div className="space-y-2 pt-1 border-t">
                       <div className="text-micro font-medium text-muted-foreground uppercase tracking-wider">
                         {t(($) => $.create_project.repos_selected)}
                       </div>
-                      {selectedRepos.map((url) => (
-                        <div key={url} className="space-y-1">
-                          <div className="flex items-center gap-2 text-caption">
-                            <GithubIcon className="size-3 shrink-0 text-muted-foreground" />
-                            <RepoUrlText
-                              url={url}
-                              description={workspaceRepos.find((repo) => repo.url === url)?.description}
-                            />
-                            {/* The ref rides beside the repo it belongs to,
-                                not in one field for the whole list: each repo
-                                can start somewhere different. */}
-                            <button
-                              type="button"
-                              onClick={() =>
-                                setEditingRefFor(editingRefFor === url ? null : url)
-                              }
-                              className={cn(
-                                "flex shrink-0 items-center gap-1 rounded-sm px-1 py-0.5 text-micro transition-colors hover:bg-accent",
-                                repoRefs[url]
-                                  ? "text-foreground"
-                                  : "text-muted-foreground",
-                              )}
-                            >
-                              <GitBranch className="size-3" />
-                              <span className="max-w-24 truncate">
-                                {repoRefs[url] ??
-                                  t(($) => $.create_project.repos_ref_default)}
-                              </span>
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => {
-                                toggleRepo(url);
-                                if (editingRefFor === url) setEditingRefFor(null);
-                              }}
-                              className="shrink-0 text-muted-foreground hover:text-foreground"
-                              aria-label={t(($) => $.create_project.repos_remove_aria, {
-                                repo: githubShortLabel(url),
-                              })}
-                            >
-                              <XIcon className="size-3" />
-                            </button>
-                          </div>
-                          {editingRefFor === url && (
-                            <div className="pl-5">
-                              <GithubRefField
-                                value={repoRefs[url] ?? ""}
-                                onChange={(next) => setRepoRef(url, next)}
-                                onSubmit={() => setEditingRefFor(null)}
-                                autoFocus
+                      {selectedRepos.map((url) => {
+                        const fieldKey = url.replace(/[^a-z0-9]/gi, "");
+                        return (
+                          <div key={url} className="space-y-2">
+                            <div className="flex items-center gap-2 text-caption">
+                              <GithubIcon className="size-3 shrink-0 text-muted-foreground" />
+                              <RepoUrlText
+                                url={url}
+                                description={workspaceRepos.find((repo) => repo.url === url)?.description}
                               />
+                              <button
+                                type="button"
+                                onClick={() => toggleRepo(url)}
+                                className="shrink-0 text-muted-foreground hover:text-foreground"
+                                aria-label={t(($) => $.create_project.repos_remove_aria, {
+                                  repo: githubShortLabel(url),
+                                })}
+                              >
+                                <XIcon className="size-3" />
+                              </button>
                             </div>
-                          )}
-                        </div>
-                      ))}
+                            {/* Pipeline branches mirror the project detail resource
+                                panel: the work/base pair the {{work_branch}} /
+                                {{base_branch}} placeholders resolve against. They
+                                stay empty until the workflow names them. */}
+                            <GithubRefField
+                              id={`create-project-${fieldKey}-work-branch`}
+                              value={repoBranches[url]?.work ?? ""}
+                              onChange={(next) => setRepoBranch(url, "work", next)}
+                              label={tProjects(($) => $.resources.work_branch_label)}
+                              hint={tProjects(($) => $.resources.branches_hint)}
+                              placeholder={tProjects(($) => $.resources.work_branch_placeholder)}
+                            />
+                            <GithubRefField
+                              id={`create-project-${fieldKey}-base-branch`}
+                              value={repoBranches[url]?.base ?? ""}
+                              onChange={(next) => setRepoBranch(url, "base", next)}
+                              label={tProjects(($) => $.resources.base_branch_label)}
+                              placeholder={tProjects(($) => $.resources.base_branch_placeholder)}
+                            />
+                          </div>
+                        );
+                      })}
                     </div>
                   )}
                 </>

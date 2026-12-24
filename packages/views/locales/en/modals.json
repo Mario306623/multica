@@ -143,11 +143,10 @@
     "repos_pill_count_one": "{{count}} repo",
     "repos_pill_count_other": "{{count}} repos",
     "repos_heading": "Add GitHub repos to this project",
-    "repos_empty": "No workspace repositories yet. Paste a URL below to add one.",
+    "repos_empty": "No workspace repositories yet. Add them in Settings → Code.",
     "repos_search_placeholder": "Search repositories...",
     "repos_search_empty": "No repositories match your search.",
-    "repos_url_placeholder": "https://github.com/owner/repo or git@github.com:owner/repo.git",
-    "repos_add": "Add",
+    "repos_manage_hint": "Repositories are added in Settings → Code.",
     "repos_selected": "Selected",
     "source_pill_local": "Local folder",
     "source_tab_repos": "GitHub repos",
@@ -163,7 +162,6 @@
     "local_pick_failed": "Couldn't open the folder picker.",
     "local_invalid_dir": "This folder can't be used. Choose another.",
     "local_hint": "Agents on other computers can't reach this folder and won't start. Use repos for shared work.",
-    "repos_ref_default": "Default branch",
     "repos_remove_aria": "Remove {{repo}}"
   },
   "create_issue": {

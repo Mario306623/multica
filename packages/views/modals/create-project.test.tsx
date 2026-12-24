@@ -289,23 +289,19 @@ describe("CreateProjectModal", () => {
   });
 
   // A project that tracks one delivery line has to be able to say so while it
-  // is being created — otherwise its very first tasks start from the default
-  // branch and the setting is something to discover afterwards.
-  it("attaches a repository with the checkout ref typed beside it", async () => {
+  // is being created — otherwise its very first tasks leave the {{work_branch}}
+  // and {{base_branch}} placeholders unresolved.
+  it("attaches a selected repository with its work and base branches", async () => {
     createProjectMock.mockClear();
     const user = userEvent.setup();
     renderWithI18n(<CreateProjectModal onClose={vi.fn()} />);
 
     await user.type(screen.getByPlaceholderText(/project title/i), "Release 2026-09");
-    await user.type(
-      screen.getByPlaceholderText(/github\.com\/owner\/repo/i),
-      apiRepoUrl,
+    await user.click(
+      screen.getByRole("button", { name: (name) => name.includes(apiRepoUrl) }),
     );
-    await user.type(
-      screen.getByLabelText(/starting branch/i),
-      "release/2026-09",
-    );
-    await user.click(screen.getByRole("button", { name: /^add$/i }));
+    await user.type(screen.getByLabelText(/work branch/i), "release/2026-09");
+    await user.type(screen.getByLabelText(/base branch/i), "main");
     await user.click(screen.getByRole("button", { name: /^create project$/i }));
 
     expect(createProjectMock).toHaveBeenCalledTimes(1);
@@ -315,22 +311,24 @@ describe("CreateProjectModal", () => {
     expect(payload.resources).toEqual([
       {
         resource_type: "github_repo",
-        resource_ref: { url: apiRepoUrl, ref: "release/2026-09" },
+        resource_ref: {
+          url: apiRepoUrl,
+          work_branch: "release/2026-09",
+          base_branch: "main",
+        },
       },
     ]);
   });
 
-  it("omits the ref key for a repository left on its default branch", async () => {
+  it("omits the branch keys for a repository selected without branches", async () => {
     createProjectMock.mockClear();
     const user = userEvent.setup();
     renderWithI18n(<CreateProjectModal onClose={vi.fn()} />);
 
     await user.type(screen.getByPlaceholderText(/project title/i), "Plain project");
-    await user.type(
-      screen.getByPlaceholderText(/github\.com\/owner\/repo/i),
-      apiRepoUrl,
+    await user.click(
+      screen.getByRole("button", { name: (name) => name.includes(apiRepoUrl) }),
     );
-    await user.click(screen.getByRole("button", { name: /^add$/i }));
     await user.click(screen.getByRole("button", { name: /^create project$/i }));
 
     const payload = createProjectMock.mock.calls[0]?.[0] as {
@@ -339,11 +337,10 @@ describe("CreateProjectModal", () => {
     expect(payload.resources?.[0]?.resource_ref).toEqual({ url: apiRepoUrl });
   });
 
-  // Regression: the submit gate only ever checked the custom-URL field, so a
-  // branch edited on an ALREADY SELECTED repo could carry a commit id past a
-  // visible inline error. The server accepts SHAs by design, so nothing
-  // downstream would have caught it.
-  it("refuses to create while any selected repo's branch is rejected", async () => {
+  // The submit gate checks every selected repo's branches, not only the one
+  // being typed: the server accepts commit ids by design, so nothing downstream
+  // would catch a rejected branch that reached the payload.
+  it("refuses to create while a selected repo's branch is rejected", async () => {
     createProjectMock.mockClear();
     const user = userEvent.setup();
     renderWithI18n(<CreateProjectModal onClose={vi.fn()} />);
@@ -352,11 +349,8 @@ describe("CreateProjectModal", () => {
     await user.click(
       screen.getByRole("button", { name: (name) => name.includes(apiRepoUrl) }),
     );
-
-    // The per-repo branch editor, reached from the selected-repo row.
-    await user.click(screen.getByRole("button", { name: /default branch/i }));
     await user.type(
-      screen.getByLabelText(/starting branch/i),
+      screen.getByLabelText(/work branch/i),
       "5e0b1cfa0a7d6a1a0f4b3f2e1d0c9b8a7f6e5d4c",
     );
     expect(screen.getByText(/commit, not a branch/i)).toBeTruthy();
@@ -380,9 +374,8 @@ describe("CreateProjectModal", () => {
     await user.click(
       screen.getByRole("button", { name: (name) => name.includes(apiRepoUrl) }),
     );
-    await user.click(screen.getByRole("button", { name: /default branch/i }));
     await user.type(
-      screen.getByLabelText(/starting branch/i),
+      screen.getByLabelText(/work branch/i),
       "5e0b1cfa0a7d6a1a0f4b3f2e1d0c9b8a7f6e5d4c",
     );
 
@@ -390,40 +383,15 @@ describe("CreateProjectModal", () => {
     expect(createProjectMock).not.toHaveBeenCalled();
   });
 
-  // Regression: the /tree/ split was gated on the branch field being empty, so
-  // a SECOND pasted browse URL was stored whole — a clone target that does not
-  // exist. Normalising the URL is unconditional; only the branch value is a
-  // question of whether to overwrite.
-  it("normalises a pasted browse URL even when a branch is already filled in", async () => {
-    createProjectMock.mockClear();
-    const user = userEvent.setup();
+  // A project binds a repository already registered in the workspace; adding a
+  // new one lives in Settings → Repositories, so the picker offers search only.
+  it("does not offer a field to add a repository by URL", async () => {
     renderWithI18n(<CreateProjectModal onClose={vi.fn()} />);
 
-    await user.type(screen.getByPlaceholderText(/project title/i), "Second paste");
-    const urlField = screen.getByPlaceholderText(/github\.com\/owner\/repo/i);
-    await user.clear(urlField);
-    await user.paste("https://github.com/multica-ai/one/tree/release/2026-09");
-    expect((urlField as HTMLInputElement).value).toBe("https://github.com/multica-ai/one");
-    expect((screen.getByLabelText(/starting branch/i) as HTMLInputElement).value).toBe(
-      "release/2026-09",
-    );
-
-    // Changing your mind about which repo: the whole pair is replaced.
-    await user.clear(urlField);
-    await user.paste("https://github.com/multica-ai/two/tree/main");
-    expect((urlField as HTMLInputElement).value).toBe("https://github.com/multica-ai/two");
-    expect((screen.getByLabelText(/starting branch/i) as HTMLInputElement).value).toBe("main");
-
-    await user.click(screen.getByRole("button", { name: /^add$/i }));
-    await user.click(screen.getByRole("button", { name: /^create project$/i }));
-
-    const payload = createProjectMock.mock.calls[0]?.[0] as {
-      resources?: Array<{ resource_ref: Record<string, unknown> }>;
-    };
-    expect(payload.resources?.[0]?.resource_ref).toEqual({
-      url: "https://github.com/multica-ai/two",
-      ref: "main",
-    });
+    expect(
+      screen.queryByPlaceholderText(/github\.com\/owner\/repo/i),
+    ).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /^add$/i })).not.toBeInTheDocument();
   });
 
   it("filters workspace repositories by search text", async () => {

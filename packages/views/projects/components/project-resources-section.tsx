@@ -9,7 +9,6 @@ import {
   GitBranch,
   GitMerge,
   Laptop,
-  Link2,
   Monitor,
   MoreHorizontal,
   Pencil,
@@ -25,7 +24,6 @@ import {
   useDeleteProjectResource,
   useUpdateProjectResource,
 } from "@multica/core/projects";
-import { splitGithubUrlRef } from "@multica/core/github";
 import { useWorkspaceId } from "@multica/core/hooks";
 import { useCurrentWorkspace } from "@multica/core/paths";
 import type {
@@ -135,25 +133,6 @@ function executionModeOf(
 
 function errorMessage(err: unknown, fallback: string): string {
   return err instanceof Error && err.message ? err.message : fallback;
-}
-
-/**
- * A user-typed clone URL, as opposed to a search for a workspace repository.
- * Accepts the same shapes as the server's isValidGitRepoURL: a URL with a
- * scheme, or the scp-like `[user@]host:path` shorthand — which is also how SSH
- * host aliases (`github-work:team/repo.git`) for multiple accounts are written.
- */
-function looksLikeRepoUrl(value: string): boolean {
-  const trimmed = value.trim();
-  if (trimmed.includes("://")) return true;
-  if (/\s/.test(trimmed)) return false;
-  const colon = trimmed.indexOf(":");
-  if (colon <= 0 || colon === trimmed.length - 1) return false;
-  // `@` only separates a user when it comes before the colon, and a host
-  // must remain between the two.
-  const at = trimmed.indexOf("@");
-  if (at >= colon) return false;
-  return at + 1 < colon;
 }
 
 const readOnlyChipClassName =
@@ -879,11 +858,15 @@ function useRemoveResource(resource: ProjectResource) {
 }
 
 /**
- * How to pick the project's one repository and the branches its pipeline
- * works between: typing or picking fills the attach form, which carries the
- * work/base branches the {{work_branch}} / {{base_branch}} placeholders
- * resolve against. The checkout ref (resource_ref.ref) is not edited here —
- * it stays available via the CLI for workflows that pin a starting branch.
+ * How to bind the project's one repository and the branches its pipeline works
+ * between: the search box only narrows the workspace repository list, and
+ * picking one fills the attach form, which carries the work/base branches the
+ * {{work_branch}} / {{base_branch}} placeholders resolve against. Adding a new
+ * repository is deliberately not offered here — it lives in Settings →
+ * Repositories — so a typed address that isn't already in the workspace never
+ * turns into an attachment. The checkout ref (resource_ref.ref) is not edited
+ * here either; it stays available via the CLI for workflows that pin a starting
+ * branch.
  */
 function AddRepositoryPanel({
   workspaceRepos,
@@ -904,29 +887,21 @@ function AddRepositoryPanel({
   const [workBranch, setWorkBranch] = useState("");
   const [baseBranch, setBaseBranch] = useState("");
   const [submitting, setSubmitting] = useState(false);
-  const isUrl = looksLikeRepoUrl(query);
+
+  // The attach form is reachable only through a workspace repository that has
+  // been picked from the list, so `query` matching a listed URL exactly is the
+  // signal of a selection rather than a search term.
+  const picked =
+    workspaceRepos.find((repo) => repo.url === query.trim()) ?? null;
   const refInvalid =
-    isUrl && (githubRefHasError(workBranch) || githubRefHasError(baseBranch));
+    picked !== null &&
+    (githubRefHasError(workBranch) || githubRefHasError(baseBranch));
 
-  // Someone who wants a branch copies it out of the address bar, so a pasted
-  // .../tree/<branch> URL is stored as its clone half rather than whole as a
-  // URL that cannot be cloned. The trailing branch is not kept as a checkout
-  // ref here — the work/base branches below are what the workflow placeholders
-  // resolve against.
-  const handleQueryChange = (next: string) => {
-    if (!looksLikeRepoUrl(next)) {
-      setQuery(next);
-      return;
-    }
-    setQuery(splitGithubUrlRef(next).url);
-  };
-
-  const submitUrl = async () => {
-    const url = query.trim();
-    if (!url || refInvalid || submitting) return;
+  const attach = async () => {
+    if (!picked || refInvalid || submitting) return;
     setSubmitting(true);
     try {
-      await onAttach(url, {
+      await onAttach(picked.url, {
         workBranch: workBranch.trim() || undefined,
         baseBranch: baseBranch.trim() || undefined,
       });
@@ -939,30 +914,23 @@ function AddRepositoryPanel({
   const filtered = workspaceRepos.filter((repo) =>
     repo.url.toLowerCase().includes(search),
   );
-  const InputIcon = isUrl ? Link2 : Search;
 
   return (
     <div className="space-y-2">
       <div className="relative">
-        <InputIcon className="pointer-events-none absolute left-2 top-1/2 size-3.5 -translate-y-1/2 text-muted-foreground" />
+        <Search className="pointer-events-none absolute left-2 top-1/2 size-3.5 -translate-y-1/2 text-muted-foreground" />
         <input
           type="text"
           value={query}
           autoFocus
-          onChange={(e) => handleQueryChange(e.target.value)}
-          onKeyDown={(e) => {
-            if (e.key === "Enter" && isUrl) {
-              e.preventDefault();
-              void submitUrl();
-            }
-          }}
+          onChange={(e) => setQuery(e.target.value)}
           spellCheck={false}
           aria-label={t(($) => $.resources.repos_input_placeholder)}
           placeholder={t(($) => $.resources.repos_input_placeholder)}
           className="h-8 w-full rounded-md border bg-transparent pl-7 pr-2 text-caption outline-none placeholder:text-muted-foreground focus-visible:ring-1 focus-visible:ring-ring"
         />
       </div>
-      {isUrl ? (
+      {picked ? (
         <div className="space-y-2">
           {/* The pipeline branches stay empty until the workflow actually
               names them — they are optional, not required steps. The checkout
@@ -971,7 +939,7 @@ function AddRepositoryPanel({
             id="attach-repo-work-branch"
             value={workBranch}
             onChange={setWorkBranch}
-            onSubmit={() => void submitUrl()}
+            onSubmit={() => void attach()}
             label={t(($) => $.resources.work_branch_label)}
             hint={t(($) => $.resources.branches_hint)}
             placeholder={t(($) => $.resources.work_branch_placeholder)}
@@ -980,7 +948,7 @@ function AddRepositoryPanel({
             id="attach-repo-base-branch"
             value={baseBranch}
             onChange={setBaseBranch}
-            onSubmit={() => void submitUrl()}
+            onSubmit={() => void attach()}
             label={t(($) => $.resources.base_branch_label)}
             placeholder={t(($) => $.resources.base_branch_placeholder)}
           />
@@ -988,71 +956,78 @@ function AddRepositoryPanel({
             size="sm"
             className="w-full"
             disabled={refInvalid || submitting || busy}
-            onClick={() => void submitUrl()}
+            onClick={() => void attach()}
           >
             <Plus />
             <span className="truncate">
               {t(($) => $.resources.repos_add_url, {
-                repo: githubShortLabel(query.trim()),
+                repo: githubShortLabel(picked.url),
               })}
             </span>
           </Button>
         </div>
+      ) : workspaceRepos.length === 0 ? (
+        <p className="py-1 text-caption text-muted-foreground">
+          {t(($) => $.resources.repos_manage_hint)}
+        </p>
       ) : (
-        workspaceRepos.length > 0 && (
-          <div className="max-h-56 space-y-1 overflow-y-auto">
-            {filtered.length === 0 && search && (
-              <p className="py-2 text-center text-caption text-muted-foreground">
+        <div className="max-h-56 space-y-1 overflow-y-auto">
+          {filtered.length === 0 && search && (
+            <div className="space-y-1 py-2 text-center">
+              <p className="text-caption text-muted-foreground">
                 {t(($) => $.resources.repos_search_empty)}
               </p>
-            )}
-            {filtered.map((repo) => {
-              const isAttached = attachedUrls.has(repo.url);
-              const isDisabled = isAttached || busy;
-              return (
-                // aria-disabled instead of `disabled` so hover still reaches
-                // the tooltip trigger on attached rows (browsers suppress
-                // pointer events on disabled form controls). Picking a
-                // repository fills the attach form instead of saving right
-                // away — the pipeline branches are chosen with it.
-                <button
-                  key={repo.url}
-                  type="button"
-                  aria-disabled={isDisabled}
-                  onClick={() => {
-                    if (isDisabled) return;
-                    handleQueryChange(repo.url);
-                  }}
-                  className="flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-caption text-left hover:bg-accent transition-colors aria-disabled:opacity-50 aria-disabled:cursor-not-allowed aria-disabled:hover:bg-transparent"
-                >
-                  <FolderGit className="size-3.5 shrink-0" />
-                  <span className="min-w-0 flex-1">
-                    <Tooltip>
-                      <TooltipTrigger
-                        render={
-                          <span className="block truncate">
-                            {githubShortLabel(repo.url)}
-                          </span>
-                        }
-                      />
-                      <TooltipContent side="top">{repo.url}</TooltipContent>
-                    </Tooltip>
-                    {repo.description?.trim() && (
-                      <span className="block truncate text-micro text-muted-foreground">
-                        {repo.description.trim()}
-                      </span>
-                    )}
-                  </span>
-                  {isAttached && (
-                    <span className="text-micro text-muted-foreground">
-                      {t(($) => $.resources.attached_badge)}
+              <p className="text-micro text-muted-foreground">
+                {t(($) => $.resources.repos_manage_hint)}
+              </p>
+            </div>
+          )}
+          {filtered.map((repo) => {
+            const isAttached = attachedUrls.has(repo.url);
+            const isDisabled = isAttached || busy;
+            return (
+              // aria-disabled instead of `disabled` so hover still reaches
+              // the tooltip trigger on attached rows (browsers suppress
+              // pointer events on disabled form controls). Picking a
+              // repository fills the attach form instead of saving right
+              // away — the pipeline branches are chosen with it.
+              <button
+                key={repo.url}
+                type="button"
+                aria-disabled={isDisabled}
+                onClick={() => {
+                  if (isDisabled) return;
+                  setQuery(repo.url);
+                }}
+                className="flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-caption text-left hover:bg-accent transition-colors aria-disabled:opacity-50 aria-disabled:cursor-not-allowed aria-disabled:hover:bg-transparent"
+              >
+                <FolderGit className="size-3.5 shrink-0" />
+                <span className="min-w-0 flex-1">
+                  <Tooltip>
+                    <TooltipTrigger
+                      render={
+                        <span className="block truncate">
+                          {githubShortLabel(repo.url)}
+                        </span>
+                      }
+                    />
+                    <TooltipContent side="top">{repo.url}</TooltipContent>
+                  </Tooltip>
+                  {repo.description?.trim() && (
+                    <span className="block truncate text-micro text-muted-foreground">
+                      {repo.description.trim()}
                     </span>
                   )}
-                </button>
-              );
-            })}
-          </div>
-        )
+                </span>
+                {isAttached && (
+                  <span className="text-micro text-muted-foreground">
+                    {t(($) => $.resources.attached_badge)}
+                  </span>
+                )}
+              </button>
+            );
+          })}
+        </div>
       )}
     </div>
   );

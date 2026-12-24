@@ -194,6 +194,25 @@ export class TestApiClient {
     throw new Error(`Failed to ensure workspace ${slug}: ${res.status} ${res.statusText}`);
   }
 
+  /**
+   * Links repositories to the current workspace — the same write Settings →
+   * Code makes. A project binding can only select from this list, so an E2E
+   * that binds a repository has to seed it here first.
+   */
+  async setWorkspaceRepos(repos: { url: string; description?: string }[]) {
+    if (!this.workspaceId) {
+      throw new Error("Cannot set repositories before a workspace is selected");
+    }
+    const res = await this.authedFetch(`/api/workspaces/${this.workspaceId}`, {
+      method: "PATCH",
+      body: JSON.stringify({ repos }),
+    });
+    if (!res.ok) {
+      throw new Error(`set workspace repos failed: ${res.status} ${await res.text()}`);
+    }
+    return (await res.json()) as { id: string };
+  }
+
   async markUserOnboarded() {
     if (!this.email) {
       throw new Error("Cannot mark E2E user onboarded before login");
