@@ -124,6 +124,30 @@ GET   /api/v4/projects/{project}/repository/branches/{branch}
 
 Any other endpoint is refused, so is a project the workspace stores no token for, and every forwarded call is recorded in the activity log.
 
+## GitHub API calls
+
+A run on a repository hosted on GitHub — including a GitHub Enterprise Server instance — calls the same workspace proxy in GitHub's REST shape instead, so no token reaches the agent process:
+
+```
+curl -sS -H "Authorization: Bearer $MULTICA_TOKEN" \
+  "$MULTICA_SERVER_URL/api/agent/github/repos/$REPO_PATH/pulls"
+```
+
+`$REPO_PATH` is the `owner/repo` taken from the repository URL, used as is without URL-encoding. GitHub treats owner and repository casing as the same repository, so the call matches the workspace's repository however the path is spelled. The server reaches GitHub's API on its own — `github.com` repositories are forwarded to `api.github.com` and other hosts to `{host}/api/v3`, GitHub Enterprise Server's API root — so a call is spelled from the repository URL alone. The server finds the workspace repository that path names, authenticates the call with the token saved for that repository, and forwards it. Only an agent run can call the proxy, and only these endpoints:
+
+```
+GET   /repos/{owner}/{repo}/pulls
+POST  /repos/{owner}/{repo}/pulls
+GET   /repos/{owner}/{repo}/pulls/{number}
+PATCH /repos/{owner}/{repo}/pulls/{number}
+PUT   /repos/{owner}/{repo}/pulls/{number}/merge
+GET   /repos/{owner}/{repo}/compare?from={base}&to={head}
+GET   /repos/{owner}/{repo}/branches/{branch}
+PATCH /repos/{owner}/{repo}/git/refs/{ref}
+```
+
+`compare` takes its two refs as query parameters like the GitLab proxy; the server rewrites them into GitHub's `/{base}...{head}` path form before forwarding. `PATCH /git/refs/{ref}` is the revert path's atomic branch reset: send the target commit SHA with `force: true`. The rules are otherwise the GitLab proxy's: any other endpoint is refused, so is a repository the workspace stores no token for, and every forwarded call is recorded in the activity log.
+
 ## Online, offline, and workload status
 
 The agent list shows two kinds of status side by side:

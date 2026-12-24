@@ -334,7 +334,7 @@ func (h *Handler) AgentGitLabProxy(w http.ResponseWriter, r *http.Request) {
 	// The audit row is written before the call, and a call we cannot record is
 	// not made: an unrecorded use of a repository token is indistinguishable
 	// from one nobody authorized.
-	if err := h.auditAgentGitLabCall(r, workspaceID, agentID, upstream, r.Method, agentGitLabAPIPrefix+projectPath+rest); err != nil {
+	if err := h.auditAgentGitLabCall(r, workspaceID, agentID, upstream, r.Method, agentGitLabAPIPrefix+projectPath+rest, agentGitLabActivityAction); err != nil {
 		slog.Error("agent gitlab proxy: audit write failed; refusing to forward",
 			append(logger.RequestAttrs(r), "error", err, "workspace_id", uuidToString(workspaceID),
 				"repo_identity", upstream.Identity, "method", r.Method)...)
@@ -409,9 +409,10 @@ func readAgentGitLabBody(body io.Reader, limit int64) ([]byte, error) {
 }
 
 // auditAgentGitLabCall records which agent spent which repository's token on
-// which GitLab endpoint. The details name the repository and the endpoint, and
-// never the token.
-func (h *Handler) auditAgentGitLabCall(r *http.Request, workspaceID, agentID pgtype.UUID, upstream agentGitLabUpstream, method, path string) error {
+// which VCS endpoint. The details name the repository and the endpoint, and
+// never the token. The action separates the GitLab and GitHub proxies in the
+// audit log.
+func (h *Handler) auditAgentGitLabCall(r *http.Request, workspaceID, agentID pgtype.UUID, upstream agentGitLabUpstream, method, path, action string) error {
 	details, err := json.Marshal(map[string]any{
 		"workspace_id":  uuidToString(workspaceID),
 		"agent_id":      uuidToString(agentID),
@@ -427,10 +428,10 @@ func (h *Handler) auditAgentGitLabCall(r *http.Request, workspaceID, agentID pgt
 	_, err = h.Queries.CreateActivity(r.Context(), db.CreateActivityParams{
 		ID:          dbid.NewV7(),
 		WorkspaceID: workspaceID,
-		IssueID:     pgtype.UUID{}, // a GitLab call is not tied to an issue
+		IssueID:     pgtype.UUID{}, // an API call is not tied to an issue
 		ActorType:   pgtype.Text{String: "agent", Valid: true},
 		ActorID:     agentID,
-		Action:      agentGitLabActivityAction,
+		Action:      action,
 		Details:     details,
 	})
 	return err

@@ -124,6 +124,30 @@ GET   /api/v4/projects/{project}/repository/branches/{branch}
 
 其余端点一律拒绝，工作区没有为该项目保存 token 时同样拒绝；每一次被转发的调用都会记入活动日志。
 
+## 调用 GitHub API
+
+托管在 GitHub（包括 GitHub Enterprise Server 实例）上的仓库，运行改走同一代理的 GitHub REST 形态，token 同样不会进入智能体进程：
+
+```
+curl -sS -H "Authorization: Bearer $MULTICA_TOKEN" \
+  "$MULTICA_SERVER_URL/api/agent/github/repos/$REPO_PATH/pulls"
+```
+
+`$REPO_PATH` 是从仓库地址取出的 `owner/repo`，原样使用、无需 URL 编码。GitHub 将 owner 和仓库名的大小写视为同一个仓库，因此无论路径写法如何都能匹配到工作区的仓库。服务端自行定位 GitHub API——`github.com` 上的仓库转发到 `api.github.com`，其他主机转发到 `{host}/api/v3`（GitHub Enterprise Server 的 API 根），调用方只需按仓库地址书写路径。服务端读出该路径，找到工作区里路径与之匹配的仓库，用为该仓库保存的 token 完成认证并转发。只有智能体运行可以调用该代理，且只放行以下端点：
+
+```
+GET   /repos/{owner}/{repo}/pulls
+POST  /repos/{owner}/{repo}/pulls
+GET   /repos/{owner}/{repo}/pulls/{number}
+PATCH /repos/{owner}/{repo}/pulls/{number}
+PUT   /repos/{owner}/{repo}/pulls/{number}/merge
+GET   /repos/{owner}/{repo}/compare?from={base}&to={head}
+GET   /repos/{owner}/{repo}/branches/{branch}
+PATCH /repos/{owner}/{repo}/git/refs/{ref}
+```
+
+`compare` 与 GitLab 代理一样通过 from/to 查询参数传入两个引用，服务端在转发前将其改写为 GitHub 的 `/{base}...{head}` 路径形态。`PATCH /git/refs/{ref}` 是撤销路径的原子分支重置：携带目标提交 SHA 并设置 `force: true`。其余规则与 GitLab 代理相同：其他端点一律拒绝，工作区没有为该仓库保存 token 时同样拒绝，每一次被转发的调用都会记入活动日志。
+
 ## 在线、离线和工作状态
 
 智能体列表会同时展示两类状态：

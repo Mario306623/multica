@@ -1935,6 +1935,9 @@ func NewRouterWithOptions(pool *pgxpool.Pool, hub *realtime.Hub, bus *events.Bus
 		// repository from the project path, forwards only the endpoints on its
 		// allowlist, and refuses every other caller and path.
 		r.Handle("/api/agent/gitlab/*", http.HandlerFunc(h.AgentGitLabProxy))
+		// The GitHub counterpart: same task-token gate, same per-repository
+		// token from Settings → Repositories, GitHub's own REST path shape.
+		r.Handle("/api/agent/github/*", http.HandlerFunc(h.AgentGitHubProxy))
 		r.With(handler.RequireHumanActor).Post("/api/client-usage", h.UpsertClientUsage)
 
 		// Note (MUL-4309): the generic OpenAI-compatible passthrough endpoints
