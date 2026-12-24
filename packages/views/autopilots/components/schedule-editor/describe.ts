@@ -90,6 +90,9 @@ export function describeSchedule(t: AutopilotsT, config: ScheduleConfig): string
     case "workdays":
       clauses.push(t(($) => $.schedule_editor.describe.days_workdays));
       break;
+    case "once":
+      clauses.push(t(($) => $.schedule_editor.describe.days_once));
+      break;
   }
 
   return clauses.join(" · ");

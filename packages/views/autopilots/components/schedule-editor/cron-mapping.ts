@@ -363,13 +363,27 @@ function collapseWildcardList(field: string, bounds: FieldBounds): string {
  *  It rides ahead of the five fields, after an optional `TZ=` prefix. */
 export const WORKDAY_MARKER = "WORKDAY";
 
-/** Splits the marker off the head of an expression's body. Anywhere but the
- *  head the token is not a marker — it stays and fails the field parser,
- *  which is exactly how the server treats it. */
-function stripWorkdayMarker(body: string): { fields: string; marked: boolean } {
-  const parts = body.trim().split(/\s+/);
-  if (parts[0] !== WORKDAY_MARKER) return { fields: body, marked: false };
-  return { fields: parts.slice(1).join(" "), marked: true };
+/** The token the server reads as "fire once, then retire the trigger": it
+ *  dispatches the next matching occurrence and disables the trigger, so a cron
+ *  that would otherwise repeat runs exactly once. Same head position as the
+ *  workday marker. */
+export const ONCE_MARKER = "ONCE";
+
+/** Splits any recognized marker tokens (`WORKDAY` / `ONCE`) off the head of an
+ *  expression's body and reports which were present. Anywhere but the head a
+ *  token is not a marker — it stays and fails the field parser, which is exactly
+ *  how the server treats it. */
+function splitMarkers(body: string): { fields: string; workday: boolean; once: boolean } {
+  let parts = body.trim().split(/\s+/);
+  let workday = false;
+  let once = false;
+  while (parts.length > 0 && (parts[0] === WORKDAY_MARKER || parts[0] === ONCE_MARKER)) {
+    if (parts[0] === WORKDAY_MARKER) workday = true;
+    else once = true;
+    parts = parts.slice(1);
+  }
+  if (!workday && !once) return { fields: body, workday: false, once: false };
+  return { fields: parts.join(" "), workday, once };
 }
 
 /** The two prefixes robfig's Parse reads a timezone from. */
@@ -445,11 +459,12 @@ export function parseCron(expr: string, timezone: string): ScheduleConfig {
     ...getDefaultScheduleConfig(tz),
     raw: body,
   };
-  // The WORKDAY marker is ours, not robfig's: it rides ahead of the five
-  // fields and leaves the day decision to the server's China workday
-  // calendar. `raw` keeps it (advanced mode round-trips verbatim); the
-  // structured model only takes it when the fields pin no day of their own.
-  const { fields, marked } = stripWorkdayMarker(body);
+  // The WORKDAY / ONCE markers are ours, not robfig's: they ride ahead of the
+  // five fields, leaving the day decision to the server's China workday calendar
+  // (WORKDAY) or retiring the trigger after a single fire (ONCE). `raw` keeps
+  // them (advanced mode round-trips verbatim); the structured model only takes
+  // them when the fields pin no day of their own.
+  const { fields, workday, once } = splitMarkers(body);
   const parts = fields.trim().split(/\s+/);
   if (parts.length !== 5) return advanced;
   const [rawMinute, rawHour, rawDom, rawMonth, rawDow] = parts.map(normalizeField) as [
@@ -466,14 +481,17 @@ export function parseCron(expr: string, timezone: string): ScheduleConfig {
   const dowField = collapseWildcardList(rawDow, DOW);
 
   if (monthField !== "*") return advanced;
-  // A marked expression that also pins days means "these days, minus
-  // holidays" — a combination the controls cannot show, so it stays raw.
-  if (marked && (domField !== "*" || dowField !== "*")) return advanced;
+  // A marked expression that also pins days means "these days, minus holidays"
+  // (WORKDAY) or "once, but only on these days" (ONCE) — combinations the
+  // controls cannot show, so they stay raw. The editor never stacks the two
+  // markers, so an expression carrying both is advanced too.
+  if (once && workday) return advanced;
+  if ((workday || once) && (domField !== "*" || dowField !== "*")) return advanced;
 
   let days: DayPattern;
   if (domField === "*") {
     if (dowField === "*") {
-      days = marked ? { kind: "workdays" } : { kind: "every" };
+      days = once ? { kind: "once" } : workday ? { kind: "workdays" } : { kind: "every" };
     } else {
       const daysOfWeek = expandDow(dowField);
       if (daysOfWeek === null) return advanced;
@@ -570,7 +588,10 @@ export function cronFields(config: ScheduleConfig): string {
     }
   }
   const fields = `${minuteField} ${hourField} ${dom} * ${dow}`;
-  // Only a workday schedule carries the marker; every other kind keeps its
-  // plain five-field form.
-  return config.days.kind === "workdays" ? `${WORKDAY_MARKER} ${fields}` : fields;
+  // Only a workday or a single-shot schedule carries a marker; every other kind
+  // keeps its plain five-field form. The editor keeps the two mutually
+  // exclusive, so at most one marker is ever emitted.
+  if (config.days.kind === "workdays") return `${WORKDAY_MARKER} ${fields}`;
+  if (config.days.kind === "once") return `${ONCE_MARKER} ${fields}`;
+  return fields;
 }

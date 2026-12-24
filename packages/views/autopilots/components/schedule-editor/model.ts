@@ -19,7 +19,8 @@ export type DayPattern =
   | { kind: "every" }
   | { kind: "weekly"; daysOfWeek: number[] } // 0=Sun … 6=Sat, non-empty, deduped, ascending
   | { kind: "monthly"; dayOfMonth: number } // 1-31
-  | { kind: "workdays" }; // China statutory workdays only: skips holidays, fires on makeup weekend workdays. Wire form: a "WORKDAY" marker token ahead of the five fields (see cron-mapping).
+  | { kind: "workdays" } // China statutory workdays only: skips holidays, fires on makeup weekend workdays. Wire form: a "WORKDAY" marker token ahead of the five fields (see cron-mapping).
+  | { kind: "once" }; // Single-shot: fires at the next occurrence of the chosen time, then the server disables the trigger. Wire form: an "ONCE" marker token ahead of the five fields, day-of-month/month/day-of-week left as "*" (see cron-mapping).
 
 export interface ScheduleConfig {
   time: TimePattern;

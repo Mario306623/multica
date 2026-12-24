@@ -664,6 +664,18 @@ describe("ScheduleEditor", () => {
     expect(cronOut()).toBe("0 9 25 * *");
   });
 
+  it("emits the ONCE marker when the day pattern switches to just once", async () => {
+    const user = userEvent.setup();
+    renderEditor(cron("0 9 * * *"));
+    await user.click(screen.getByLabelText("Day pattern"));
+    await user.click(await screen.findByRole("option", { name: "Just once" }));
+    // Single-shot keeps the chosen time and pins no days of its own; the marker
+    // rides ahead of the five fields so the server retires the trigger after one
+    // fire.
+    expect(cronOut()).toBe("ONCE 0 9 * * *");
+    expect(wireOut()).toBe("TZ=UTC ONCE 0 9 * * *");
+  });
+
   it("gives the window end back when the start stops overrunning it", async () => {
     const user = userEvent.setup();
     renderEditor(cron("0 9-15/2 * * *"));

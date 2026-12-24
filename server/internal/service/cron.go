@@ -121,10 +121,12 @@ func ValidateTimezone(timezone string) error {
 }
 
 func parseCronSchedule(cronExpr, timezone string) (cron.Schedule, *time.Location, error) {
-	// The WORKDAY marker is ours, not robfig's: strip it off the head (past an
-	// optional TZ= token) before the parser sees the fields, then filter the
-	// resulting schedule against the China workday calendar below.
-	fields, marked := extractWorkdayMarker(cronExpr)
+	// The WORKDAY / ONCE markers are ours, not robfig's: strip them off the head
+	// (past an optional TZ= token) before the parser sees the fields, then filter
+	// the resulting schedule against the China workday calendar below. The ONCE
+	// marker carries no scheduling meaning here — it only tells the dispatch
+	// handler to retire the trigger after a single fire (service.HasOnceMarker).
+	fields, marked, _ := extractScheduleMarkers(cronExpr)
 	// robfig v3.0.1 reads an optional "TZ="/"CRON_TZ=" prefix up to the first
 	// space and panics (parser.go:99, slice[:-1]) when that space is missing.
 	// The preview endpoint feeds raw user text here, so reject the shape the

@@ -295,6 +295,18 @@ SET last_fired_at = now(),
     updated_at = now()
 WHERE id = $1;
 
+-- name: RetireOnceTriggerAfterFire :exec
+-- Disables a single-shot (ONCE-marked) schedule trigger the moment its one
+-- occurrence has dispatched, so the scheduler's enabled=TRUE scope filter drops
+-- it on every later tick and it never fires again. Clears next_run_at too: a
+-- retired trigger has no upcoming run to display.
+UPDATE autopilot_trigger
+SET enabled = FALSE,
+    next_run_at = NULL,
+    last_fired_at = now(),
+    updated_at = now()
+WHERE id = $1;
+
 -- name: RotateAutopilotTriggerWebhookToken :one
 -- Rotates the bearer token for a webhook trigger. Restricted to kind='webhook'
 -- so an accidental call against a schedule/api trigger is a no-op (returns no

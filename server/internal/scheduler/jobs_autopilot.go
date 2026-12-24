@@ -388,6 +388,22 @@ func autopilotHandler(
 		if trigger.Timezone.Valid && trigger.Timezone.String != "" {
 			tz = trigger.Timezone.String
 		}
+		// A single-shot (ONCE-marked) trigger retires itself here instead of
+		// advancing to the next slot: it has now had its one occurrence, so
+		// disabling it drops the scope from every later tick. Done on the success
+		// path only — a failed dispatch leaves the trigger enabled so the same
+		// occurrence can still be retried.
+		if service.HasOnceMarker(trigger.CronExpression.String) {
+			_ = queries.RetireOnceTriggerAfterFire(ctx, trigger.ID)
+			return HandlerResult{
+				RowsAffected: 1,
+				Result: map[string]any{
+					"run_id":       util.UUIDToString(run.ID),
+					"run_status":   run.Status,
+					"trigger_kind": "once_retired",
+				},
+			}, nil
+		}
 		if next, ok := advancedNextRun(trigger.CronExpression.String, tz, in.PlanTime, time.Now()); ok {
 			// The zero time means the cron has no further occurrence the
 			// library can find; store NULL rather than year 0001.

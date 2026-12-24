@@ -24,18 +24,32 @@ import (
 // plain text — no schema change; robfig itself never sees the token.
 const WorkdayMarker = "WORKDAY"
 
+// OnceMarker is an optional leading token, independent of WorkdayMarker, that
+// marks a schedule trigger as single-shot: the scheduler dispatches it at the
+// next matching occurrence and then disables the trigger, so it never fires
+// again. cron itself cannot express "once", so this marker is the one piece of
+// state that tells the dispatch handler to retire the trigger after a
+// successful fire. It rides ahead of the five fields exactly like WorkdayMarker
+// (wire form: "TZ=Asia/Shanghai ONCE 0 9 * * *") and, like that marker, is
+// stripped before robfig ever sees it and stored as plain text.
+const OnceMarker = "ONCE"
+
 // workdayScanCap bounds how many calendar days the filtered schedule walks
 // forward looking for a working day. The longest real off-day runs
 // (Spring Festival plus adjacent weekends) are ~2 weeks; anything beyond
 // the cap is treated as "no further occurrence" rather than looping.
 const workdayScanCap = 64
 
-// extractWorkdayMarker removes the WORKDAY token when it appears as the
-// first field token — or directly after an optional robfig TZ=/CRON_TZ=
-// prefix token, which is the shape the editor emits. Anywhere else the
-// token is not a marker: it stays in the expression and fails the field
-// parser as the invalid minute value it is.
-func extractWorkdayMarker(expr string) (fields string, marked bool) {
+// extractScheduleMarkers removes any recognized marker tokens (WORKDAY / ONCE)
+// that lead the field list — directly after an optional robfig TZ=/CRON_TZ=
+// prefix token, which is the shape the editor emits — and reports which were
+// present. Tokens anywhere other than the head are not markers: they stay in the
+// expression and fail the field parser as the invalid minute value they are.
+// With no marker the input is returned verbatim, so an advanced expression's
+// exact whitespace (the very thing that makes a bad one the rejection it is)
+// survives to the parser untouched; a marker-bearing expression is rebuilt from
+// its tokens, which robfig would re-split on whitespace anyway.
+func extractScheduleMarkers(expr string) (fields string, workday bool, once bool) {
 	rest := expr
 	var prefix string
 	if strings.HasPrefix(rest, "TZ=") || strings.HasPrefix(rest, "CRON_TZ=") {
@@ -43,14 +57,34 @@ func extractWorkdayMarker(expr string) (fields string, marked bool) {
 			prefix, rest = rest[:i+1], rest[i+1:]
 		}
 	}
-	if !strings.HasPrefix(rest, WorkdayMarker) {
-		return expr, false
+	tokens := strings.Fields(rest)
+	for len(tokens) > 0 {
+		switch tokens[0] {
+		case WorkdayMarker:
+			workday = true
+		case OnceMarker:
+			once = true
+		default:
+			if !workday && !once {
+				return expr, false, false
+			}
+			return prefix + strings.Join(tokens, " "), workday, once
+		}
+		tokens = tokens[1:]
 	}
-	after := rest[len(WorkdayMarker):]
-	if after == "" || (after[0] != ' ' && after[0] != '\t') {
-		return expr, false
+	if !workday && !once {
+		return expr, false, false
 	}
-	return prefix + after, true
+	return prefix, workday, once
+}
+
+// HasOnceMarker reports whether a stored trigger's cron expression carries the
+// ONCE marker. The dispatch handler consults it to retire a single-shot trigger
+// after its first successful fire; it does not need the schedule itself, only
+// the marker's presence.
+func HasOnceMarker(cronExpr string) bool {
+	_, _, once := extractScheduleMarkers(cronExpr)
+	return once
 }
 
 // embeddedZoneLocation resolves the TZ=/CRON_TZ= zone embedded in an

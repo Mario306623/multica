@@ -2134,6 +2134,24 @@ func (q *Queries) ResumeFailedWebhookIssueDelivery(ctx context.Context, id pgtyp
 	return i, err
 }
 
+const retireOnceTriggerAfterFire = `-- name: RetireOnceTriggerAfterFire :exec
+UPDATE autopilot_trigger
+SET enabled = FALSE,
+    next_run_at = NULL,
+    last_fired_at = now(),
+    updated_at = now()
+WHERE id = $1
+`
+
+// Disables a single-shot (ONCE-marked) schedule trigger the moment its one
+// occurrence has dispatched, so the scheduler's enabled=TRUE scope filter drops
+// it on every later tick and it never fires again. Clears next_run_at too: a
+// retired trigger has no upcoming run to display.
+func (q *Queries) RetireOnceTriggerAfterFire(ctx context.Context, id pgtype.UUID) error {
+	_, err := q.db.Exec(ctx, retireOnceTriggerAfterFire, id)
+	return err
+}
+
 const rotateAutopilotTriggerWebhookToken = `-- name: RotateAutopilotTriggerWebhookToken :one
 UPDATE autopilot_trigger
 SET webhook_token = $2,

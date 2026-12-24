@@ -407,9 +407,10 @@
     "days_weekly": "Days of week",
     "days_monthly": "Day of month",
     "days_workdays": "Working days (CN)",
-    "clear_days": "Clear",
+    "days_once": "Just once",
     "monthly_short_month_hint": "Months without day {{day}} are skipped.",
     "workdays_hint": "Runs only on mainland-China working days: statutory holidays are skipped, and weekend days designated as makeup workdays run as usual.",
+    "once_hint": "Runs once at the next matching time, then the trigger is automatically disabled.",
     "days_short": {
       "sun": "Sun",
       "mon": "Mon",
@@ -436,6 +437,7 @@
       "days_every": "Every day",
       "days_monthly": "Day {{day}} of the month",
       "days_workdays": "On working days (CN holidays skipped)",
+      "days_once": "Just once",
       "days_long": {
         "sun": "Sun",
         "mon": "Mon",

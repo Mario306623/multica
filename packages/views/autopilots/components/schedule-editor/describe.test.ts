@@ -40,6 +40,7 @@ describe("describeSchedule (en)", () => {
     ["*/10 9-18 * * 1-5", "Every 10 minutes · 09:00–18:59 · Mon–Fri"],
     ["* * * * *", "Every minute · Every day"],
     ["30 10 15 * *", "At 10:30 · Day 15 of the month"],
+    ["ONCE 0 9 * * *", "At 09:00 · Just once"],
   ])("%s → %s", (expr, expected) => {
     expect(describeExpr(expr)).toBe(expected);
   });
@@ -65,6 +66,7 @@ describe("describeSchedule (zh-Hans)", () => {
     ["0 9-21/2 * * 2-4", "每 2 小时 · 09:00–21:00 · 周二至周四"],
     ["0 9 * * 1,3,5", "09:00 · 周一、周三、周五"],
     ["30 10 15 * *", "10:30 · 每月 15 日"],
+    ["ONCE 0 9 * * *", "09:00 · 仅一次"],
   ])("%s → %s", (expr, expected) => {
     expect(describeExpr(expr)).toBe(expected);
   });

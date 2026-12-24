@@ -389,6 +389,14 @@ describe("parseCron — structurable expressions", () => {
   ])("expands dow %s to chips %j", (expr, days) => {
     expect(structured(expr).days).toEqual({ kind: "weekly", daysOfWeek: days });
   });
+
+  // The ONCE marker rides ahead of the five fields and, with no day pinned of
+  // its own, is exactly the editor's single-shot "once" pattern.
+  it("structures the ONCE marker as the once day pattern", () => {
+    const p = structured("ONCE 0 9 * * *");
+    expect(p.days).toEqual({ kind: "once" });
+    expect(p.time).toEqual({ kind: "at", time: "09:00" });
+  });
 });
 
 describe("parseCron — advanced-only fallback", () => {
@@ -437,6 +445,11 @@ describe("parseCron — advanced-only fallback", () => {
     ["L in dow", "0 9 * * 5L"],
     ["hash nth-weekday", "0 9 * * 1#2"],
     ["W nearest-weekday", "0 9 15W * *"],
+    // A marker that also pins its own days means "once, but only on these
+    // days" — a combination the controls cannot show, so it stays raw.
+    ["ONCE with pinned dow", "ONCE 0 9 * * 1-5"],
+    ["ONCE with pinned dom", "ONCE 0 9 15 * *"],
+    ["ONCE and WORKDAY stacked", "ONCE WORKDAY 0 9 * * *"],
   ])("%s → raw preserved verbatim", (_label, expr) => {
     const p = parseCron(expr, TZ);
     expect(p.raw).toBe(expr);
@@ -644,6 +657,16 @@ describe("cronFields — the five-field serialization", () => {
       }),
     ).toBe("0 9 * * 1");
   });
+
+  it("prefixes the ONCE marker for a single-shot schedule", () => {
+    expect(
+      cronFields({
+        ...base,
+        time: { kind: "at", time: "09:00" },
+        days: { kind: "once" },
+      }),
+    ).toBe("ONCE 0 9 * * *");
+  });
 });
 
 describe("bidirectional invariants", () => {
@@ -795,6 +818,13 @@ describe("toCron — the wire expression", () => {
       "TZ=Asia/Shanghai 0 9 * * *",
     );
     expect(toCron({ ...base, raw: "0 9 1,15 * *" })).toBe("TZ=Asia/Shanghai 0 9 1,15 * *");
+  });
+
+  it("places the ONCE marker after the TZ= prefix and round-trips it", () => {
+    const cfg = { ...base, time: { kind: "at" as const, time: "09:00" }, days: { kind: "once" as const } };
+    const wire = toCron(cfg);
+    expect(wire).toBe("TZ=Asia/Shanghai ONCE 0 9 * * *");
+    expect(parseCron(wire, TZ).days).toEqual({ kind: "once" });
   });
 
   it("round-trips through parseCron with no timezone fallback needed", () => {
