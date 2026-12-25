@@ -87,11 +87,12 @@ function toPreview(content: string): string {
  * here.
  *
  * Two views, toggled locally: the default "history" view lists active chats and
- * hovering a row reveals pin + archive (or stop, while running) — archiving is
- * the reversible, one-click default so nothing is destroyed by accident. A
- * footer entry ("Archived · N") switches to the "archived" view, which lists
- * archived chats and is the ONLY place a chat can be hard-deleted (hover →
- * unarchive + delete). Both views read the same flat sessions cache and split
+ * hovering a row reveals pin + archive (or stop, while running) and delete —
+ * archive stays the reversible, one-click option, while delete is available
+ * directly here too (with the same inline confirm) so a chat doesn't have to
+ * be archived first just to remove it. A footer entry ("Archived · N")
+ * switches to the "archived" view, which lists archived chats and offers
+ * unarchive + delete. Both views read the same flat sessions cache and split
  * on `status` locally.
  */
 export function ChatThreadList({
@@ -238,8 +239,8 @@ export function ChatThreadList({
 
   // One list drives every action surface — the compact menu without hover,
   // the hover strip with it, and the right-click menu — so they cannot drift.
-  // The archived view is the only place hard-delete lives; the history view
-  // offers the reversible archive instead.
+  // Hard-delete is offered directly in both views; the history view keeps the
+  // reversible archive alongside it so nothing is destroyed by accident.
   const rowActionsFor = (session: ChatSession): RowActionItem[] =>
     view === "archived"
       ? [
@@ -286,6 +287,13 @@ export function ChatThreadList({
                 label: t(($) => $.list.archive),
                 onSelect: () => onArchive(session),
               },
+          {
+            key: "delete",
+            icon: <Trash2 className="size-3.5" />,
+            label: t(($) => $.session_history.row_delete_aria),
+            danger: true,
+            onSelect: () => setConfirmingDeleteId(session.id),
+          },
         ];
 
   // Menu-only entries: the touch and right-click menus have room for them,
@@ -601,8 +609,8 @@ export function ChatThreadList({
     />
   );
 
-  // Archived view: a back header, then the archived rows. Delete lives only
-  // here (via each row's hover actions).
+  // Archived view: a back header, then the archived rows, each with unarchive
+  // and delete hover actions.
   if (view === "archived") {
     return (
       <div className="flex h-full min-h-0 flex-col">

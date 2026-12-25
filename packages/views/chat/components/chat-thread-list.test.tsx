@@ -127,6 +127,7 @@ function renderList(
 }
 
 const ARCHIVE_LABEL = enChat.list.archive;
+const DELETE_LABEL = enChat.session_history.row_delete_aria;
 
 describe("ChatThreadList windowing", () => {
   it("mounts only a window of a long history without an archive footer", () => {
@@ -344,7 +345,7 @@ describe("ChatThreadList right-click menu", () => {
     const menu = await screen.findByRole("menu");
     expect(
       Array.from(menu.querySelectorAll('[role="menuitem"]'), (el) => el.textContent?.trim()),
-    ).toEqual([enChat.list.pin, ARCHIVE_LABEL, enChat.header.rename]);
+    ).toEqual([enChat.list.pin, ARCHIVE_LABEL, DELETE_LABEL, enChat.header.rename]);
 
     fireEvent.mouseLeave(menu.parentElement!, { relatedTarget: document.body });
     expect(screen.getByRole("menu")).toBeVisible();
