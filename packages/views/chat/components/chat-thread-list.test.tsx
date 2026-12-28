@@ -129,6 +129,16 @@ function renderList(
 const ARCHIVE_LABEL = enChat.list.archive;
 const DELETE_LABEL = enChat.session_history.row_delete_aria;
 
+// Opens the inline touch RowActionsMenu for the given row index. Filters to
+// the button that carries `[@media(hover:hover)]` (the touch-only trigger) so
+// it does not accidentally hit the hover-only RowHoverActionsMenu button.
+const openRowMenu = (index: number) => {
+  const touchButtons = screen
+    .getAllByRole("button", { name: enChat.list.row_actions_aria })
+    .filter((el) => el.className.includes("[@media(hover:hover)]"));
+  return fireEvent.click(touchButtons[index]!);
+};
+
 describe("ChatThreadList windowing", () => {
   it("mounts only a window of a long history without an archive footer", () => {
     renderList(null, {
@@ -159,30 +169,30 @@ describe("ChatThreadList archive delegation", () => {
     archiveMutate.mockClear();
   });
 
-  it("delegates the history-row Archive action to onArchive with that session", () => {
+  it("delegates the history-row Archive action to onArchive with that session", async () => {
     const { onArchive } = renderList("s2");
-    // Rows render in order s1, s2, s3 → the second archive button is s2's.
-    const archiveButtons = screen.getAllByRole("button", { name: ARCHIVE_LABEL });
-    fireEvent.click(archiveButtons[1]!);
+    // Rows render in order s1, s2, s3 → the second "⋯" button is s2's.
+    openRowMenu(1);
+    fireEvent.click(await screen.findByRole("menuitem", { name: ARCHIVE_LABEL }));
 
     expect(onArchive).toHaveBeenCalledTimes(1);
     expect(onArchive.mock.calls[0]![0]).toMatchObject({ id: "s2" });
   });
 
-  it("passes the archived row's session even when it isn't the open one", () => {
+  it("passes the archived row's session even when it isn't the open one", async () => {
     const { onArchive } = renderList("s1");
-    const archiveButtons = screen.getAllByRole("button", { name: ARCHIVE_LABEL });
+    openRowMenu(2);
     // Archive s3 while s1 is the open one — the parent decides what to do.
-    fireEvent.click(archiveButtons[2]!);
+    fireEvent.click(await screen.findByRole("menuitem", { name: ARCHIVE_LABEL }));
 
     expect(onArchive).toHaveBeenCalledTimes(1);
     expect(onArchive.mock.calls[0]![0]).toMatchObject({ id: "s3" });
   });
 
-  it("does not flip archive status or move selection itself", () => {
+  it("does not flip archive status or move selection itself", async () => {
     renderList("s2");
-    const archiveButtons = screen.getAllByRole("button", { name: ARCHIVE_LABEL });
-    fireEvent.click(archiveButtons[1]!);
+    openRowMenu(1);
+    fireEvent.click(await screen.findByRole("menuitem", { name: ARCHIVE_LABEL }));
 
     // Advance + mutation are the parent/controller's job now; the list stays out.
     expect(setActiveSession).not.toHaveBeenCalled();
@@ -258,11 +268,6 @@ describe("ChatThreadList compact row menu", () => {
     setActiveSession.mockClear();
     archiveMutate.mockClear();
   });
-
-  const openRowMenu = (index: number) =>
-    fireEvent.click(
-      screen.getAllByRole("button", { name: enChat.list.row_actions_aria })[index]!,
-    );
 
   it("archives the row it belongs to", async () => {
     const { onArchive } = renderList("s1");

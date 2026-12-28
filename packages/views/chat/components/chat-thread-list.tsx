@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { Fragment, useEffect, useMemo, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   AlarmClock,
@@ -11,14 +11,21 @@ import {
   Clock,
   Link2,
   Loader2,
+  MoreHorizontal,
   Pencil,
   Pin,
   PinOff,
   Square,
   Trash2,
 } from "@multica/ui/icons";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from "@multica/ui/components/ui/dropdown-menu";
 import { cn } from "@multica/ui/lib/utils";
-import { copyText } from "@multica/ui/lib/clipboard";
 import { toast } from "sonner";
 import { useWorkspaceId } from "@multica/core/hooks";
 import { paths, useWorkspaceSlug } from "@multica/core/paths";
@@ -38,14 +45,14 @@ import {
 } from "@multica/core/chat/mutations";
 import { useChatStore } from "@multica/core/chat";
 import type { Agent, ChatSession, PendingChatTasksResponse } from "@multica/core/types";
-import { ActorAvatar } from "../../common/actor-avatar";
-import { DeferredTooltip } from "../../common/deferred-tooltip";
+import { copyText } from "@multica/ui/lib/clipboard";
 import {
   RowActionsMenu,
   RowActionsPointMenu,
   handleRowActivationKey,
   type RowActionItem,
 } from "../../common/row-actions-menu";
+import { ActorAvatar } from "../../common/actor-avatar";
 import { CLOSED_ROW_MENU, shouldOpenRowMenu, type RowMenuState } from "../../common/point-menu";
 import { resolveClickIntent, useOptionalNavigation } from "../../navigation";
 import { createLogger } from "@multica/core/logger";
@@ -572,20 +579,20 @@ export function ChatThreadList({
           />
         )}
 
-        {/* Hover actions — absolutely positioned so showing/hiding them never
-            changes the row height (which was making the list jump). Keyboard
-            focus reveals them too, so they are reachable without a mouse. */}
+        {/* Hover actions — a single "⋯" trigger, absolutely positioned so
+            showing/hiding it never changes the row height (which was making
+            the list jump). Keyboard focus reveals it too.
+            `has-[[data-popup-open]]:flex` keeps the container anchored while
+            the dropdown is open: moving the cursor into the portal drops
+            `group-hover/row`, which would otherwise return the container to
+            `display:none` and collapse the trigger's bounding rect to (0,0),
+            teleporting the dropdown to the top-left corner. */}
         {!isConfirmingAction && !isRenaming && (
-          <div className="absolute inset-y-0 right-1 hidden items-center gap-0.5 rounded-md bg-gradient-to-l from-accent from-40% to-transparent pl-10 pr-1 [@media(hover:hover)]:group-hover/row:flex [@media(hover:hover)]:group-focus-within/row:flex">
-            {rowActions.map((action) => (
-              <RowAction
-                key={action.key}
-                icon={action.icon}
-                label={action.label}
-                danger={action.danger}
-                onClick={action.onSelect}
-              />
-            ))}
+          <div className="absolute inset-y-0 right-1 hidden items-center rounded-md bg-gradient-to-l from-accent from-40% to-transparent pl-10 [@media(hover:hover)]:group-hover/row:flex [@media(hover:hover)]:group-focus-within/row:flex [@media(hover:hover)]:has-[[data-popup-open]]:flex">
+            <RowHoverActionsMenu
+              label={t(($) => $.list.row_actions_aria)}
+              groups={[rowActions, menuActions]}
+            />
           </div>
         )}
       </div>
@@ -679,44 +686,53 @@ export function ChatThreadList({
   );
 }
 
-function RowAction({
-  icon,
+/**
+ * The "⋯" dropdown trigger for hover-capable pointers, positioned inside the
+ * row's absolutely-placed hover strip. Mirrors RowActionsMenu's touch variant
+ * but is visible only on hover (not hidden behind `[@media(hover:hover)]:hidden`).
+ */
+function RowHoverActionsMenu({
   label,
-  onClick,
-  danger,
+  groups,
 }: {
-  icon: React.ReactNode;
   label: string;
-  onClick: () => void;
-  danger?: boolean;
+  groups: RowActionItem[][];
 }) {
+  const filled = groups.filter((g) => g.length > 0);
+  if (filled.length === 0) return null;
   return (
-    <DeferredTooltip
-      content={label}
-      trigger={
-        <button
-          type="button"
-          aria-label={label}
-          onPointerDown={(e) => {
-            e.preventDefault();
-            e.stopPropagation();
-          }}
-          onClick={(e) => {
-            e.stopPropagation();
-            e.preventDefault();
-            onClick();
-          }}
-          className={cn(
-            "inline-flex size-7 items-center justify-center rounded-xs text-muted-foreground transition-colors focus-visible:outline-none",
-            danger
-              ? "hover:bg-destructive/10 hover:text-destructive focus-visible:bg-destructive/10 focus-visible:text-destructive"
-              : "hover:bg-accent hover:text-foreground focus-visible:bg-accent focus-visible:text-foreground",
-          )}
-        >
-          {icon}
-        </button>
-      }
-    />
+    <DropdownMenu>
+      <DropdownMenuTrigger
+        render={
+          <button
+            type="button"
+            aria-label={label}
+            onPointerDown={(e) => e.stopPropagation()}
+            onClick={(e) => e.stopPropagation()}
+            className="inline-flex size-7 shrink-0 items-center justify-center rounded-xs text-muted-foreground outline-none transition-colors hover:bg-accent hover:text-foreground focus-visible:ring-1 focus-visible:ring-ring data-popup-open:bg-accent data-popup-open:text-foreground"
+          >
+            <MoreHorizontal className="size-4" />
+          </button>
+        }
+      />
+      <DropdownMenuContent align="end" className="w-auto">
+        {filled.map((group, gi) => (
+          <Fragment key={group[0]!.key}>
+            {gi > 0 && <DropdownMenuSeparator />}
+            {group.map((item) => (
+              <DropdownMenuItem
+                key={item.key}
+                variant={item.danger ? "destructive" : "default"}
+                onClick={item.onSelect}
+              >
+                {item.icon}
+                {item.label}
+              </DropdownMenuItem>
+            ))}
+          </Fragment>
+        ))}
+      </DropdownMenuContent>
+    </DropdownMenu>
   );
 }
 
