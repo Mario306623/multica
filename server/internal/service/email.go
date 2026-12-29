@@ -16,6 +16,7 @@ import (
 	"unicode"
 	"unicode/utf8"
 
+	"github.com/multica-ai/multica/server/internal/auth"
 	"github.com/resend/resend-go/v2"
 )
 
@@ -36,13 +37,13 @@ type EmailService struct {
 	smtpEHLOName    string
 
 	codeSenderMu sync.RWMutex
-	codeSender   func(to, code string) error
+	codeSender   func(to, code, purpose string) error
 }
 
 // SetVerificationCodeSender installs an optional override for verification code
 // delivery (intended for tests to capture generated codes without persisting
 // plaintext in the database or logging them to stdout). Passing nil clears it.
-func (s *EmailService) SetVerificationCodeSender(fn func(to, code string) error) {
+func (s *EmailService) SetVerificationCodeSender(fn func(to, code, purpose string) error) {
 	s.codeSenderMu.Lock()
 	s.codeSender = fn
 	s.codeSenderMu.Unlock()
@@ -247,7 +248,7 @@ func NewEmailService() *EmailService {
 	case client != nil:
 		fmt.Printf("EmailService: Resend API from=%s\n", from)
 	default:
-		fmt.Println("EmailService: DEV mode — codes printed to stdout (set MULTICA_DEV_VERIFICATION_CODE in .env for a fixed local code)")
+		fmt.Println("EmailService: DEV mode — codes printed to stdout (configure SMTP_HOST or RESEND_API_KEY to send real email)")
 	}
 
 	return &EmailService{
@@ -347,39 +348,54 @@ func (s *EmailService) sendSMTP(to, subject, htmlBody string) error {
 	return c.Quit()
 }
 
-// SendVerificationCode sends a one-time login code. The code is server-generated
-// (6-digit numeric) so no user-controlled text reaches the email body here.
+// verificationCodeCopy picks the subject and body wording for one flow. Every
+// string comes from this switch, so no user-controlled text reaches the email.
+func verificationCodeCopy(purpose string) (subject, heading, footer string) {
+	if purpose == auth.VerificationPurposePasswordReset {
+		return "Reset your Multica password",
+			"Your password reset code",
+			"If you didn't request a password reset, you can safely ignore this email."
+	}
+	return "Your Multica verification code",
+		"Your verification code",
+		"If you didn't request this code, you can safely ignore this email."
+}
+
+// SendVerificationCode sends a one-time code for one flow — signup or password
+// reset. The code is server-generated (6-digit numeric) so no user-controlled
+// text reaches the email body here.
 // Delivery priority: test override → SMTP relay → Resend API → stdout fallback
 // (when no email backend is configured, preserving single-machine self-host
-// log-based first sign-in; production deployments configure SMTP or Resend so
-// this fallback is never reached).
-func (s *EmailService) SendVerificationCode(to, code string) error {
+// log-based sign-in; production deployments configure SMTP or Resend so this
+// fallback is never reached).
+func (s *EmailService) SendVerificationCode(to, code, purpose string) error {
 	s.codeSenderMu.RLock()
 	sender := s.codeSender
 	s.codeSenderMu.RUnlock()
 	if sender != nil {
-		return sender(to, code)
+		return sender(to, code, purpose)
 	}
 
+	subject, heading, footer := verificationCodeCopy(purpose)
 	body := fmt.Sprintf(
 		`<div style="font-family: sans-serif; max-width: 400px; margin: 0 auto;">
-			<h2>Your verification code</h2>
+			<h2>%s</h2>
 			<p style="font-size: 32px; font-weight: bold; letter-spacing: 8px; margin: 24px 0;">%s</p>
 			<p>This code expires in 10 minutes.</p>
-			<p style="color: #666; font-size: 14px;">If you didn't request this code, you can safely ignore this email.</p>
-		</div>`, code)
+			<p style="color: #666; font-size: 14px;">%s</p>
+		</div>`, heading, code, footer)
 
 	if s.smtpHost != "" {
-		return s.sendSMTP(to, "Your Multica verification code", body)
+		return s.sendSMTP(to, subject, body)
 	}
 	if s.client == nil {
-		fmt.Printf("[DEV] Verification code for %s: %s\n", to, code)
+		fmt.Printf("[DEV] Verification code for %s (%s): %s\n", to, purpose, code)
 		return nil
 	}
 	params := &resend.SendEmailRequest{
 		From:    s.fromEmail,
 		To:      []string{to},
-		Subject: "Your Multica verification code",
+		Subject: subject,
 		Html:    body,
 	}
 	_, err := s.client.Emails.Send(params)

@@ -92,7 +92,7 @@ func TestMain(m *testing.M) {
 	// Same wiring as main.go: HTTP writes through the test server log activity.
 	registerActivityListeners(bus, db.New(pool))
 	emailSvc := service.NewEmailService()
-	emailSvc.SetVerificationCodeSender(func(to, code string) error {
+	emailSvc.SetVerificationCodeSender(func(to, code, purpose string) error {
 		integrationSentCodesMu.Lock()
 		integrationSentCodes[strings.ToLower(strings.TrimSpace(to))] = code
 		integrationSentCodesMu.Unlock()
@@ -307,8 +307,9 @@ func TestConfigRouteIsPublic(t *testing.T) {
 
 // ---- Auth ----
 
-func TestSendCodeAndVerify(t *testing.T) {
+func TestSignupAndPasswordLogin(t *testing.T) {
 	const email = "integration-sendcode@multica.ai"
+	const password = "correct horse battery staple"
 	ctx := context.Background()
 
 	t.Cleanup(func() {
@@ -332,14 +333,14 @@ func TestSendCodeAndVerify(t *testing.T) {
 		testPool.Exec(ctx, `DELETE FROM "user" WHERE email = $1`, email)
 	})
 
-	// Step 1: Send code
+	// Step 1: Send signup code
 	body, _ := json.Marshal(map[string]string{"email": email})
-	resp, err := http.Post(testServer.URL+"/auth/send-code", "application/json", bytes.NewReader(body))
+	resp, err := http.Post(testServer.URL+"/auth/signup/send-code", "application/json", bytes.NewReader(body))
 	if err != nil {
-		t.Fatalf("send-code failed: %v", err)
+		t.Fatalf("signup/send-code failed: %v", err)
 	}
 	if resp.StatusCode != 200 {
-		t.Fatalf("send-code: expected 200, got %d", resp.StatusCode)
+		t.Fatalf("signup/send-code: expected 200, got %d", resp.StatusCode)
 	}
 	resp.Body.Close()
 
@@ -357,16 +358,16 @@ func TestSendCodeAndVerify(t *testing.T) {
 	}
 	code := lastIntegrationSentCode(t, email)
 
-	// Step 2: Verify code
-	body, _ = json.Marshal(map[string]string{"email": email, "code": code})
-	resp, err = http.Post(testServer.URL+"/auth/verify-code", "application/json", bytes.NewReader(body))
+	// Step 2: Redeem the code and set a password
+	body, _ = json.Marshal(map[string]string{"email": email, "code": code, "password": password})
+	resp, err = http.Post(testServer.URL+"/auth/signup", "application/json", bytes.NewReader(body))
 	if err != nil {
-		t.Fatalf("verify-code failed: %v", err)
+		t.Fatalf("signup failed: %v", err)
 	}
 	if resp.StatusCode != 200 {
 		respBody, _ := io.ReadAll(resp.Body)
 		resp.Body.Close()
-		t.Fatalf("verify-code: expected 200, got %d: %s", resp.StatusCode, respBody)
+		t.Fatalf("signup: expected 200, got %d: %s", resp.StatusCode, respBody)
 	}
 
 	var loginResp struct {
@@ -395,10 +396,40 @@ func TestSendCodeAndVerify(t *testing.T) {
 		t.Fatalf("getMe: expected 200, got %d", meResp.StatusCode)
 	}
 	meResp.Body.Close()
+
+	// Step 3: The password alone signs the account in again
+	body, _ = json.Marshal(map[string]string{"email": email, "password": password})
+	resp, err = http.Post(testServer.URL+"/auth/login", "application/json", bytes.NewReader(body))
+	if err != nil {
+		t.Fatalf("login failed: %v", err)
+	}
+	if resp.StatusCode != 200 {
+		respBody, _ := io.ReadAll(resp.Body)
+		resp.Body.Close()
+		t.Fatalf("login: expected 200, got %d: %s", resp.StatusCode, respBody)
+	}
+	readJSON(t, resp, &loginResp)
+	if loginResp.Token == "" {
+		t.Fatal("login: expected non-empty token")
+	}
+
+	// A wrong password must be refused.
+	body, _ = json.Marshal(map[string]string{"email": email, "password": "not-the-password"})
+	resp, err = http.Post(testServer.URL+"/auth/login", "application/json", bytes.NewReader(body))
+	if err != nil {
+		t.Fatalf("login (wrong password) failed: %v", err)
+	}
+	if resp.StatusCode != http.StatusUnauthorized {
+		respBody, _ := io.ReadAll(resp.Body)
+		resp.Body.Close()
+		t.Fatalf("login (wrong password): expected 401, got %d: %s", resp.StatusCode, respBody)
+	}
+	resp.Body.Close()
 }
 
-func TestVerifyCodeNewUserHasNoWorkspace(t *testing.T) {
+func TestSignupNewUserHasNoWorkspace(t *testing.T) {
 	const email = "new-integration-verify@multica.ai"
+	const password = "correct horse battery staple"
 	ctx := context.Background()
 
 	t.Cleanup(func() {
@@ -410,9 +441,9 @@ func TestVerifyCodeNewUserHasNoWorkspace(t *testing.T) {
 
 	// Send code
 	body, _ := json.Marshal(map[string]string{"email": email})
-	resp, err := http.Post(testServer.URL+"/auth/send-code", "application/json", bytes.NewReader(body))
+	resp, err := http.Post(testServer.URL+"/auth/signup/send-code", "application/json", bytes.NewReader(body))
 	if err != nil {
-		t.Fatalf("send-code failed: %v", err)
+		t.Fatalf("signup/send-code failed: %v", err)
 	}
 	resp.Body.Close()
 
@@ -430,14 +461,16 @@ func TestVerifyCodeNewUserHasNoWorkspace(t *testing.T) {
 	}
 	code := lastIntegrationSentCode(t, email)
 
-	// Verify code
-	body, _ = json.Marshal(map[string]string{"email": email, "code": code})
-	resp, err = http.Post(testServer.URL+"/auth/verify-code", "application/json", bytes.NewReader(body))
+	// Redeem the code
+	body, _ = json.Marshal(map[string]string{"email": email, "code": code, "password": password})
+	resp, err = http.Post(testServer.URL+"/auth/signup", "application/json", bytes.NewReader(body))
 	if err != nil {
-		t.Fatalf("verify-code failed: %v", err)
+		t.Fatalf("signup failed: %v", err)
 	}
 	if resp.StatusCode != http.StatusOK {
-		t.Fatalf("verify-code: expected 200, got %d", resp.StatusCode)
+		respBody, _ := io.ReadAll(resp.Body)
+		resp.Body.Close()
+		t.Fatalf("signup: expected 200, got %d: %s", resp.StatusCode, respBody)
 	}
 
 	var loginResp struct {
@@ -482,7 +515,7 @@ func TestAuthRoutesFailClosedWhenRedisUnavailable(t *testing.T) {
 	go hub.Run()
 	bus := events.New()
 	emailSvc := service.NewEmailService()
-	emailSvc.SetVerificationCodeSender(func(to, code string) error { return nil })
+	emailSvc.SetVerificationCodeSender(func(to, code, purpose string) error { return nil })
 
 	router, _ := NewRouterWithOptions(testPool, hub, bus, analytics.NoopClient{}, brokenRedis, RouterOptions{
 		EmailService: emailSvc,
@@ -494,8 +527,10 @@ func TestAuthRoutesFailClosedWhenRedisUnavailable(t *testing.T) {
 		path    string
 		payload map[string]string
 	}{
-		{"/auth/send-code", map[string]string{"email": "redis-down@multica.ai"}},
-		{"/auth/verify-code", map[string]string{"email": "redis-down@multica.ai", "code": "123456"}},
+		{"/auth/signup/send-code", map[string]string{"email": "redis-down@multica.ai"}},
+		{"/auth/signup", map[string]string{"email": "redis-down@multica.ai", "code": "123456", "password": "correct horse battery staple"}},
+		{"/auth/password-reset/send-code", map[string]string{"email": "redis-down@multica.ai"}},
+		{"/auth/login", map[string]string{"email": "redis-down@multica.ai", "password": "correct horse battery staple"}},
 	} {
 		t.Run(tc.path, func(t *testing.T) {
 			body, _ := json.Marshal(tc.payload)

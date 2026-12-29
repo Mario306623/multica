@@ -18,6 +18,22 @@ INSERT INTO "user" (name, email, avatar_url)
 VALUES ($1, $2, $3)
 RETURNING *;
 
+-- name: CreateUserWithPassword :one
+-- The password signup path. password_hash is the encoded digest from
+-- auth.HashPassword; CreateUser stays passwordless for Google sign-in.
+INSERT INTO "user" (name, email, avatar_url, password_hash)
+VALUES ($1, $2, $3, $4)
+RETURNING *;
+
+-- name: SetUserPassword :one
+-- Password reset for an account that already exists, including accounts created
+-- before the column did and therefore carrying NULL.
+UPDATE "user" SET
+    password_hash = $2,
+    updated_at = now()
+WHERE id = $1
+RETURNING *;
+
 -- name: UpdateUser :one
 -- Patches the user-controlled profile fields. Each parameter follows
 -- COALESCE-on-NULL semantics so the handler can omit any field it

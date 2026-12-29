@@ -30,7 +30,7 @@ Budget the sum of primary and replica pool limits across every API pod against t
 
 ### Email (Required for Authentication)
 
-Multica supports two email backends. `SMTP_HOST` takes priority when set; otherwise `RESEND_API_KEY` is used. With neither configured, verification codes are printed to the server log — copy them from there to log in.
+Multica supports two email backends. `SMTP_HOST` takes priority when set; otherwise `RESEND_API_KEY` is used. With neither configured, verification codes are printed to the server log — copy them from there to finish signing up or to reset a password.
 
 #### Option A: Resend (recommended for cloud deployments)
 
@@ -55,7 +55,7 @@ Use this option when your deployment cannot reach the public internet or you alr
 
 STARTTLS is used automatically when advertised by the server. Port 465 (SMTPS / implicit TLS) is supported and auto-enables implicit TLS; set `SMTP_TLS=implicit` (aliases `smtps`, `ssl`) to force it on a non-standard port.
 
-> **Note:** If neither Resend nor SMTP is configured, generated verification codes are printed to backend logs — copy them from there to log in. A fixed local testing code (e.g. `888888`) is **opt-in only**: set `MULTICA_DEV_VERIFICATION_CODE=888888` in `.env` and explicitly set `APP_ENV` to one of `development`, `dev`, `local`, or `test`. Any other `APP_ENV` value (including empty, `production`, `prod`, or `staging`) is treated as production and ignores the shortcut. **Never enable a fixed code on a publicly reachable instance.**
+> **Note:** If neither Resend nor SMTP is configured, generated verification codes are printed to backend logs — copy them from there to finish signing up or to reset a password. There is no fixed sign-in credential: every account signs in with its own password, and an email service is the only way to recover a forgotten one.
 
 ### Google OAuth (Optional)
 
@@ -121,7 +121,7 @@ ACCESS_ALLOWED_EMAILS=*@example.com,contractor@partner.com
 ```
 
 - Empty (the default) → no restriction.
-- Otherwise, sign-in (verification code and Google) is refused for any other email, and every authenticated API request from any other account returns 403 with code `access_not_allowed`. This covers browser sessions, personal access tokens, daemon tokens, and agent task tokens. A browser that is already signed in is signed out and told the account is not allowed.
+- Otherwise, sign-in (password and Google) is refused for any other email, and every authenticated API request from any other account returns 403 with code `access_not_allowed`. This covers browser sessions, personal access tokens, daemon tokens, and agent task tokens. A browser that is already signed in is signed out and told the account is not allowed.
 - Bound IM channel messages and Slack slash commands from excluded accounts are refused before creating chats, issues, or agent runs. Queued tasks originated by an excluded account are failed when a daemon picks them up, before they start.
 - WebSocket connections are refused too: a handshake authenticated by the session cookie gets 403, and a client that authenticates in its first message gets an error message and the connection is closed.
 - Unlike `ALLOWED_EMAILS` / `ALLOWED_EMAIL_DOMAINS`, it applies to existing accounts too, and an invitation does not bypass it. Removing someone from the list cuts off their API access after a restart. File-download cookies (CloudFront signed cookies, when configured) that were already issued stay valid until they expire.

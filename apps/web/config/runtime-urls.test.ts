@@ -224,7 +224,7 @@ describe("runtimeRewriteDestination", () => {
   it("keeps same-origin fallback when no runtime upstreams are configured", () => {
     expect(runtimeRewriteDestination("/api/config", {})).toBeUndefined();
     expect(runtimeRewriteDestination("/v1/context", {})).toBeUndefined();
-    expect(runtimeRewriteDestination("/auth/send-code", {})).toBeUndefined();
+    expect(runtimeRewriteDestination("/auth/login", {})).toBeUndefined();
     expect(
       runtimeRewriteDestination("/uploads/workspaces/a.png", {}),
     ).toBeUndefined();
@@ -260,10 +260,10 @@ describe("runtimeRewriteDestination", () => {
       }),
     ).toBe("http://backend:8080/v1/issues/MUL-6581");
     expect(
-      runtimeRewriteDestination("/auth/send-code", {
+      runtimeRewriteDestination("/auth/login", {
         REMOTE_API_URL: "http://backend:8080",
       }),
-    ).toBe("http://backend:8080/auth/send-code");
+    ).toBe("http://backend:8080/auth/login");
     expect(
       runtimeRewriteDestination("/api/avatars/signature/a.png", {
         REMOTE_API_URL: "http://backend:8080",

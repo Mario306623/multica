@@ -46,14 +46,14 @@ import (
 type Field string
 
 const (
-	FieldAgentCustomEnv                Field = "agent.custom_env"
-	FieldAgentCustomArgs               Field = "agent.custom_args"
-	FieldAgentMcpConfig                Field = "agent.mcp_config"
-	FieldWorkspaceMcpServerConfig      Field = "workspace_mcp_server.config"
-	FieldWorkspaceCredentialValue      Field = "workspace_credential.value"
-	FieldWorkspaceRepoCredentialValue  Field = "workspace_repo_credential.value"
-	FieldJenkinsConnectionToken        Field = "workspace_jenkins_connection.token"
-	FieldTaskRuntimeMcpOverlay         Field = "agent_task_queue.runtime_mcp_overlay"
+	FieldAgentCustomEnv               Field = "agent.custom_env"
+	FieldAgentCustomArgs              Field = "agent.custom_args"
+	FieldAgentMcpConfig               Field = "agent.mcp_config"
+	FieldWorkspaceMcpServerConfig     Field = "workspace_mcp_server.config"
+	FieldWorkspaceCredentialValue     Field = "workspace_credential.value"
+	FieldWorkspaceRepoCredentialValue Field = "workspace_repo_credential.value"
+	FieldJenkinsConnectionToken       Field = "workspace_jenkins_connection.token"
+	FieldTaskRuntimeMcpOverlay        Field = "agent_task_queue.runtime_mcp_overlay"
 )
 
 // envelopePrefix marks a JSONB string that holds a sealed value.

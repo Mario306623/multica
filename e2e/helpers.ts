@@ -29,8 +29,8 @@ export async function reloadAppPage(page: Page) {
 
 /**
  * Log in as the default E2E user and ensure the workspace exists first.
- * Authenticates via API (send-code → DB read → verify-code), then injects
- * the token into localStorage so the browser session is authenticated.
+ * Authenticates via API (send-code → DB read → redeem with a password), then
+ * injects the token into localStorage so the browser session is authenticated.
  *
  * Returns the E2E workspace slug so callers can build workspace-scoped URLs.
  */

@@ -17,6 +17,14 @@ const VerificationCodeSecretEnv = "MULTICA_VERIFICATION_CODE_SECRET"
 
 const verificationCodeHKDFInfo = "multica:verification-code-hmac:v1"
 
+// What a verification code may be redeemed for. Both the issue and the consume
+// queries filter on the purpose, so a code minted for one flow cannot verify in
+// the other — a signup code must not reset a password, and vice versa.
+const (
+	VerificationPurposeSignup        = "signup"
+	VerificationPurposePasswordReset = "password_reset"
+)
+
 func verificationCodeHMACKey() []byte {
 	var root []byte
 	if dedicated := strings.TrimSpace(os.Getenv(VerificationCodeSecretEnv)); dedicated != "" {

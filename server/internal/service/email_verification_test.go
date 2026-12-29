@@ -6,6 +6,8 @@ import (
 	"os"
 	"strings"
 	"testing"
+
+	"github.com/multica-ai/multica/server/internal/auth"
 )
 
 func captureStdout(t *testing.T, fn func()) string {
@@ -43,7 +45,7 @@ func TestSendVerificationCodePreservesSelfHostLogFallback(t *testing.T) {
 
 			var sendErr error
 			out := captureStdout(t, func() {
-				sendErr = svc.SendVerificationCode("user@example.com", code)
+				sendErr = svc.SendVerificationCode("user@example.com", code, auth.VerificationPurposeSignup)
 			})
 			if sendErr != nil {
 				t.Fatalf("SendVerificationCode(APP_ENV=%q) = %v, want nil", appEnv, sendErr)
@@ -70,7 +72,7 @@ func TestSendVerificationCodeNeverLogsCodeWhenSMTPConfigured(t *testing.T) {
 
 	var sendErr error
 	out := captureStdout(t, func() {
-		sendErr = svc.SendVerificationCode("user@example.com", secretCode)
+		sendErr = svc.SendVerificationCode("user@example.com", secretCode, auth.VerificationPurposePasswordReset)
 	})
 	if sendErr == nil {
 		t.Fatal("expected dial error against closed SMTP port")

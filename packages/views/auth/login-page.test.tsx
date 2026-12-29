@@ -27,16 +27,21 @@ function renderWithI18n(ui: ReactElement) {
 // Hoisted mocks
 // ---------------------------------------------------------------------------
 
-const mockSendCode = vi.hoisted(() => vi.fn());
-const mockVerifyCode = vi.hoisted(() => vi.fn());
+const mockSendSignupCode = vi.hoisted(() => vi.fn());
+const mockSendPasswordResetCode = vi.hoisted(() => vi.fn());
+const mockSignup = vi.hoisted(() => vi.fn());
+const mockLogin = vi.hoisted(() => vi.fn());
+const mockResetPassword = vi.hoisted(() => vi.fn());
 const mockApiListWorkspaces = vi.hoisted(() => vi.fn());
-const mockApiVerifyCode = vi.hoisted(() => vi.fn());
+const mockApiLogin = vi.hoisted(() => vi.fn());
 const mockApiSetToken = vi.hoisted(() => vi.fn());
 const mockApiGetMe = vi.hoisted(() => vi.fn());
 const mockApiIssueCliToken = vi.hoisted(() => vi.fn());
 const mockSetQueryData = vi.hoisted(() => vi.fn());
 // Mutable slice of auth state the component subscribes to.
 const mockAuthState = vi.hoisted(() => ({ expired: false, accessNotAllowed: false }));
+
+const PASSWORD = "hunter2hunter2";
 
 vi.mock("@tanstack/react-query", async () => {
   const actual = await vi.importActual<typeof import("@tanstack/react-query")>(
@@ -50,8 +55,11 @@ vi.mock("@multica/core/auth", () => ({
     // Zustand hook form — component may call useAuthStore(selector)
     (selector?: (s: unknown) => unknown) => {
       const state = {
-        sendCode: mockSendCode,
-        verifyCode: mockVerifyCode,
+        sendSignupCode: mockSendSignupCode,
+        sendPasswordResetCode: mockSendPasswordResetCode,
+        signup: mockSignup,
+        login: mockLogin,
+        resetPassword: mockResetPassword,
         expired: mockAuthState.expired,
         accessNotAllowed: mockAuthState.accessNotAllowed,
       };
@@ -59,8 +67,11 @@ vi.mock("@multica/core/auth", () => ({
     },
     {
       getState: () => ({
-        sendCode: mockSendCode,
-        verifyCode: mockVerifyCode,
+        sendSignupCode: mockSendSignupCode,
+        sendPasswordResetCode: mockSendPasswordResetCode,
+        signup: mockSignup,
+        login: mockLogin,
+        resetPassword: mockResetPassword,
       }),
     },
   ),
@@ -69,7 +80,7 @@ vi.mock("@multica/core/auth", () => ({
 vi.mock("@multica/core/api", () => ({
   api: {
     listWorkspaces: mockApiListWorkspaces,
-    verifyCode: mockApiVerifyCode,
+    login: mockApiLogin,
     setToken: mockApiSetToken,
     getMe: mockApiGetMe,
     issueCliToken: mockApiIssueCliToken,
@@ -92,6 +103,16 @@ import { consumeGoogleOAuthState } from "./google-oauth-state";
 function getOTPInput() {
   // input-otp renders a single hidden <input> that holds the OTP value
   return screen.getByRole("textbox", { hidden: true });
+}
+
+/** Sign-in form filled in and ready to submit. */
+async function fillSignIn(
+  user: ReturnType<typeof userEvent.setup>,
+  email = "test@example.com",
+  password = PASSWORD,
+) {
+  await user.type(screen.getByLabelText("Email"), email);
+  await user.type(screen.getByLabelText("Password"), password);
 }
 
 // ---------------------------------------------------------------------------
@@ -122,7 +143,7 @@ describe("LoginPage", () => {
   });
 
   // -------------------------------------------------------------------------
-  // Email step rendering
+  // Sign-in step rendering
   // -------------------------------------------------------------------------
 
   it("says the session expired when that is why the user is here", () => {
@@ -146,166 +167,71 @@ describe("LoginPage", () => {
     expect(screen.queryByText(/your session expired/i)).not.toBeInTheDocument();
   });
 
-  it("renders email form with 'Sign in to Multica' title", () => {
+  it("renders email and password form with 'Sign in to Multica' title", () => {
     renderWithI18n(<LoginPage onSuccess={onSuccess} />);
     expect(
       screen.getByText(/sign in to multica/i),
     ).toBeInTheDocument();
     expect(
-      screen.getByText(/enter your email to get a sign-in code/i),
+      screen.getByText(/enter your email and password/i),
     ).toBeInTheDocument();
-    expect(screen.getByLabelText(/email/i)).toBeInTheDocument();
+    expect(screen.getByLabelText("Email")).toBeInTheDocument();
+    expect(screen.getByLabelText("Password")).toBeInTheDocument();
     expect(
-      screen.getByRole("button", { name: /continue/i }),
+      screen.getByRole("button", { name: /^sign in$/i }),
     ).toBeInTheDocument();
   });
 
-  // -------------------------------------------------------------------------
-  // Email validation
-  // -------------------------------------------------------------------------
-
-  it("shows error when submitting with empty email", async () => {
+  it("offers registration and password reset from the sign-in step", () => {
     renderWithI18n(<LoginPage onSuccess={onSuccess} />);
+    expect(screen.getByRole("button", { name: /create an account/i })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /forgot password/i })).toBeInTheDocument();
+  });
 
-    // The Continue button is disabled when email is empty, so we submit the
-    // form programmatically the same way the component does — via form submit.
-    // Since the button is disabled, we directly call handleSendCode's logic
-    // by removing the required attr and submitting.
-    const emailInput = screen.getByLabelText(/email/i);
-    // The input has required + the button is disabled, so we need to type
-    // a space then clear to trigger the empty-email error path.
-    // Actually, the component guards `if (!email)` in handleSendCode.
-    // But the button is disabled when `!email`. Let's verify:
-    const button = screen.getByRole("button", { name: /continue/i });
-    expect(button).toBeDisabled();
-
-    // Type an email to enable button, then clear it — button becomes disabled again
+  it("keeps the sign-in button disabled until both fields are filled", async () => {
+    renderWithI18n(<LoginPage onSuccess={onSuccess} />);
+    const button = screen.getByRole("button", { name: /^sign in$/i });
     const user = userEvent.setup();
-    await user.type(emailInput, "a");
+
+    expect(button).toBeDisabled();
+    await user.type(screen.getByLabelText("Email"), "test@example.com");
+    expect(button).toBeDisabled();
+    await user.type(screen.getByLabelText("Password"), PASSWORD);
     expect(button).not.toBeDisabled();
-    await user.clear(emailInput);
-    expect(button).toBeDisabled();
+  });
+
+  it("toggles password visibility", async () => {
+    renderWithI18n(<LoginPage onSuccess={onSuccess} />);
+    const user = userEvent.setup();
+    const password = screen.getByLabelText("Password");
+    expect(password).toHaveAttribute("type", "password");
+
+    await user.click(screen.getByRole("button", { name: /show password/i }));
+    expect(password).toHaveAttribute("type", "text");
+
+    await user.click(screen.getByRole("button", { name: /hide password/i }));
+    expect(password).toHaveAttribute("type", "password");
   });
 
   // -------------------------------------------------------------------------
-  // sendCode flow
+  // Password sign-in
   // -------------------------------------------------------------------------
 
-  it("calls sendCode on form submit with email", async () => {
-    mockSendCode.mockResolvedValueOnce(undefined);
-    renderWithI18n(<LoginPage onSuccess={onSuccess} />);
-
-    const user = userEvent.setup();
-    await user.type(screen.getByLabelText(/email/i), "test@example.com");
-    await user.click(screen.getByRole("button", { name: /continue/i }));
-
-    expect(mockSendCode).toHaveBeenCalledWith("test@example.com");
-  });
-
-  it("shows 'Sending code...' while submitting", async () => {
-    // Never resolve so loading stays true
-    mockSendCode.mockReturnValueOnce(new Promise(() => {}));
-    renderWithI18n(<LoginPage onSuccess={onSuccess} />);
-
-    const user = userEvent.setup();
-    await user.type(screen.getByLabelText(/email/i), "test@example.com");
-    await user.click(screen.getByRole("button", { name: /continue/i }));
-
-    expect(screen.getByText(/sending code/i)).toBeInTheDocument();
-  });
-
-  it("transitions to code step after successful sendCode", async () => {
-    mockSendCode.mockResolvedValueOnce(undefined);
-    renderWithI18n(<LoginPage onSuccess={onSuccess} />);
-
-    const user = userEvent.setup();
-    await user.type(screen.getByLabelText(/email/i), "test@example.com");
-    await user.click(screen.getByRole("button", { name: /continue/i }));
-
-    await waitFor(() => {
-      expect(
-        screen.getByText(/check your email/i),
-      ).toBeInTheDocument();
-    });
-    expect(screen.getByText(/test@example.com/)).toBeInTheDocument();
-  });
-
-  it("autofocuses the OTP input when the code step opens", async () => {
-    mockSendCode.mockResolvedValueOnce(undefined);
-    renderWithI18n(<LoginPage onSuccess={onSuccess} />);
-
-    const user = userEvent.setup();
-    await user.type(screen.getByLabelText(/email/i), "test@example.com");
-    await user.click(screen.getByRole("button", { name: /continue/i }));
-
-    await waitFor(() => {
-      expect(screen.getByText(/check your email/i)).toBeInTheDocument();
-    });
-
-    // The OTP field should be focused on mount so the user can type the code
-    // without clicking it first — important when repeatedly switching accounts.
-    expect(getOTPInput()).toHaveFocus();
-  });
-
-  it("shows error when sendCode fails", async () => {
-    mockSendCode.mockRejectedValueOnce(new Error("Rate limited"));
-    renderWithI18n(<LoginPage onSuccess={onSuccess} />);
-
-    const user = userEvent.setup();
-    await user.type(screen.getByLabelText(/email/i), "test@example.com");
-    await user.click(screen.getByRole("button", { name: /continue/i }));
-
-    await waitFor(() => {
-      expect(screen.getByText("Rate limited")).toBeInTheDocument();
-    });
-  });
-
-  it("shows generic error when sendCode throws non-Error", async () => {
-    mockSendCode.mockRejectedValueOnce("boom");
-    renderWithI18n(<LoginPage onSuccess={onSuccess} />);
-
-    const user = userEvent.setup();
-    await user.type(screen.getByLabelText(/email/i), "test@example.com");
-    await user.click(screen.getByRole("button", { name: /continue/i }));
-
-    await waitFor(() => {
-      expect(
-        screen.getByText(/failed to send code/i),
-      ).toBeInTheDocument();
-    });
-  });
-
-  // -------------------------------------------------------------------------
-  // Code verification
-  // -------------------------------------------------------------------------
-
-  it("calls verifyCode, seeds workspace list cache, then onSuccess", async () => {
-    mockSendCode.mockResolvedValueOnce(undefined);
-    mockVerifyCode.mockResolvedValueOnce(undefined);
+  it("calls login, seeds workspace list cache, then onSuccess", async () => {
+    mockLogin.mockResolvedValueOnce(undefined);
     mockApiListWorkspaces.mockResolvedValueOnce([{ id: "ws-1" }]);
 
     renderWithI18n(<LoginPage onSuccess={onSuccess} />);
 
     const user = userEvent.setup();
-    // Step 1: email
-    await user.type(screen.getByLabelText(/email/i), "test@example.com");
-    await user.click(screen.getByRole("button", { name: /continue/i }));
-
-    // Step 2: code
-    await waitFor(() => {
-      expect(
-        screen.getByText(/check your email/i),
-      ).toBeInTheDocument();
-    });
-
-    const otpInput = getOTPInput();
-    await user.type(otpInput, "123456");
+    await fillSignIn(user);
+    await user.click(screen.getByRole("button", { name: /^sign in$/i }));
 
     await waitFor(() => {
-      expect(mockVerifyCode).toHaveBeenCalledWith(
-        "test@example.com",
-        "123456",
-      );
+      expect(mockLogin).toHaveBeenCalledWith({
+        email: "test@example.com",
+        password: PASSWORD,
+      });
       expect(mockApiListWorkspaces).toHaveBeenCalled();
       // The workspace list is seeded into React Query so onSuccess can read
       // it synchronously to compute a destination URL.
@@ -317,24 +243,167 @@ describe("LoginPage", () => {
     });
   });
 
-  it("shows error on invalid code", async () => {
-    mockSendCode.mockResolvedValueOnce(undefined);
-    mockVerifyCode.mockRejectedValueOnce(new Error("Invalid code"));
+  it("shows 'Signing in...' while submitting", async () => {
+    // Never resolve so loading stays true
+    mockLogin.mockReturnValueOnce(new Promise(() => {}));
+    renderWithI18n(<LoginPage onSuccess={onSuccess} />);
+
+    const user = userEvent.setup();
+    await fillSignIn(user);
+    await user.click(screen.getByRole("button", { name: /^sign in$/i }));
+
+    expect(screen.getByText(/signing in/i)).toBeInTheDocument();
+  });
+
+  it("shows the server's message when sign-in fails", async () => {
+    mockLogin.mockRejectedValueOnce(new Error("invalid email or password"));
+    renderWithI18n(<LoginPage onSuccess={onSuccess} />);
+
+    const user = userEvent.setup();
+    await fillSignIn(user);
+    await user.click(screen.getByRole("button", { name: /^sign in$/i }));
+
+    await waitFor(() => {
+      expect(screen.getByText("invalid email or password")).toBeInTheDocument();
+    });
+    expect(onSuccess).not.toHaveBeenCalled();
+  });
+
+  it("shows generic error when login throws non-Error", async () => {
+    mockLogin.mockRejectedValueOnce("boom");
+    renderWithI18n(<LoginPage onSuccess={onSuccess} />);
+
+    const user = userEvent.setup();
+    await fillSignIn(user);
+    await user.click(screen.getByRole("button", { name: /^sign in$/i }));
+
+    await waitFor(() => {
+      expect(screen.getByText(/sign-in failed/i)).toBeInTheDocument();
+    });
+  });
+
+  // -------------------------------------------------------------------------
+  // Registration
+  // -------------------------------------------------------------------------
+
+  it("registers with an emailed code and a password, then signs in", async () => {
+    mockSendSignupCode.mockResolvedValueOnce(undefined);
+    mockSignup.mockResolvedValueOnce(undefined);
+    mockApiListWorkspaces.mockResolvedValueOnce([{ id: "ws-1" }]);
 
     renderWithI18n(<LoginPage onSuccess={onSuccess} />);
 
     const user = userEvent.setup();
-    await user.type(screen.getByLabelText(/email/i), "test@example.com");
+    await user.click(screen.getByRole("button", { name: /create an account/i }));
+    await user.type(screen.getByLabelText("Email"), "new@example.com");
+    await user.click(screen.getByRole("button", { name: /continue/i }));
+
+    await waitFor(() => {
+      expect(mockSendSignupCode).toHaveBeenCalledWith("new@example.com");
+      expect(screen.getByText(/confirm your email/i)).toBeInTheDocument();
+    });
+
+    await user.type(getOTPInput(), "123456");
+    await user.type(screen.getByLabelText("Password"), PASSWORD);
+    await user.click(screen.getByRole("button", { name: /^create account$/i }));
+
+    await waitFor(() => {
+      expect(mockSignup).toHaveBeenCalledWith({
+        email: "new@example.com",
+        code: "123456",
+        password: PASSWORD,
+      });
+      expect(onSuccess).toHaveBeenCalled();
+    });
+  });
+
+  it("autofocuses the OTP input when the code step opens", async () => {
+    mockSendSignupCode.mockResolvedValueOnce(undefined);
+    renderWithI18n(<LoginPage onSuccess={onSuccess} />);
+
+    const user = userEvent.setup();
+    await user.click(screen.getByRole("button", { name: /create an account/i }));
+    await user.type(screen.getByLabelText("Email"), "new@example.com");
+    await user.click(screen.getByRole("button", { name: /continue/i }));
+
+    await waitFor(() => {
+      expect(screen.getByText(/confirm your email/i)).toBeInTheDocument();
+    });
+
+    // The OTP field should be focused on mount so the user can type the code
+    // without clicking it first — important when repeatedly switching accounts.
+    expect(getOTPInput()).toHaveFocus();
+  });
+
+  it("shows error when sending the signup code fails", async () => {
+    mockSendSignupCode.mockRejectedValueOnce(new Error("Rate limited"));
+    renderWithI18n(<LoginPage onSuccess={onSuccess} />);
+
+    const user = userEvent.setup();
+    await user.click(screen.getByRole("button", { name: /create an account/i }));
+    await user.type(screen.getByLabelText("Email"), "new@example.com");
+    await user.click(screen.getByRole("button", { name: /continue/i }));
+
+    await waitFor(() => {
+      expect(screen.getByText("Rate limited")).toBeInTheDocument();
+    });
+  });
+
+  it("shows generic error when sending the signup code throws non-Error", async () => {
+    mockSendSignupCode.mockRejectedValueOnce("boom");
+    renderWithI18n(<LoginPage onSuccess={onSuccess} />);
+
+    const user = userEvent.setup();
+    await user.click(screen.getByRole("button", { name: /create an account/i }));
+    await user.type(screen.getByLabelText("Email"), "new@example.com");
     await user.click(screen.getByRole("button", { name: /continue/i }));
 
     await waitFor(() => {
       expect(
-        screen.getByText(/check your email/i),
+        screen.getByText(/failed to send code/i),
       ).toBeInTheDocument();
     });
+  });
 
-    const otpInput = getOTPInput();
-    await user.type(otpInput, "000000");
+  it("rejects a short password without spending a code attempt", async () => {
+    mockSendSignupCode.mockResolvedValueOnce(undefined);
+    renderWithI18n(<LoginPage onSuccess={onSuccess} />);
+
+    const user = userEvent.setup();
+    await user.click(screen.getByRole("button", { name: /create an account/i }));
+    await user.type(screen.getByLabelText("Email"), "new@example.com");
+    await user.click(screen.getByRole("button", { name: /continue/i }));
+
+    await waitFor(() => {
+      expect(screen.getByText(/confirm your email/i)).toBeInTheDocument();
+    });
+
+    await user.type(getOTPInput(), "123456");
+    await user.type(screen.getByLabelText("Password"), "short");
+    await user.click(screen.getByRole("button", { name: /^create account$/i }));
+
+    expect(await screen.findByText(/use at least 8 characters/i)).toBeInTheDocument();
+    expect(mockSignup).not.toHaveBeenCalled();
+  });
+
+  it("shows error on invalid code", async () => {
+    mockSendSignupCode.mockResolvedValueOnce(undefined);
+    mockSignup.mockRejectedValueOnce(new Error("Invalid code"));
+
+    renderWithI18n(<LoginPage onSuccess={onSuccess} />);
+
+    const user = userEvent.setup();
+    await user.click(screen.getByRole("button", { name: /create an account/i }));
+    await user.type(screen.getByLabelText("Email"), "new@example.com");
+    await user.click(screen.getByRole("button", { name: /continue/i }));
+
+    await waitFor(() => {
+      expect(screen.getByText(/confirm your email/i)).toBeInTheDocument();
+    });
+
+    await user.type(getOTPInput(), "000000");
+    await user.type(screen.getByLabelText("Password"), PASSWORD);
+    await user.click(screen.getByRole("button", { name: /^create account$/i }));
 
     await waitFor(() => {
       expect(screen.getByText("Invalid code")).toBeInTheDocument();
@@ -343,21 +412,82 @@ describe("LoginPage", () => {
   });
 
   // -------------------------------------------------------------------------
+  // Password reset
+  // -------------------------------------------------------------------------
+
+  it("resets the password with an emailed code and signs in", async () => {
+    mockSendPasswordResetCode.mockResolvedValueOnce(undefined);
+    mockResetPassword.mockResolvedValueOnce(undefined);
+    mockApiListWorkspaces.mockResolvedValueOnce([{ id: "ws-1" }]);
+
+    renderWithI18n(<LoginPage onSuccess={onSuccess} />);
+
+    const user = userEvent.setup();
+    await user.click(screen.getByRole("button", { name: /forgot password/i }));
+    await user.type(screen.getByLabelText("Email"), "known@example.com");
+    await user.click(screen.getByRole("button", { name: /send code/i }));
+
+    await waitFor(() => {
+      expect(mockSendPasswordResetCode).toHaveBeenCalledWith("known@example.com");
+      expect(screen.getByText(/set a new password/i)).toBeInTheDocument();
+    });
+
+    await user.type(getOTPInput(), "654321");
+    await user.type(screen.getByLabelText("New password"), PASSWORD);
+    await user.click(screen.getByRole("button", { name: /^reset password$/i }));
+
+    await waitFor(() => {
+      expect(mockResetPassword).toHaveBeenCalledWith({
+        email: "known@example.com",
+        code: "654321",
+        password: PASSWORD,
+      });
+      expect(onSuccess).toHaveBeenCalled();
+    });
+  });
+
+  it("never calls signup from the reset flow", async () => {
+    mockSendPasswordResetCode.mockResolvedValueOnce(undefined);
+    mockResetPassword.mockResolvedValueOnce(undefined);
+    mockApiListWorkspaces.mockResolvedValueOnce([]);
+
+    renderWithI18n(<LoginPage onSuccess={onSuccess} />);
+
+    const user = userEvent.setup();
+    await user.click(screen.getByRole("button", { name: /forgot password/i }));
+    await user.type(screen.getByLabelText("Email"), "known@example.com");
+    await user.click(screen.getByRole("button", { name: /send code/i }));
+
+    await waitFor(() => {
+      expect(screen.getByText(/set a new password/i)).toBeInTheDocument();
+    });
+
+    await user.type(getOTPInput(), "654321");
+    await user.type(screen.getByLabelText("New password"), PASSWORD);
+    await user.click(screen.getByRole("button", { name: /^reset password$/i }));
+
+    await waitFor(() => {
+      expect(mockResetPassword).toHaveBeenCalled();
+    });
+    expect(mockSendSignupCode).not.toHaveBeenCalled();
+    expect(mockSignup).not.toHaveBeenCalled();
+  });
+
+  // -------------------------------------------------------------------------
   // Resend code with cooldown
   // -------------------------------------------------------------------------
 
   it("disables resend button during cooldown", async () => {
-    mockSendCode.mockResolvedValue(undefined);
+    mockSendSignupCode.mockResolvedValue(undefined);
     renderWithI18n(<LoginPage onSuccess={onSuccess} />);
 
     const user = userEvent.setup();
-    await user.type(screen.getByLabelText(/email/i), "test@example.com");
+    await user.click(screen.getByRole("button", { name: /create an account/i }));
+    await user.type(screen.getByLabelText("Email"), "new@example.com");
     await user.click(screen.getByRole("button", { name: /continue/i }));
 
     await waitFor(() => {
-      expect(
-        screen.getByText(/check your email/i),
-      ).toBeInTheDocument();
+      expect(screen.getByText(/confirm your email/i)).toBeInTheDocument();
     });
 
     // After transitioning to code step, cooldown is 60s
@@ -365,20 +495,21 @@ describe("LoginPage", () => {
     expect(resendBtn).toBeDisabled();
   });
 
-  it("calls sendCode again when resend is clicked after cooldown", async () => {
-    mockSendCode.mockResolvedValue(undefined);
+  it("sends the signup code again when resend is clicked after cooldown", async () => {
+    mockSendSignupCode.mockResolvedValue(undefined);
     renderWithI18n(<LoginPage onSuccess={onSuccess} />);
 
     const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
-    await user.type(screen.getByLabelText(/email/i), "test@example.com");
+    await user.click(screen.getByRole("button", { name: /create an account/i }));
+    await user.type(screen.getByLabelText("Email"), "new@example.com");
     await user.click(screen.getByRole("button", { name: /continue/i }));
 
     await waitFor(() => {
-      expect(screen.getByText(/check your email/i)).toBeInTheDocument();
+      expect(screen.getByText(/confirm your email/i)).toBeInTheDocument();
     });
 
-    // sendCode was called once for the initial send
-    expect(mockSendCode).toHaveBeenCalledTimes(1);
+    // The code was sent once for the initial send
+    expect(mockSendSignupCode).toHaveBeenCalledTimes(1);
 
     // Advance past the 60s cooldown one second at a time so React can
     // process each setCooldown state update between ticks.
@@ -396,7 +527,43 @@ describe("LoginPage", () => {
     expect(resendBtn).not.toBeDisabled();
 
     await user.click(resendBtn);
-    expect(mockSendCode).toHaveBeenCalledTimes(2);
+    expect(mockSendSignupCode).toHaveBeenCalledTimes(2);
+  });
+
+  // -------------------------------------------------------------------------
+  // Back navigation
+  // -------------------------------------------------------------------------
+
+  it("back button on the code step returns to the email step", async () => {
+    mockSendSignupCode.mockResolvedValueOnce(undefined);
+    renderWithI18n(<LoginPage onSuccess={onSuccess} />);
+
+    const user = userEvent.setup();
+    await user.click(screen.getByRole("button", { name: /create an account/i }));
+    await user.type(screen.getByLabelText("Email"), "new@example.com");
+    await user.click(screen.getByRole("button", { name: /continue/i }));
+
+    await waitFor(() => {
+      expect(screen.getByText(/confirm your email/i)).toBeInTheDocument();
+    });
+
+    await user.click(screen.getByRole("button", { name: /back/i }));
+
+    expect(
+      screen.getByText(/create your account/i),
+    ).toBeInTheDocument();
+  });
+
+  it("back button on the email step returns to sign in", async () => {
+    renderWithI18n(<LoginPage onSuccess={onSuccess} />);
+
+    const user = userEvent.setup();
+    await user.click(screen.getByRole("button", { name: /create an account/i }));
+    await user.click(screen.getByRole("button", { name: /back/i }));
+
+    expect(
+      screen.getByText(/sign in to multica/i),
+    ).toBeInTheDocument();
   });
 
   // -------------------------------------------------------------------------
@@ -502,7 +669,7 @@ describe("LoginPage", () => {
     // The cookie probe 401s, and a 401 ends the session — which wipes the very
     // key the localStorage fallback is about to look for. The component has to
     // have read it before probing, or token-mode users can never authorize a
-    // CLI (they land on the email step instead).
+    // CLI (they land on the sign-in step instead).
     mockApiGetMe
       .mockImplementationOnce(() => {
         localStorage.removeItem("multica_token");
@@ -549,9 +716,7 @@ describe("LoginPage", () => {
     );
 
     await waitFor(() => {
-      expect(
-        screen.getByText(/authorize cli/i),
-      ).toBeInTheDocument();
+      expect(screen.getByText(/authorize cli/i)).toBeInTheDocument();
     });
 
     const user = userEvent.setup();
@@ -563,7 +728,7 @@ describe("LoginPage", () => {
     );
   });
 
-  it("'Use a different account' returns to email step", async () => {
+  it("'Use a different account' returns to sign-in step", async () => {
     localStorage.setItem("multica_token", "existing-jwt");
     // Cookie attempt fails, localStorage fallback succeeds
     mockApiGetMe
@@ -657,12 +822,11 @@ describe("LoginPage", () => {
   });
 
   // -------------------------------------------------------------------------
-  // CLI callback — code verification requires explicit confirmation
+  // CLI callback — fresh sign-in requires explicit confirmation
   // -------------------------------------------------------------------------
 
-  it("CLI code verification shows confirmation with target host before redirecting", async () => {
-    mockSendCode.mockResolvedValueOnce(undefined);
-    mockApiVerifyCode.mockResolvedValueOnce({
+  it("CLI password sign-in shows confirmation with target host before redirecting", async () => {
+    mockApiLogin.mockResolvedValueOnce({
       token: "new-jwt-token",
       user: { id: "u-cli", email: "cli@example.com", name: "CLI User" },
     });
@@ -677,23 +841,14 @@ describe("LoginPage", () => {
     );
 
     const user = userEvent.setup();
-    await user.type(screen.getByLabelText(/email/i), "cli@example.com");
-    await user.click(screen.getByRole("button", { name: /continue/i }));
+    await fillSignIn(user, "cli@example.com");
+    await user.click(screen.getByRole("button", { name: /^sign in$/i }));
 
     await waitFor(() => {
-      expect(
-        screen.getByText(/check your email/i),
-      ).toBeInTheDocument();
-    });
-
-    const otpInput = getOTPInput();
-    await user.type(otpInput, "654321");
-
-    await waitFor(() => {
-      expect(mockApiVerifyCode).toHaveBeenCalledWith(
-        "cli@example.com",
-        "654321",
-      );
+      expect(mockApiLogin).toHaveBeenCalledWith({
+        email: "cli@example.com",
+        password: PASSWORD,
+      });
       expect(screen.getByText(/authorize cli/i)).toBeInTheDocument();
     });
 
@@ -713,8 +868,8 @@ describe("LoginPage", () => {
       );
     });
 
-    // Normal verifyCode should NOT be called in CLI path
-    expect(mockVerifyCode).not.toHaveBeenCalled();
+    // The store must not adopt the session in the CLI path.
+    expect(mockLogin).not.toHaveBeenCalled();
     // onSuccess should NOT be called in CLI path — redirect handles it
     expect(onSuccess).not.toHaveBeenCalled();
   });
@@ -737,9 +892,8 @@ describe("LoginPage", () => {
   // onTokenObtained callback
   // -------------------------------------------------------------------------
 
-  it("calls onTokenObtained after successful verification", async () => {
-    mockSendCode.mockResolvedValueOnce(undefined);
-    mockVerifyCode.mockResolvedValueOnce(undefined);
+  it("calls onTokenObtained after successful sign-in", async () => {
+    mockLogin.mockResolvedValueOnce(undefined);
     mockApiListWorkspaces.mockResolvedValueOnce([{ id: "ws-1" }]);
     const onTokenObtained = vi.fn();
 
@@ -751,47 +905,13 @@ describe("LoginPage", () => {
     );
 
     const user = userEvent.setup();
-    await user.type(screen.getByLabelText(/email/i), "test@example.com");
-    await user.click(screen.getByRole("button", { name: /continue/i }));
-
-    await waitFor(() => {
-      expect(
-        screen.getByText(/check your email/i),
-      ).toBeInTheDocument();
-    });
-
-    const otpInput = getOTPInput();
-    await user.type(otpInput, "123456");
+    await fillSignIn(user);
+    await user.click(screen.getByRole("button", { name: /^sign in$/i }));
 
     await waitFor(() => {
       expect(onTokenObtained).toHaveBeenCalled();
       expect(onSuccess).toHaveBeenCalled();
     });
-  });
-
-  // -------------------------------------------------------------------------
-  // Back button on code step
-  // -------------------------------------------------------------------------
-
-  it("back button returns to email step", async () => {
-    mockSendCode.mockResolvedValueOnce(undefined);
-    renderWithI18n(<LoginPage onSuccess={onSuccess} />);
-
-    const user = userEvent.setup();
-    await user.type(screen.getByLabelText(/email/i), "test@example.com");
-    await user.click(screen.getByRole("button", { name: /continue/i }));
-
-    await waitFor(() => {
-      expect(
-        screen.getByText(/check your email/i),
-      ).toBeInTheDocument();
-    });
-
-    await user.click(screen.getByRole("button", { name: /back/i }));
-
-    expect(
-      screen.getByText(/sign in to multica/i),
-    ).toBeInTheDocument();
   });
 
 });

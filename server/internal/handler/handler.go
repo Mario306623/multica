@@ -307,6 +307,10 @@ type Handler struct {
 	// values select the production defaults (10 consecutive failures → 15m).
 	VerificationLockoutThreshold int
 	VerificationLockoutDuration  time.Duration
+	// Optional overrides for per-email password lockout policy. Zero values
+	// select the production defaults (10 consecutive failures → 15m).
+	PasswordLoginLockoutThreshold int
+	PasswordLoginLockoutDuration  time.Duration
 	// Lark integration. All three are nil when the Lark master key
 	// (MULTICA_LARK_SECRET_KEY) is unset; the corresponding HTTP
 	// handlers return 403 in that case so a misconfigured self-host

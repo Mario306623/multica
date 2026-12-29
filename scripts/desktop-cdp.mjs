@@ -7,10 +7,11 @@
 //   make env-exec ARGS="-- node scripts/desktop-cdp.mjs --record run.mp4 ./my-steps.mjs"
 //
 // Run it through `make env-exec`: that is where the CDP endpoint, renderer
-// port, backend port and dev verification code come from. A script argument is
-// an ES module whose default export receives { browser, context, page, env,
-// login, screencast, args }. The managed Desktop starts signed in; --login (or
-// the script's `login()`) restores that session after a step signed out.
+// port, backend port and the dev account's password come from. A script
+// argument is an ES module whose default export receives { browser, context,
+// page, env, login, screencast, args }. The managed Desktop starts signed in;
+// --login (or the script's `login()`) restores that session after a step
+// signed out.
 //
 // The helper only ever disconnects. The app belongs to the environment, and
 // `make down` / `make destroy` are what stop it.
@@ -22,6 +23,8 @@ import { dirname, join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 
 import { chromium } from "@playwright/test";
+
+import { devSignIn } from "./dev-signin.mjs";
 
 const USAGE = `Usage: node scripts/desktop-cdp.mjs [options] [script.mjs [script args...]]
 
@@ -141,7 +144,7 @@ async function tokenIsValid(apiUrl, token) {
 
 // `make up` signs the environment's CLI profile in with a personal access
 // token, the same one Desktop starts with. Reusing it avoids requesting a new
-// login code, which the backend rate-limits.
+// code, which the backend rate-limits.
 function profileToken(env) {
   if (!env.MULTICA_DEV_PROFILE) return null;
   const home = env.MULTICA_DEV_PROFILES_HOME || join(homedir(), ".multica", "profiles");
@@ -168,7 +171,6 @@ async function login(page, env, { timeoutMs }) {
   if (!env.PORT) fail("PORT is not set; run this through `make env-exec`.");
   const apiUrl = `http://localhost:${env.PORT}`;
   const email = env.MULTICA_DEV_EMAIL || "dev@localhost";
-  const code = env.MULTICA_DEV_VERIFICATION_CODE || "888888";
 
   const stored = await page.evaluate(() => localStorage.getItem("multica_token"));
   let token = null;
@@ -179,16 +181,14 @@ async function login(page, env, { timeoutMs }) {
     }
   }
   if (!token) {
+    const databaseUrl = env.DATABASE_URL;
+    if (!databaseUrl) fail("DATABASE_URL is not set; run this through `make env-exec`.");
+    const password = env.MULTICA_DEV_PASSWORD;
+    if (!password) fail("MULTICA_DEV_PASSWORD is not set; `make up` writes one into the env file.");
     try {
-      await request(apiUrl, "POST", "/auth/send-code", { body: { email } });
+      ({ token } = await devSignIn({ apiUrl, databaseUrl, email, password, env }));
     } catch (error) {
-      if (error.status !== 429) throw error;
-      fail(`${error.message}\nA login code was requested moments ago; wait a minute and retry.`);
-    }
-    try {
-      ({ token } = await request(apiUrl, "POST", "/auth/verify-code", { body: { email, code } }));
-    } catch (error) {
-      fail(`${error.message}\nDo not retry immediately: repeated verify attempts lock the code. Wait ~40s.`);
+      fail(`${error.message}\nSigning in requests and redeems a code, and the backend rate-limits both. Wait a minute and retry.`);
     }
   }
 

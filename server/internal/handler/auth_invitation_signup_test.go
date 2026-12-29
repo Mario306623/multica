@@ -55,7 +55,7 @@ func changeSignupInvitation(t *testing.T, id, state string) {
 	}
 }
 
-func TestSendCodeInvitationSignupGate(t *testing.T) {
+func TestSendSignupCodeInvitationSignupGate(t *testing.T) {
 	for _, state := range []string{"pending", "expired", "accepted", "declined", "revoked", "missing"} {
 		t.Run(state, func(t *testing.T) {
 			email := "invite-signup-" + state + "@example.com"
@@ -69,13 +69,13 @@ func TestSendCodeInvitationSignupGate(t *testing.T) {
 			if state == "pending" {
 				want = http.StatusOK
 			}
-			req := testutil.JSONRequest(http.MethodPost, "/auth/send-code", map[string]string{"email": " " + strings.ToUpper(email) + " "})
-			testutil.Call(t, h.SendCode, req).Want(want)
+			req := testutil.JSONRequest(http.MethodPost, "/auth/signup/send-code", map[string]string{"email": " " + strings.ToUpper(email) + " "})
+			testutil.Call(t, h.SendSignupCode, req).Want(want)
 		})
 	}
 }
 
-func TestVerifyCodeRechecksSignupInvitation(t *testing.T) {
+func TestSignupRechecksSignupInvitation(t *testing.T) {
 	for _, state := range []string{"pending", "expired", "revoked", "declined", "accepted"} {
 		t.Run(state, func(t *testing.T) {
 			email := "invite-recheck-" + state + "@example.com"
@@ -84,14 +84,16 @@ func TestVerifyCodeRechecksSignupInvitation(t *testing.T) {
 			dbfx.Cleanup(t, `DELETE FROM verification_code WHERE email = $1`, email)
 			dbfx.Cleanup(t, `DELETE FROM verification_code_lockout WHERE email = $1`, email)
 			h := restrictSignupHandler(t)
-			testutil.Call(t, h.SendCode, testutil.JSONRequest(http.MethodPost, "/auth/send-code", map[string]string{"email": email})).Want(http.StatusOK)
-			sentCode := lastSentVerificationCode(t, email)
+			testutil.Call(t, h.SendSignupCode, testutil.JSONRequest(http.MethodPost, "/auth/signup/send-code", map[string]string{"email": email})).Want(http.StatusOK)
+			sentCode := lastSentVerificationCode(t, email, auth.VerificationPurposeSignup)
 			changeSignupInvitation(t, id, state)
 			want := http.StatusForbidden
 			if state == "pending" {
 				want = http.StatusOK
 			}
-			resp := testutil.Call(t, h.VerifyCode, testutil.JSONRequest(http.MethodPost, "/auth/verify-code", map[string]string{"email": email, "code": sentCode})).Want(want)
+			resp := testutil.Call(t, h.Signup, testutil.JSONRequest(http.MethodPost, "/auth/signup", map[string]string{
+				"email": email, "code": sentCode, "password": testPassword,
+			})).Want(want)
 			count := dbfx.Count(t, `SELECT count(*) FROM "user" WHERE email = $1`, email)
 			if state != "pending" {
 				if count != 0 || len(resp.Result().Cookies()) != 0 {
@@ -169,23 +171,23 @@ func (m failingSignupInvitationDB) QueryRow(ctx context.Context, sql string, arg
 func TestSignupInvitationLookupFailure(t *testing.T) {
 	t.Setenv("GOOGLE_CLIENT_ID", "test-client")
 	t.Setenv("GOOGLE_CLIENT_SECRET", "test-secret")
-	for _, path := range []string{"send-code", "verify-code", "google"} {
+	for _, path := range []string{"signup/send-code", "signup", "google"} {
 		t.Run(path, func(t *testing.T) {
-			email := "invite-lookup-error-" + path + "@example.com"
+			email := "invite-lookup-error-" + strings.ReplaceAll(path, "/", "-") + "@example.com"
 			signupInvitation(t, email)
 			h := *testHandler
 			h.cfg = Config{AllowSignup: false}
 			h.Queries = db.New(failingSignupInvitationDB{testPool})
-			handler := h.SendCode
+			var handler http.HandlerFunc
 			body := map[string]string{"email": email}
 			switch path {
-			case "verify-code":
-				handler = h.VerifyCode
+			case "signup/send-code":
+				handler = h.SendSignupCode
+			case "signup":
+				handler = h.Signup
 				body["code"] = "123456"
+				body["password"] = testPassword
 				dbfx.Cleanup(t, `DELETE FROM verification_code_lockout WHERE email = $1`, email)
-				dbfx.Insert(t, "verification_code", testutil.Cols{
-					"email": email, "code": "", "code_hash": auth.HashVerificationCode(email, body["code"]), "expires_at": testutil.Raw("now() + interval '10 minutes'"),
-				})
 			case "google":
 				handler = h.GoogleLogin
 				body = map[string]string{"code": "test-code", "redirect_uri": "http://localhost/auth/callback"}
@@ -201,6 +203,7 @@ func TestSignupInvitationLookupFailure(t *testing.T) {
 					}
 				})}
 			}
+			dbfx.Cleanup(t, `DELETE FROM verification_code WHERE email = $1`, email)
 			dbfx.Cleanup(t, `DELETE FROM "user" WHERE email = $1`, email)
 			resp := testutil.Call(t, handler, testutil.JSONRequest(http.MethodPost, "/auth/"+path, body)).Want(http.StatusInternalServerError)
 			if len(resp.Result().Cookies()) != 0 || dbfx.Count(t, `SELECT count(*) FROM "user" WHERE email = $1`, email) != 0 {

@@ -115,6 +115,7 @@ import {
   EMPTY_WORKSPACE_LIST,
   InboxListSchema,
   InboxUnreadSummarySchema,
+  LoginResponseSchema,
   NotificationPreferenceResponseSchema,
   ListLabelsResponseSchema,
   ListProjectResourcesResponseSchema,
@@ -386,18 +387,68 @@ class ApiClient {
   }
 
   // --- Auth ---
-  async sendCode(email: string): Promise<void> {
-    await this.fetch<void>("/auth/send-code", {
+  /**
+   * Credential endpoints answer with the session token plus its account.
+   * Unlike the read helpers, a body that fails the schema throws: degrading to
+   * a sentinel here would strand the caller mid sign-in with a token that
+   * belongs to nobody.
+   */
+  private async postCredentials(
+    path: string,
+    body: unknown,
+  ): Promise<LoginResponse> {
+    const raw = await this.fetch<unknown>(path, {
+      method: "POST",
+      body: JSON.stringify(body),
+    });
+    const parsed = parseWithFallback<LoginResponse | null>(
+      raw,
+      LoginResponseSchema,
+      null,
+      { endpoint: `POST ${path}` },
+    );
+    if (parsed === null) {
+      throw new ApiError(`Malformed response from POST ${path}`, 0);
+    }
+    return parsed;
+  }
+
+  async sendSignupCode(email: string): Promise<void> {
+    await this.fetch<void>("/auth/signup/send-code", {
       method: "POST",
       body: JSON.stringify({ email }),
     });
   }
 
-  async verifyCode(email: string, code: string): Promise<LoginResponse> {
-    return this.fetch<LoginResponse>("/auth/verify-code", {
+  async signup(payload: {
+    email: string;
+    code: string;
+    password: string;
+    name?: string;
+  }): Promise<LoginResponse> {
+    return this.postCredentials("/auth/signup", payload);
+  }
+
+  async login(payload: {
+    email: string;
+    password: string;
+  }): Promise<LoginResponse> {
+    return this.postCredentials("/auth/login", payload);
+  }
+
+  async sendPasswordResetCode(email: string): Promise<void> {
+    await this.fetch<void>("/auth/password-reset/send-code", {
       method: "POST",
-      body: JSON.stringify({ email, code }),
+      body: JSON.stringify({ email }),
     });
+  }
+
+  async resetPassword(payload: {
+    email: string;
+    code: string;
+    password: string;
+  }): Promise<LoginResponse> {
+    return this.postCredentials("/auth/password-reset", payload);
   }
 
   /**

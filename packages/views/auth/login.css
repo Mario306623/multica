@@ -1,0 +1,92 @@
+/*
+ * Sign-in backdrop: a brand-tinted glow drifting behind the auth card.
+ *
+ * Pure decoration — no control reads it, and it never moves the card. Two
+ * radial falloffs instead of blurred fills: the gradient is already soft, and
+ * a blur filter on elements this large repaints every frame. Only `transform`
+ * animates, so the drift stays on the compositor. The dot grid is static and
+ * fades out from the centre, so the card keeps the eye.
+ */
+
+.auth-backdrop {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  pointer-events: none;
+}
+
+.auth-glow {
+  position: absolute;
+  border-radius: 50%;
+  will-change: transform;
+}
+
+.auth-glow-primary {
+  top: -16rem;
+  left: 50%;
+  width: 46rem;
+  height: 46rem;
+  margin-left: -23rem;
+  background: radial-gradient(
+    closest-side,
+    color-mix(in oklab, var(--brand) 24%, transparent),
+    transparent
+  );
+  animation: auth-glow-drift 22s cubic-bezier(0.45, 0, 0.55, 1) infinite alternate;
+}
+
+.auth-glow-secondary {
+  bottom: -20rem;
+  left: 50%;
+  width: 40rem;
+  height: 40rem;
+  margin-left: -6rem;
+  background: radial-gradient(
+    closest-side,
+    color-mix(in oklab, var(--info) 15%, transparent),
+    transparent
+  );
+  animation: auth-glow-drift-reverse 28s cubic-bezier(0.45, 0, 0.55, 1) infinite alternate;
+}
+
+.auth-grid {
+  position: absolute;
+  inset: 0;
+  background-image: radial-gradient(
+    color-mix(in oklab, var(--foreground) 12%, transparent) 1px,
+    transparent 1px
+  );
+  background-size: 22px 22px;
+  -webkit-mask-image: radial-gradient(
+    ellipse 60% 55% at 50% 50%,
+    black 0%,
+    transparent 100%
+  );
+  mask-image: radial-gradient(ellipse 60% 55% at 50% 50%, black 0%, transparent 100%);
+}
+
+@keyframes auth-glow-drift {
+  from {
+    transform: translate3d(-3%, -2%, 0) scale(1);
+  }
+  to {
+    transform: translate3d(3%, 4%, 0) scale(1.08);
+  }
+}
+
+@keyframes auth-glow-drift-reverse {
+  from {
+    transform: translate3d(3%, 2%, 0) scale(1.06);
+  }
+  to {
+    transform: translate3d(-4%, -3%, 0) scale(1);
+  }
+}
+
+/* The glow rests where its first keyframe puts it; nothing else moves. */
+@media (prefers-reduced-motion: reduce) {
+  .auth-glow-primary,
+  .auth-glow-secondary {
+    animation: none;
+  }
+}

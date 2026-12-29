@@ -7,14 +7,15 @@ import {
   CardDescription,
 } from "@multica/ui/components/ui/card";
 import { useT } from "@multica/views/i18n";
+import { AuthShell } from "@multica/views/auth";
 
 export function CliCallbackError() {
   const { t } = useT("auth");
   return (
-    <div className="flex min-h-screen items-center justify-center">
-      <Card className="w-full max-w-sm" role="alert">
-        <CardHeader className="text-center">
-          <CardTitle className="text-display-sm">
+    <AuthShell>
+      <Card className="animate-inbox-enter-fade w-full py-6 shadow-[var(--floating-shadow)]" role="alert">
+        <CardHeader className="px-6 text-center">
+          <CardTitle className="text-display-sm font-semibold tracking-tight">
             {t(($) => $.web.cli_callback.failed_title)}
           </CardTitle>
           <CardDescription>
@@ -22,6 +23,6 @@ export function CliCallbackError() {
           </CardDescription>
         </CardHeader>
       </Card>
-    </div>
+    </AuthShell>
   );
 }

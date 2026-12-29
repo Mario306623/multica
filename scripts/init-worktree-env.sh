@@ -23,6 +23,15 @@ backend_port=$((18080 + offset))
 frontend_port=$((13000 + offset))
 frontend_origin="http://localhost:${frontend_port}"
 
+# A password written into a template would be one credential every worktree
+# shares, so each environment gets its own, the way `make up` does for the main
+# checkout.
+if command -v openssl >/dev/null 2>&1; then
+  dev_password="$(openssl rand -hex 16)"
+else
+  dev_password="$(od -An -tx1 -N16 /dev/urandom | tr -d ' \n')"
+fi
+
 cat > "$ENV_FILE" <<EOF
 POSTGRES_DB=${postgres_db}
 POSTGRES_USER=multica
@@ -33,7 +42,7 @@ DATABASE_URL=postgres://multica:multica@localhost:${postgres_port}/${postgres_db
 PORT=${backend_port}
 APP_ENV=development
 JWT_SECRET=change-me-in-production
-MULTICA_DEV_VERIFICATION_CODE=888888
+MULTICA_DEV_PASSWORD=${dev_password}
 MULTICA_SERVER_URL=ws://localhost:${backend_port}/ws
 MULTICA_PUBLIC_URL=http://localhost:${backend_port}
 MULTICA_APP_URL=${frontend_origin}

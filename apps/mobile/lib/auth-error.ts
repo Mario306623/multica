@@ -9,13 +9,24 @@ type Translate = (key: string) => string;
 export function mapAuthError(err: unknown, fallback: string, t?: Translate): string {
   if (!(err instanceof Error)) return fallback;
   const msg = err.message.toLowerCase();
+  // Checked before the generic "invalid" rule: the password sign-in answer
+  // names the password, and reporting it as a bad code would send the user
+  // looking for an email that was never sent.
+  if (/password/.test(msg) && /invalid|incorrect|wrong/.test(msg)) {
+    return t ? t("errors.invalid_credentials") : "Incorrect email or password.";
+  }
+  if (/already exists/.test(msg)) {
+    return t
+      ? t("errors.email_taken")
+      : "An account with this email already exists. Sign in instead.";
+  }
   if (/invalid|incorrect|wrong/.test(msg)) {
     return t ? t("verify.mismatch") : "That code didn't match. Double-check and try again.";
   }
   if (/expired/.test(msg)) {
     return t ? t("verify.expired") : "That code has expired. Tap resend to get a new one.";
   }
-  if (/rate.?limit|too many|throttle/.test(msg)) {
+  if (/rate.?limit|too many|throttle|please wait/.test(msg)) {
     return t ? t("verify.rate_limited") : "Too many attempts. Wait a moment and try again.";
   }
   if (/network|fetch|timeout|unreachable/.test(msg)) {

@@ -95,9 +95,9 @@ func projectToResponse(p db.Project) ProjectResponse {
 		Visibility:     projectVisibilityOrDefault(p.Visibility),
 		Progress:       newProjectProgress(0, 0, 0, 0),
 
-		ArchivedAt:     timestampToPtr(p.ArchivedAt),
-		ArchivedByType: textToPtr(p.ArchivedByType),
-		ArchivedByID:   uuidToPtr(p.ArchivedByID),
+		ArchivedAt:      timestampToPtr(p.ArchivedAt),
+		ArchivedByType:  textToPtr(p.ArchivedByType),
+		ArchivedByID:    uuidToPtr(p.ArchivedByID),
 		PersonalOwnerID: uuidToPtr(p.PersonalOwnerID),
 	}
 }

@@ -51,27 +51,47 @@ func TestSignupGating(t *testing.T) {
 	}
 }
 
+func insertAllowlistTestCode(t *testing.T, email, code, purpose string) {
+	t.Helper()
+	dbfx.Insert(t, "verification_code", testutil.Cols{
+		"email":      email,
+		"code":       "",
+		"code_hash":  auth.HashVerificationCode(email, code),
+		"expires_at": testutil.Raw("now() + interval '10 minutes'"),
+		"purpose":    purpose,
+	})
+}
+
 func TestEmailCodeAllowlistErrors(t *testing.T) {
-	for _, path := range []string{"send-code", "verify-code"} {
+	for _, path := range []string{"signup/send-code", "signup", "password-reset/send-code", "password-reset", "login"} {
 		t.Run(path, func(t *testing.T) {
-			email := path + "-allowlist-regression@example.com"
+			email := strings.ReplaceAll(path, "/", "-") + "-allowlist-regression@example.com"
 			h := newTestHandler(Config{AllowSignup: true, AllowedEmailDomains: []string{"company.com"}})
 			h.Queries = testHandler.Queries
 			h.EmailService = testHandler.EmailService
 			dbfx.Cleanup(t, `DELETE FROM "user" WHERE email = $1`, email)
 			dbfx.Cleanup(t, `DELETE FROM verification_code_lockout WHERE email = $1`, email)
 			body := map[string]string{"email": email}
-			handler := h.SendCode
-			if path == "verify-code" {
+			var handler http.HandlerFunc
+			switch path {
+			case "signup/send-code":
+				handler = h.SendSignupCode
+			case "signup":
 				// A code can remain valid after the instance's signup policy changes.
 				body["code"] = "123456"
-				dbfx.Insert(t, "verification_code", testutil.Cols{
-					"email":      email,
-					"code":       "",
-					"code_hash":  auth.HashVerificationCode(email, body["code"]),
-					"expires_at": testutil.Raw("now() + interval '10 minutes'"),
-				})
-				handler = h.VerifyCode
+				body["password"] = testPassword
+				insertAllowlistTestCode(t, email, body["code"], auth.VerificationPurposeSignup)
+				handler = h.Signup
+			case "password-reset/send-code":
+				handler = h.SendPasswordResetCode
+			case "password-reset":
+				body["code"] = "123456"
+				body["password"] = testPassword
+				insertAllowlistTestCode(t, email, body["code"], auth.VerificationPurposePasswordReset)
+				handler = h.ResetPassword
+			case "login":
+				body["password"] = testPassword
+				handler = h.Login
 			}
 			req := testutil.JSONRequest(http.MethodPost, "/auth/"+path, body)
 			resp := testutil.Call(t, handler, req).Want(http.StatusForbidden)

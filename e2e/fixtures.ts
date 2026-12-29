@@ -10,6 +10,8 @@ import pg from "pg";
 
 const DEFAULT_DEV_JWT_SECRET = "multica-dev-secret-change-in-production";
 const VERIFICATION_CODE_HKDF_INFO = "multica:verification-code-hmac:v1";
+/** Password every E2E account ends up with, whether it was just created or reset. */
+const E2E_PASSWORD = "e2e-password-123";
 
 function hashVerificationCodeForTest(email: string, code: string): string {
   const rootSecret =
@@ -78,57 +80,64 @@ export class TestApiClient {
   private seededIssueIds: string[] = [];
   private createdPropertyIds: string[] = [];
 
+  /**
+   * Signs in as `email`, registering the account when it does not exist yet.
+   *
+   * Plaintext codes are not persisted, so the newest live row for the flow is
+   * stamped with a known HMAC digest before it is redeemed. An account left by
+   * an earlier run goes through password reset, which is also how it gets the
+   * fixture password back.
+   */
   async login(email: string, name: string) {
     const client = new pg.Client(DATABASE_URL);
     await client.connect();
     try {
       // Keep each E2E login isolated so previous test runs do not trip the
-      // per-email send-code rate limit or email lockout.
+      // per-email code cooldown or either lockout.
       await client.query("DELETE FROM verification_code WHERE email = $1", [email]);
       await client.query("DELETE FROM verification_code_lockout WHERE email = $1", [email]);
+      await client.query("DELETE FROM password_login_lockout WHERE email = $1", [email]);
 
-      // Step 1: Send verification code
-      const sendRes = await fetch(`${API_BASE}/auth/send-code`, {
+      const existing = await client.query('SELECT 1 FROM "user" WHERE email = $1', [email]);
+      const flow = existing.rows.length > 0 ? "password-reset" : "signup";
+      const purpose = flow === "signup" ? "signup" : "password_reset";
+
+      // Step 1: Send a code for the flow this account needs
+      const sendRes = await fetch(`${API_BASE}/auth/${flow}/send-code`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ email }),
       });
       if (!sendRes.ok) {
-        throw new Error(`send-code failed: ${sendRes.status}`);
+        throw new Error(`${flow} send-code failed: ${sendRes.status}`);
       }
 
-      // Step 2: Confirm active verification row exists. Plaintext codes are
-      // no longer persisted in `verification_code.code`, so prefer the
-      // configured dev verification code or stamp a known HMAC digest for E2E.
+      // Step 2: Stamp a known digest on the newest live code for that flow
       const result = await client.query(
-        "SELECT id, code FROM verification_code WHERE email = $1 AND used = FALSE AND expires_at > now() ORDER BY created_at DESC LIMIT 1",
-        [email],
+        "SELECT id FROM verification_code WHERE email = $1 AND purpose = $2 AND used = FALSE AND expires_at > now() ORDER BY created_at DESC LIMIT 1",
+        [email, purpose],
       );
       if (result.rows.length === 0) {
         throw new Error(`No verification code found for ${email}`);
       }
 
-      const configuredDevCode = process.env.MULTICA_DEV_VERIFICATION_CODE?.trim();
-      let code = configuredDevCode || result.rows[0].code;
-      if (!code) {
-        code = "123456";
-        const codeHash = hashVerificationCodeForTest(email, code);
-        await client.query(
-          "UPDATE verification_code SET code_hash = $1 WHERE id = $2",
-          [codeHash, result.rows[0].id],
-        );
-      }
+      const code = "123456";
+      const codeHash = hashVerificationCodeForTest(email, code);
+      await client.query(
+        "UPDATE verification_code SET code_hash = $1 WHERE id = $2",
+        [codeHash, result.rows[0].id],
+      );
 
-      // Step 3: Verify code to get JWT
-      const verifyRes = await fetch(`${API_BASE}/auth/verify-code`, {
+      // Step 3: Redeem the code with a password to get a JWT
+      const redeemRes = await fetch(`${API_BASE}/auth/${flow}`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ email, code }),
+        body: JSON.stringify({ email, code, password: E2E_PASSWORD, name }),
       });
-      if (!verifyRes.ok) {
-        throw new Error(`verify-code failed: ${verifyRes.status}`);
+      if (!redeemRes.ok) {
+        throw new Error(`${flow} failed: ${redeemRes.status}`);
       }
-      const data = await verifyRes.json();
+      const data = await redeemRes.json();
 
       this.token = data.token;
       this.email = email;
@@ -143,6 +152,7 @@ export class TestApiClient {
 
       await client.query("DELETE FROM verification_code WHERE email = $1", [email]);
       await client.query("DELETE FROM verification_code_lockout WHERE email = $1", [email]);
+      await client.query("DELETE FROM password_login_lockout WHERE email = $1", [email]);
 
       return data;
     } finally {

@@ -18,20 +18,20 @@ const CursorMcpAuthSource = "CURSOR_MCP_AUTH_SOURCE"
 
 // reservedKeys are the exact names (upper-cased) a user may not set.
 var reservedKeys = map[string]bool{
-	"HOME":                    true,
-	"PATH":                    true,
-	"USER":                    true,
-	"SHELL":                   true,
-	"TERM":                    true,
-	"TMPDIR":                  true,
-	"TMP":                     true,
-	"TEMP":                    true,
-	"CODEX_HOME":              true,
-	"REASONIX_STATE_HOME":     true,
-	"CURSOR_DATA_DIR":         true,
-	CursorMcpAuthSource:       true,
-	"OPENCLAW_CONFIG_PATH":    true,
-	"OPENCLAW_INCLUDE_ROOTS":  true,
+	"HOME":                   true,
+	"PATH":                   true,
+	"USER":                   true,
+	"SHELL":                  true,
+	"TERM":                   true,
+	"TMPDIR":                 true,
+	"TMP":                    true,
+	"TEMP":                   true,
+	"CODEX_HOME":             true,
+	"REASONIX_STATE_HOME":    true,
+	"CURSOR_DATA_DIR":        true,
+	CursorMcpAuthSource:      true,
+	"OPENCLAW_CONFIG_PATH":   true,
+	"OPENCLAW_INCLUDE_ROOTS": true,
 }
 
 // IsBlockedKey reports whether key must not be set from user-configured env.

@@ -33,7 +33,6 @@ export const LANDING_ROUTES: ReadonlySet<string> = new Set([
   "contact-sales",
   "customers",
   "download",
-  "homepage",
   "licensing",
   "press",
   "pricing",

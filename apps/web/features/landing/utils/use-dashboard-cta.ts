@@ -41,11 +41,13 @@ export function resolveDashboardCtaHref({
  * visitors from the root path to their workspace. Once `/` stayed public on the
  * official marketing host, that bounce stopped and the CTA resolved to the page
  * the visitor was already on — a click with no visible effect. Resolve the real
- * destination here instead, through the same resolver
- * `RedirectIfAuthenticated` uses, so "where the dashboard lives" has one source
+ * destination here instead, through the same
+ * `resolvePostAuthDestination` the login page uses after it resolves an
+ * authenticated visitor, so "where the dashboard lives" has one source
  * of truth.
  *
- * Shares `workspaceListOptions()`' query key with `RedirectIfAuthenticated`, so
+ * Shares `workspaceListOptions()`' query key with the auth flows that resolve
+ * post-login destinations, so
  * on the landing page the list is typically already in flight or cached and this
  * adds no request.
  */

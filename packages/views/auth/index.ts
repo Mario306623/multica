@@ -7,6 +7,7 @@ export {
 export type { ValidateCliCallbackOptions } from "./cli-callback";
 export { CliAuthorizeCard } from "./cli-authorize-card";
 export type { CliAuthorizeCardProps } from "./cli-authorize-card";
+export { AuthShell } from "./auth-shell";
 export {
   createGoogleOAuthState,
   peekGoogleOAuthState,

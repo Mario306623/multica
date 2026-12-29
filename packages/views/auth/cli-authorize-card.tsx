@@ -11,6 +11,7 @@ import {
 import { Button } from "@multica/ui/components/ui/button";
 import { useT } from "../i18n";
 import { formatCliCallbackHost } from "./cli-callback";
+import { AuthShell } from "./auth-shell";
 
 export interface CliAuthorizeCardProps {
   logo?: ReactNode;
@@ -37,18 +38,18 @@ export function CliAuthorizeCard({
   const callbackHost = formatCliCallbackHost(callbackUrl);
 
   return (
-    <div className="flex min-h-svh items-center justify-center">
-      <Card className="w-full max-w-sm">
-        <CardHeader className="text-center">
+    <AuthShell>
+      <Card className="animate-inbox-enter-next w-full py-6 shadow-[var(--floating-shadow)]">
+        <CardHeader className="px-6 text-center">
           {logo && <div className="mx-auto mb-4">{logo}</div>}
-          <CardTitle className="text-display-sm">
+          <CardTitle className="text-display-sm font-semibold tracking-tight">
             {t(($) => $.cli.title)}
           </CardTitle>
           <CardDescription>
             {t(($) => $.cli.description, { email })}
           </CardDescription>
         </CardHeader>
-        <CardContent className="flex flex-col gap-3">
+        <CardContent className="flex flex-col gap-3 px-6">
           <div className="rounded-lg border bg-muted/50 px-3.5 py-2.5 text-center">
             <p className="text-caption text-muted-foreground">
               {t(($) => $.cli.callback_host_label)}
@@ -61,7 +62,12 @@ export function CliAuthorizeCard({
             </p>
           </div>
           {error && (
-            <p className="text-center text-body text-destructive">{error}</p>
+            <p
+              role="alert"
+              className="animate-inbox-enter-fade text-center text-body text-destructive"
+            >
+              {error}
+            </p>
           )}
           <Button
             onClick={onAuthorize}
@@ -81,6 +87,6 @@ export function CliAuthorizeCard({
           </Button>
         </CardContent>
       </Card>
-    </div>
+    </AuthShell>
   );
 }

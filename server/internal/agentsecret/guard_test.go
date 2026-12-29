@@ -29,15 +29,15 @@ var guardedRowFields = map[string][]string{
 // guardedParamFields are the query parameters that write those columns. The
 // write paths hand them the codec helpers' output.
 var guardedParamFields = map[string][]string{
-	"CreateAgentParams":                      {"CustomEnv", "CustomArgs", "McpConfig", "CustomEnvSealed", "CustomArgsSealed", "McpConfigSealed"},
-	"UpdateAgentParams":                      {"CustomArgs", "McpConfig", "CustomArgsSealed", "McpConfigSealed"},
-	"UpdateAgentCustomEnvParams":             {"CustomEnv", "CustomEnvSealed"},
-	"CreateWorkspaceMcpServerParams":         {"Config", "ConfigSealed"},
-	"UpdateWorkspaceMcpServerParams":         {"Config", "ConfigSealed"},
-	"UpsertWorkspaceCredentialParams":        {"Value", "ValueSealed"},
-	"UpsertWorkspaceRepoCredentialParams":    {"Value", "ValueSealed"},
-	"CreateJenkinsConnectionParams":          {"Token", "TokenSealed"},
-	"SetJenkinsConnectionTokenParams":        {"Token", "TokenSealed"},
+	"CreateAgentParams":                   {"CustomEnv", "CustomArgs", "McpConfig", "CustomEnvSealed", "CustomArgsSealed", "McpConfigSealed"},
+	"UpdateAgentParams":                   {"CustomArgs", "McpConfig", "CustomArgsSealed", "McpConfigSealed"},
+	"UpdateAgentCustomEnvParams":          {"CustomEnv", "CustomEnvSealed"},
+	"CreateWorkspaceMcpServerParams":      {"Config", "ConfigSealed"},
+	"UpdateWorkspaceMcpServerParams":      {"Config", "ConfigSealed"},
+	"UpsertWorkspaceCredentialParams":     {"Value", "ValueSealed"},
+	"UpsertWorkspaceRepoCredentialParams": {"Value", "ValueSealed"},
+	"CreateJenkinsConnectionParams":       {"Token", "TokenSealed"},
+	"SetJenkinsConnectionTokenParams":     {"Token", "TokenSealed"},
 }
 
 const codecHelpersFile = "internal/handler/agent_secrets.go"

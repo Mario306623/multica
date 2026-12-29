@@ -1737,11 +1737,18 @@ func NewRouterWithOptions(pool *pgxpool.Pool, hub *realtime.Hub, bus *events.Bus
 	}
 	authRL := authRateLimiter(envPositiveInt("RATE_LIMIT_AUTH", 5), time.Minute)
 	authVerifyRL := authRateLimiter(envPositiveInt("RATE_LIMIT_AUTH_VERIFY", 20), time.Minute)
+	authLoginRL := authRateLimiter(envPositiveInt("RATE_LIMIT_AUTH_LOGIN", 10), time.Minute)
 	contactSalesRL := middleware.RateLimit(rdb, envPositiveInt("RATE_LIMIT_CONTACT_SALES", 5), time.Hour, trustedProxies)
 	siteStarReadRL := middleware.RateLimit(rdb, envPositiveInt("RATE_LIMIT_SITE_STAR_READ", 30), time.Minute, trustedProxies)
 	siteStarSpinRL := middleware.RateLimit(rdb, envPositiveInt("RATE_LIMIT_SITE_STAR_SPIN", 40), time.Minute, trustedProxies)
-	r.With(authRL).Post("/auth/send-code", h.SendCode)
-	r.With(authVerifyRL).Post("/auth/verify-code", h.VerifyCode)
+	// Registration and password reset are two separate flows: a code minted by
+	// one cannot be redeemed by the other, and the endpoints that redeem a code
+	// share the verification limiter rather than the sending one.
+	r.With(authRL).Post("/auth/signup/send-code", h.SendSignupCode)
+	r.With(authVerifyRL).Post("/auth/signup", h.Signup)
+	r.With(authRL).Post("/auth/password-reset/send-code", h.SendPasswordResetCode)
+	r.With(authVerifyRL).Post("/auth/password-reset", h.ResetPassword)
+	r.With(authLoginRL).Post("/auth/login", h.Login)
 	r.With(authRL).Post("/auth/google", h.GoogleLogin)
 	r.Post("/auth/logout", h.Logout)
 

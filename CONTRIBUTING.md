@@ -698,11 +698,11 @@ its own database and CLI profile, is one command:
 make up C=api,web,daemon
 ```
 
-It creates the environment if needed, sets the fixed local verification code
-before the first launch, logs in as `dev@localhost`, mints a personal access
-token, creates a workspace, writes the CLI profile, builds `server/bin/multica`
-and starts the daemon from that binary. It then prints the URL, the login, the
-commit, and the stop command.
+It creates the environment if needed, generates the dev account's password into
+the env file before the first launch, signs `dev@localhost` in, mints a personal
+access token, creates a workspace, writes the CLI profile, builds
+`server/bin/multica` and starts the daemon from that binary. It then prints the
+URL, the login, the commit, and the stop command.
 
 Two constraints are enforced rather than documented:
 
@@ -785,7 +785,7 @@ it again adds new issues and notifications and reuses the agents, projects and
 views.
 
 `guest` is for checking a change as a guest. It signs `guest@localhost` in
-with the dev verification code, invites it as a guest of three projects and
+with the dev account password, invites it as a guest of three projects and
 accepts: Client portal (visible to the workspace), Client contracts (private)
 and Client portal v1 (archived), each with an issue. The guest sees those and
 nothing else; the Internal planning project and its issue stay hidden from it.
@@ -838,7 +838,8 @@ second path-derived identity. `make destroy` removes the marked env file and
 this environment's Electron userData. Direct `pnpm dev:desktop` still uses its
 path-derived fallback when it is run outside `make up`.
 
-Log in with `dev@localhost` and `888888`.
+Log in with `dev@localhost` and the password in `MULTICA_DEV_PASSWORD` from the
+environment's env file.
 
 #### Scripting Desktop over CDP
 

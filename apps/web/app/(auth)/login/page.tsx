@@ -29,12 +29,14 @@ import { CliCallbackError } from "@/features/auth/cli-callback-error";
 import { setLoggedInCookie } from "@/features/auth/auth-cookie";
 import Link from "next/link";
 import {
+  AuthShell,
   LoginPage,
   validateCliCallback,
   buildDesktopCallbackUrl,
   type GoogleOAuthStateMetadata,
 } from "@multica/views/auth";
 import { useT } from "@multica/views/i18n";
+import { MulticaIcon } from "@multica/ui/components/common/multica-icon";
 
 /**
  * Pick where a logged-in user with no explicit `?next=` should land.
@@ -140,8 +142,8 @@ function LoginPageContent() {
         });
       return;
     }
-    // Fresh form login (issue #5009): `user` was written by verifyCode while
-    // handleVerify was still fetching the workspace list, so this effect used
+    // Fresh form login (issue #5009): `user` was written by the auth store
+    // while the form was still fetching the workspace list, so this effect used
     // to read the not-yet-seeded list cache and race handleSuccess with a
     // replace to /workspaces/new. handleSuccess owns post-login navigation;
     // this effect only serves visitors who arrived already authenticated.
@@ -204,13 +206,13 @@ function LoginPageContent() {
 
   if (awaitingPrivateCliConfig) {
     return (
-      <div className="flex min-h-screen items-center justify-center">
-        <Card className="w-full max-w-sm">
-          <CardContent className="flex justify-center py-8">
-            <Loader2 className="h-6 w-6 animate-spin text-muted-foreground" />
+      <AuthShell>
+        <Card className="w-full py-6 shadow-[var(--floating-shadow)]">
+          <CardContent className="flex justify-center px-6 py-8">
+            <Loader2 className="size-6 animate-spin text-muted-foreground motion-reduce:animate-none" />
           </CardContent>
         </Card>
-      </div>
+      </AuthShell>
     );
   }
 
@@ -222,23 +224,23 @@ function LoginPageContent() {
   if (isDesktopHandoff && user) {
     if (desktopError) {
       return (
-        <div className="flex min-h-screen items-center justify-center">
-          <Card className="w-full max-w-sm">
-            <CardHeader className="text-center">
-              <CardTitle className="text-display-sm">
+        <AuthShell>
+          <Card className="animate-inbox-enter-fade w-full py-6 shadow-[var(--floating-shadow)]">
+            <CardHeader className="px-6 text-center">
+              <CardTitle className="text-display-sm font-semibold tracking-tight">
                 {t(($) => $.web.desktop_handoff.failed_title)}
               </CardTitle>
               <CardDescription>{desktopError}</CardDescription>
             </CardHeader>
           </Card>
-        </div>
+        </AuthShell>
       );
     }
     return (
-      <div className="flex min-h-screen items-center justify-center">
-        <Card className="w-full max-w-sm">
-          <CardHeader className="text-center">
-            <CardTitle className="text-display-sm">
+      <AuthShell>
+        <Card className="animate-inbox-enter-fade w-full py-6 shadow-[var(--floating-shadow)]">
+          <CardHeader className="px-6 text-center">
+            <CardTitle className="text-display-sm font-semibold tracking-tight">
               {t(($) => $.web.desktop_handoff.opening_title)}
             </CardTitle>
             <CardDescription>
@@ -247,7 +249,7 @@ function LoginPageContent() {
                 : t(($) => $.web.desktop_handoff.preparing)}
             </CardDescription>
           </CardHeader>
-          <CardContent className="flex justify-center">
+          <CardContent className="flex justify-center px-6">
             {desktopToken ? (
               <Button
                 variant="outline"
@@ -261,16 +263,17 @@ function LoginPageContent() {
                 {t(($) => $.web.desktop_handoff.open_button)}
               </Button>
             ) : (
-              <Loader2 className="h-6 w-6 animate-spin text-muted-foreground" />
+              <Loader2 className="size-6 animate-spin text-muted-foreground motion-reduce:animate-none" />
             )}
           </CardContent>
         </Card>
-      </div>
+      </AuthShell>
     );
   }
 
   return (
     <LoginPage
+      logo={<MulticaIcon mode="intro" size={48} />}
       onSuccess={handleSuccess}
       google={
         googleClientId

@@ -228,7 +228,7 @@ The last command prints `daemon_server_url`, the URL daemons use to reach the AP
 
 ## Log in and create a workspace [#4-log-in-and-create-a-workspace]
 
-Open `http://localhost:3000` locally, or the `https://app.example.com` you just configured, and enter your email to request a verification code.
+Open `http://localhost:3000` locally, or the `https://app.example.com` you just configured, choose **Create an account**, and enter your email to request a verification code.
 
 No email service is configured by default. After requesting a code, read it from the backend logs:
 
@@ -240,14 +240,10 @@ docker compose -f docker-compose.selfhost.yml logs backend \
 The logs contain a line like:
 
 ```text
-[DEV] Verification code for you@example.com: 123456
+[DEV] Verification code for you@example.com (signup): 123456
 ```
 
-Enter the code and create your first workspace. Once Resend or SMTP is configured, codes are sent by email and members no longer need to read container logs — see [Auth setup](/auth-setup).
-
-<Callout type="warning">
-Self-hosted deployments default to `APP_ENV=production`, which disables fixed verification codes. Do not set `MULTICA_DEV_VERIFICATION_CODE` on a public instance.
-</Callout>
+Enter the code, set a password, and create your first workspace. Sign in with that email and password from then on. Once Resend or SMTP is configured, codes are sent by email and members no longer need to read container logs — see [Auth setup](/auth-setup).
 
 </Step>
 <Step>

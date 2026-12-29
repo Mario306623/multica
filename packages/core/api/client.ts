@@ -454,6 +454,7 @@ import {
   EMPTY_TASK_TRANSCRIPT_PURGE,
   TimelineEntriesSchema,
   UserSchema,
+  LoginResponseSchema,
   WebhookDeliveryResponseSchema,
   BillingBalanceSchema,
   BillingTransactionsPageSchema,
@@ -1473,25 +1474,70 @@ export class ApiClient {
   }
 
   // Auth
-  async sendCode(email: string): Promise<void> {
-    await this.fetch("/auth/send-code", {
+  /**
+   * Sign-in endpoints return the session token plus the account. Parsed, not
+   * cast: a body that does not carry both fails the call instead of handing the
+   * auth store a token-less or user-less session.
+   */
+  private async postCredentials(path: string, body: unknown): Promise<LoginResponse> {
+    const raw = await this.fetch<unknown>(path, {
+      method: "POST",
+      body: JSON.stringify(body),
+    });
+    const parsed = parseWithFallback<LoginResponse | null>(
+      raw,
+      LoginResponseSchema,
+      null,
+      { endpoint: `POST ${path}` },
+    );
+    if (parsed === null) throw new Error(`Malformed response from POST ${path}`);
+    return parsed;
+  }
+
+  /** Start registration: mails a code to an address that has no account yet. */
+  async sendSignupCode(email: string): Promise<void> {
+    await this.fetch("/auth/signup/send-code", {
       method: "POST",
       body: JSON.stringify({ email }),
     });
   }
 
-  async verifyCode(email: string, code: string): Promise<LoginResponse> {
-    return this.fetch("/auth/verify-code", {
+  /** Finish registration: redeem the code and set the account's password. */
+  async signup(payload: {
+    email: string;
+    code: string;
+    password: string;
+    name?: string;
+  }): Promise<LoginResponse> {
+    return this.postCredentials("/auth/signup", payload);
+  }
+
+  async login(payload: { email: string; password: string }): Promise<LoginResponse> {
+    return this.postCredentials("/auth/login", payload);
+  }
+
+  /**
+   * Start a password reset. Answers 200 for addresses with and without an
+   * account, so the response says nothing about which addresses exist.
+   */
+  async sendPasswordResetCode(email: string): Promise<void> {
+    await this.fetch("/auth/password-reset/send-code", {
       method: "POST",
-      body: JSON.stringify({ email, code }),
+      body: JSON.stringify({ email }),
     });
   }
 
+  /** Finish a password reset: redeem the code and replace the password. */
+  async resetPassword(payload: {
+    email: string;
+    code: string;
+    password: string;
+  }): Promise<LoginResponse> {
+    return this.postCredentials("/auth/password-reset", payload);
+  }
+
   async googleLogin(code: string, redirectUri: string): Promise<LoginResponse> {
-    return this.fetch("/auth/google", {
-      method: "POST",
-      body: JSON.stringify({ code, redirect_uri: redirectUri }),
-    });
+    return this.postCredentials("/auth/google", { code, redirect_uri: redirectUri });
   }
 
   async logout(): Promise<void> {

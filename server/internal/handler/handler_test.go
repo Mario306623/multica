@@ -37,22 +37,61 @@ var (
 	testSentCodes   = map[string]string{}
 )
 
-func recordTestVerificationCode(to, code string) error {
+func testSentCodeKey(to, purpose string) string {
+	return strings.ToLower(strings.TrimSpace(to)) + "|" + purpose
+}
+
+func recordTestVerificationCode(to, code, purpose string) error {
 	testSentCodesMu.Lock()
-	testSentCodes[strings.ToLower(strings.TrimSpace(to))] = code
+	testSentCodes[testSentCodeKey(to, purpose)] = code
 	testSentCodesMu.Unlock()
 	return nil
 }
 
-func lastSentVerificationCode(t *testing.T, email string) string {
+func lastSentVerificationCode(t *testing.T, email, purpose string) string {
 	t.Helper()
 	testSentCodesMu.Lock()
-	code := testSentCodes[strings.ToLower(strings.TrimSpace(email))]
+	code := testSentCodes[testSentCodeKey(email, purpose)]
 	testSentCodesMu.Unlock()
 	if code == "" {
-		t.Fatalf("no verification code captured for %s", email)
+		t.Fatalf("no %s verification code captured for %s", purpose, email)
 	}
 	return code
+}
+
+// cleanupAuthTestEmail clears every row an auth-flow test leaves behind, before
+// and after the test, so a rerun after a failed assertion starts clean.
+func cleanupAuthTestEmail(t *testing.T, email string) {
+	t.Helper()
+	ctx := context.Background()
+	clear := func() {
+		_, _ = testPool.Exec(ctx, `DELETE FROM verification_code WHERE email = $1`, email)
+		_, _ = testPool.Exec(ctx, `DELETE FROM verification_code_lockout WHERE email = $1`, email)
+		_, _ = testPool.Exec(ctx, `DELETE FROM password_login_lockout WHERE email = $1`, email)
+		_, _ = testPool.Exec(ctx, `DELETE FROM "user" WHERE email = $1`, email)
+	}
+	clear()
+	t.Cleanup(clear)
+}
+
+// testPassword is the credential every password-flow test signs in with.
+const testPassword = "correct horse battery staple"
+
+func createPasswordUserForTest(t *testing.T, email, password string) db.User {
+	t.Helper()
+	hash, err := auth.HashPassword(password)
+	if err != nil {
+		t.Fatalf("hash password: %v", err)
+	}
+	user, err := testHandler.Queries.CreateUserWithPassword(context.Background(), db.CreateUserWithPasswordParams{
+		Name:         defaultUserName(email),
+		Email:        email,
+		PasswordHash: pgtype.Text{String: hash, Valid: true},
+	})
+	if err != nil {
+		t.Fatalf("create password user: %v", err)
+	}
+	return user
 }
 
 // dbfx builds the rows these tests act on and removes them again when the test
@@ -2250,36 +2289,46 @@ func TestCreateWorkspaceInvalidSlugReturnsBadRequest(t *testing.T) {
 	testutil.Call(t, testHandler.CreateWorkspace, req).Want(http.StatusBadRequest)
 }
 
-func TestSendCode(t *testing.T) {
+func TestSendSignupCode(t *testing.T) {
+	const email = "sendcode-test@multica.ai"
+	cleanupAuthTestEmail(t, email)
+
 	w := httptest.NewRecorder()
-	body := map[string]string{"email": "sendcode-test@multica.ai"}
+	body := map[string]string{"email": email}
 	var buf bytes.Buffer
 	json.NewEncoder(&buf).Encode(body)
-	req := httptest.NewRequest("POST", "/auth/send-code", &buf)
+	req := httptest.NewRequest("POST", "/auth/signup/send-code", &buf)
 	req.Header.Set("Content-Type", "application/json")
-	testHandler.SendCode(w, req)
+	testHandler.SendSignupCode(w, req)
 	if w.Code != http.StatusOK {
-		t.Fatalf("SendCode: expected 200, got %d: %s", w.Code, w.Body.String())
+		t.Fatalf("SendSignupCode: expected 200, got %d: %s", w.Code, w.Body.String())
 	}
 
 	var resp map[string]string
 	json.NewDecoder(w.Body).Decode(&resp)
 	if resp["message"] == "" {
-		t.Fatal("SendCode: expected non-empty message")
+		t.Fatal("SendSignupCode: expected non-empty message")
 	}
-
-	t.Cleanup(func() {
-		testPool.Exec(context.Background(), `DELETE FROM verification_code WHERE email = $1`, "sendcode-test@multica.ai")
-	})
 }
 
-func TestSendCodeDbError(t *testing.T) {
-	// We can't easily mock the DB here without changing architecture,
-	// but we can simulate a DB error by closing the pool temporarily or
-	// using a cancelled context if the query respects it.
+func TestSendSignupCodeRejectsExistingAccount(t *testing.T) {
+	w := httptest.NewRecorder()
+	var buf bytes.Buffer
+	json.NewEncoder(&buf).Encode(map[string]string{"email": handlerTestEmail})
+	req := httptest.NewRequest("POST", "/auth/signup/send-code", &buf)
+	req.Header.Set("Content-Type", "application/json")
+	testHandler.SendSignupCode(w, req)
+	if w.Code != http.StatusConflict {
+		t.Fatalf("SendSignupCode (existing account): expected 409, got %d: %s", w.Code, w.Body.String())
+	}
+	if n := dbfx.Count(t, `SELECT count(*) FROM verification_code WHERE email = $1`, handlerTestEmail); n != 0 {
+		t.Fatalf("an existing account must not receive a signup code, got %d rows", n)
+	}
+}
 
-	// Create a handler with a "broken" queries object is hard because it's a struct.
-	// Instead, let's use a context that is already cancelled.
+func TestSendSignupCodeDbError(t *testing.T) {
+	// A cancelled context stands in for a database failure: pgx reports
+	// context.Canceled, which is not what isNotFound checks for.
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
 
@@ -2287,91 +2336,71 @@ func TestSendCodeDbError(t *testing.T) {
 	body := map[string]string{"email": "dberror-test@multica.ai"}
 	var buf bytes.Buffer
 	json.NewEncoder(&buf).Encode(body)
-	req := httptest.NewRequest("POST", "/auth/send-code", &buf)
+	req := httptest.NewRequest("POST", "/auth/signup/send-code", &buf)
 	req.Header.Set("Content-Type", "application/json")
 	req = req.WithContext(ctx)
 
-	testHandler.SendCode(w, req)
+	testHandler.SendSignupCode(w, req)
 
-	// If the DB query respects the cancelled context, it should return an error.
-	// pgx usually returns context.Canceled which is not what isNotFound checks for.
 	if w.Code != http.StatusInternalServerError {
-		t.Fatalf("SendCode (db error): expected 500, got %d: %s", w.Code, w.Body.String())
+		t.Fatalf("SendSignupCode (db error): expected 500, got %d: %s", w.Code, w.Body.String())
 	}
 
 	var resp map[string]string
 	json.NewDecoder(w.Body).Decode(&resp)
 	if resp["error"] != "failed to lookup user" {
-		t.Fatalf("SendCode (db error): expected error message 'failed to lookup user', got '%s'", resp["error"])
+		t.Fatalf("SendSignupCode (db error): expected error message 'failed to lookup user', got '%s'", resp["error"])
 	}
 }
 
-func TestSendCodeRateLimit(t *testing.T) {
+func TestSendSignupCodeRateLimit(t *testing.T) {
 	const email = "ratelimit-test@multica.ai"
-	t.Cleanup(func() {
-		testPool.Exec(context.Background(), `DELETE FROM verification_code WHERE email = $1`, email)
-	})
+	cleanupAuthTestEmail(t, email)
 
 	// First request should succeed
 	w := httptest.NewRecorder()
 	body := map[string]string{"email": email}
 	var buf bytes.Buffer
 	json.NewEncoder(&buf).Encode(body)
-	req := httptest.NewRequest("POST", "/auth/send-code", &buf)
+	req := httptest.NewRequest("POST", "/auth/signup/send-code", &buf)
 	req.Header.Set("Content-Type", "application/json")
-	testHandler.SendCode(w, req)
+	testHandler.SendSignupCode(w, req)
 	if w.Code != http.StatusOK {
-		t.Fatalf("SendCode (first): expected 200, got %d: %s", w.Code, w.Body.String())
+		t.Fatalf("SendSignupCode (first): expected 200, got %d: %s", w.Code, w.Body.String())
 	}
 
 	// Second request within 60s should be rate limited
 	w = httptest.NewRecorder()
 	buf.Reset()
 	json.NewEncoder(&buf).Encode(body)
-	req = httptest.NewRequest("POST", "/auth/send-code", &buf)
+	req = httptest.NewRequest("POST", "/auth/signup/send-code", &buf)
 	req.Header.Set("Content-Type", "application/json")
-	testHandler.SendCode(w, req)
+	testHandler.SendSignupCode(w, req)
 	if w.Code != http.StatusTooManyRequests {
-		t.Fatalf("SendCode (second): expected 429, got %d: %s", w.Code, w.Body.String())
+		t.Fatalf("SendSignupCode (second): expected 429, got %d: %s", w.Code, w.Body.String())
 	}
 }
 
-func TestVerifyCode(t *testing.T) {
-	const email = "verify-test@multica.ai"
+func TestSignup(t *testing.T) {
+	const email = "signup-test@multica.ai"
 	ctx := context.Background()
-
-	t.Cleanup(func() {
-		testPool.Exec(ctx, `DELETE FROM verification_code WHERE email = $1`, email)
-		testPool.Exec(ctx, `DELETE FROM verification_code_lockout WHERE email = $1`, email)
-		user, err := testHandler.Queries.GetUserByEmail(ctx, email)
-		if err == nil {
-			workspaces, listErr := testHandler.Queries.ListWorkspaces(ctx, user.ID)
-			if listErr == nil {
-				for _, workspace := range workspaces {
-					_ = testHandler.Queries.DeleteWorkspace(ctx, workspace.ID)
-				}
-			}
-		}
-		testPool.Exec(ctx, `DELETE FROM "user" WHERE email = $1`, email)
-	})
+	cleanupAuthTestEmail(t, email)
 
 	// Send code first
-	w := httptest.NewRecorder()
-	var buf bytes.Buffer
-	json.NewEncoder(&buf).Encode(map[string]string{"email": email})
-	req := httptest.NewRequest("POST", "/auth/send-code", &buf)
-	req.Header.Set("Content-Type", "application/json")
-	testHandler.SendCode(w, req)
+	w := postAuthJSON(testHandler.SendSignupCode, "/auth/signup/send-code", map[string]string{"email": email})
 	if w.Code != http.StatusOK {
-		t.Fatalf("SendCode: expected 200, got %d: %s", w.Code, w.Body.String())
+		t.Fatalf("SendSignupCode: expected 200, got %d: %s", w.Code, w.Body.String())
 	}
 
 	// Verify DB never persisted the plaintext code
-	dbCode, err := testHandler.Queries.GetLatestVerificationCode(ctx, email)
+	dbCode, err := testHandler.Queries.GetLatestVerificationCode(ctx, db.GetLatestVerificationCodeParams{
+		Email:   email,
+		Purpose: auth.VerificationPurposeSignup,
+	})
 	if err != nil {
 		t.Fatalf("GetLatestVerificationCode: %v", err)
 	}
-	sentCode := lastSentVerificationCode(t, email)
+	sentCode := lastSentVerificationCode(t, email, auth.VerificationPurposeSignup)
 	if dbCode.Code != "" {
 		t.Fatalf("expected empty plaintext code column in DB, got %q", dbCode.Code)
 	}
@@ -2379,221 +2408,196 @@ func TestVerifyCode(t *testing.T) {
 		t.Fatalf("expected HMAC digest in code_hash, got %q", dbCode.CodeHash)
 	}
 
-	// Verify with correct code
-	w = httptest.NewRecorder()
-	buf.Reset()
-	json.NewEncoder(&buf).Encode(map[string]string{"email": email, "code": sentCode})
-	req = httptest.NewRequest("POST", "/auth/verify-code", &buf)
-	req.Header.Set("Content-Type", "application/json")
-	testHandler.VerifyCode(w, req)
+	w = postAuthJSON(testHandler.Signup, "/auth/signup", map[string]string{
+		"email":    email,
+		"code":     sentCode,
+		"password": testPassword,
+	})
 	if w.Code != http.StatusOK {
-		t.Fatalf("VerifyCode: expected 200, got %d: %s", w.Code, w.Body.String())
+		t.Fatalf("Signup: expected 200, got %d: %s", w.Code, w.Body.String())
 	}
 
 	var resp LoginResponse
 	json.NewDecoder(w.Body).Decode(&resp)
 	if resp.Token == "" {
-		t.Fatal("VerifyCode: expected non-empty token")
+		t.Fatal("Signup: expected non-empty token")
 	}
 	if resp.User.Email != email {
-		t.Fatalf("VerifyCode: expected email '%s', got '%s'", email, resp.User.Email)
+		t.Fatalf("Signup: expected email '%s', got '%s'", email, resp.User.Email)
+	}
+
+	user, err := testHandler.Queries.GetUserByEmail(ctx, email)
+	if err != nil {
+		t.Fatalf("GetUserByEmail: %v", err)
+	}
+	if !user.PasswordHash.Valid {
+		t.Fatal("Signup: expected a stored password hash")
+	}
+	if user.PasswordHash.String == testPassword {
+		t.Fatal("Signup: password must never be stored in plaintext")
+	}
+	if !auth.VerifyPassword(testPassword, user.PasswordHash.String) {
+		t.Fatal("Signup: stored hash does not verify the submitted password")
 	}
 }
 
-func createVerificationCodeForTest(t *testing.T, email, code string) {
+func TestSignupRejectsShortPasswordWithoutSpendingACodeAttempt(t *testing.T) {
+	const email = "signup-short-password@multica.ai"
+	ctx := context.Background()
+	cleanupAuthTestEmail(t, email)
+
+	w := postAuthJSON(testHandler.SendSignupCode, "/auth/signup/send-code", map[string]string{"email": email})
+	if w.Code != http.StatusOK {
+		t.Fatalf("SendSignupCode: expected 200, got %d: %s", w.Code, w.Body.String())
+	}
+
+	w = postAuthJSON(testHandler.Signup, "/auth/signup", map[string]string{
+		"email":    email,
+		"code":     lastSentVerificationCode(t, email, auth.VerificationPurposeSignup),
+		"password": "short",
+	})
+	if w.Code != http.StatusBadRequest {
+		t.Fatalf("Signup (short password): expected 400, got %d: %s", w.Code, w.Body.String())
+	}
+
+	var attempts int32
+	if err := testPool.QueryRow(ctx,
+		`SELECT attempts FROM verification_code WHERE email = $1 ORDER BY created_at DESC LIMIT 1`,
+		email,
+	).Scan(&attempts); err != nil {
+		t.Fatalf("read attempts: %v", err)
+	}
+	if attempts != 0 {
+		t.Fatalf("a rejected password must not spend a code attempt, got %d", attempts)
+	}
+}
+
+func createVerificationCodeForTest(t *testing.T, email, code, purpose string) {
 	t.Helper()
 
 	_, err := testPool.Exec(context.Background(), `
-		INSERT INTO verification_code (email, code, code_hash, expires_at)
-		VALUES ($1, '', $2, now() + interval '10 minutes')
-	`, email, auth.HashVerificationCode(email, code))
+		INSERT INTO verification_code (email, code, code_hash, expires_at, purpose)
+		VALUES ($1, '', $2, now() + interval '10 minutes', $3)
+	`, email, auth.HashVerificationCode(email, code), purpose)
 	if err != nil {
 		t.Fatalf("create verification code: %v", err)
 	}
 }
 
-func TestVerifyCodeRejectsDevCodeUnlessExplicitlyConfigured(t *testing.T) {
-	t.Setenv(devVerificationCodeEnv, "")
-	t.Setenv("APP_ENV", "")
+// A code minted for one flow must not be redeemable in the other.
+func TestVerificationCodePurposeIsolation(t *testing.T) {
+	const email = "purpose-isolation@multica.ai"
+	cleanupAuthTestEmail(t, email)
+	createVerificationCodeForTest(t, email, "246810", auth.VerificationPurposeSignup)
 
-	const email = "dev-code-disabled-test@multica.ai"
-	ctx := context.Background()
-
-	t.Cleanup(func() {
-		testPool.Exec(ctx, `DELETE FROM verification_code WHERE email = $1`, email)
+	w := postAuthJSON(testHandler.ResetPassword, "/auth/password-reset", map[string]string{
+		"email":    email,
+		"code":     "246810",
+		"password": testPassword,
 	})
-
-	createVerificationCodeForTest(t, email, "123456")
-
-	w := httptest.NewRecorder()
-	var buf bytes.Buffer
-	json.NewEncoder(&buf).Encode(map[string]string{"email": email, "code": "888888"})
-	req := httptest.NewRequest("POST", "/auth/verify-code", &buf)
-	req.Header.Set("Content-Type", "application/json")
-	testHandler.VerifyCode(w, req)
 	if w.Code != http.StatusBadRequest {
-		t.Fatalf("VerifyCode (disabled dev code): expected 400, got %d: %s", w.Code, w.Body.String())
+		t.Fatalf("cross-purpose redeem: expected 400, got %d: %s", w.Code, w.Body.String())
+	}
+	if n := dbfx.Count(t, `SELECT count(*) FROM "user" WHERE email = $1`, email); n != 0 {
+		t.Fatalf("cross-purpose redeem created %d users", n)
 	}
 }
 
-func TestVerifyCodeAcceptsConfiguredDevCodeOutsideProduction(t *testing.T) {
-	t.Setenv(devVerificationCodeEnv, "888888")
-	t.Setenv("APP_ENV", "development")
-
-	const email = "dev-code-enabled-test@multica.ai"
+// Rows written before the purpose column existed carry 'legacy' and must never
+// verify, so an upgrade cannot be used to log in with a pre-upgrade code.
+func TestLegacyVerificationCodeRowsAreUnredeemable(t *testing.T) {
+	const email = "legacy-code@multica.ai"
 	ctx := context.Background()
-
-	t.Cleanup(func() {
-		testPool.Exec(ctx, `DELETE FROM verification_code WHERE email = $1`, email)
-		testPool.Exec(ctx, `DELETE FROM "user" WHERE email = $1`, email)
-	})
-
-	createVerificationCodeForTest(t, email, "123456")
-
-	w := httptest.NewRecorder()
-	var buf bytes.Buffer
-	json.NewEncoder(&buf).Encode(map[string]string{"email": email, "code": "888888"})
-	req := httptest.NewRequest("POST", "/auth/verify-code", &buf)
-	req.Header.Set("Content-Type", "application/json")
-	testHandler.VerifyCode(w, req)
-	if w.Code != http.StatusOK {
-		t.Fatalf("VerifyCode (enabled dev code): expected 200, got %d: %s", w.Code, w.Body.String())
+	cleanupAuthTestEmail(t, email)
+	if _, err := testPool.Exec(ctx, `
+		INSERT INTO verification_code (email, code, code_hash, expires_at, purpose)
+		VALUES ($1, '246810', $2, now() + interval '10 minutes', 'legacy')
+	`, email, auth.HashVerificationCode(email, "246810")); err != nil {
+		t.Fatalf("insert legacy row: %v", err)
 	}
-}
 
-func TestVerifyCodeRejectsConfiguredDevCodeInProduction(t *testing.T) {
-	t.Setenv(devVerificationCodeEnv, "888888")
-	t.Setenv("APP_ENV", "production")
-
-	const email = "dev-code-production-test@multica.ai"
-	ctx := context.Background()
-
-	t.Cleanup(func() {
-		testPool.Exec(ctx, `DELETE FROM verification_code WHERE email = $1`, email)
+	w := postAuthJSON(testHandler.Signup, "/auth/signup", map[string]string{
+		"email":    email,
+		"code":     "246810",
+		"password": testPassword,
 	})
-
-	createVerificationCodeForTest(t, email, "123456")
-
-	w := httptest.NewRecorder()
-	var buf bytes.Buffer
-	json.NewEncoder(&buf).Encode(map[string]string{"email": email, "code": "888888"})
-	req := httptest.NewRequest("POST", "/auth/verify-code", &buf)
-	req.Header.Set("Content-Type", "application/json")
-	testHandler.VerifyCode(w, req)
 	if w.Code != http.StatusBadRequest {
-		t.Fatalf("VerifyCode (production dev code): expected 400, got %d: %s", w.Code, w.Body.String())
+		t.Fatalf("legacy code signup: expected 400, got %d: %s", w.Code, w.Body.String())
 	}
 }
 
-func TestVerifyCodeWrongCode(t *testing.T) {
-	t.Setenv(devVerificationCodeEnv, "")
-
+func TestSignupWrongCode(t *testing.T) {
 	const email = "wrong-code-test@multica.ai"
-	ctx := context.Background()
+	cleanupAuthTestEmail(t, email)
 
-	t.Cleanup(func() {
-		testPool.Exec(ctx, `DELETE FROM verification_code WHERE email = $1`, email)
+	w := postAuthJSON(testHandler.SendSignupCode, "/auth/signup/send-code", map[string]string{"email": email})
+	if w.Code != http.StatusOK {
+		t.Fatalf("SendSignupCode: expected 200, got %d: %s", w.Code, w.Body.String())
+	}
+
+	w = postAuthJSON(testHandler.Signup, "/auth/signup", map[string]string{
+		"email":    email,
+		"code":     "000000",
+		"password": testPassword,
 	})
-
-	// Send code
-	w := httptest.NewRecorder()
-	var buf bytes.Buffer
-	json.NewEncoder(&buf).Encode(map[string]string{"email": email})
-	req := httptest.NewRequest("POST", "/auth/send-code", &buf)
-	req.Header.Set("Content-Type", "application/json")
-	testHandler.SendCode(w, req)
-
-	// Verify with wrong code
-	w = httptest.NewRecorder()
-	buf.Reset()
-	json.NewEncoder(&buf).Encode(map[string]string{"email": email, "code": "000000"})
-	req = httptest.NewRequest("POST", "/auth/verify-code", &buf)
-	req.Header.Set("Content-Type", "application/json")
-	testHandler.VerifyCode(w, req)
 	if w.Code != http.StatusBadRequest {
-		t.Fatalf("VerifyCode (wrong code): expected 400, got %d: %s", w.Code, w.Body.String())
+		t.Fatalf("Signup (wrong code): expected 400, got %d: %s", w.Code, w.Body.String())
 	}
 }
 
-func TestVerifyCodeBruteForceProtection(t *testing.T) {
-	t.Setenv(devVerificationCodeEnv, "")
-
+func TestSignupBruteForceProtection(t *testing.T) {
 	const email = "bruteforce-test@multica.ai"
-	ctx := context.Background()
+	cleanupAuthTestEmail(t, email)
 
-	t.Cleanup(func() {
-		testPool.Exec(ctx, `DELETE FROM verification_code WHERE email = $1`, email)
-		testPool.Exec(ctx, `DELETE FROM verification_code_lockout WHERE email = $1`, email)
-	})
-
-	// Send code
-	w := httptest.NewRecorder()
-	var buf bytes.Buffer
-	json.NewEncoder(&buf).Encode(map[string]string{"email": email})
-	req := httptest.NewRequest("POST", "/auth/send-code", &buf)
-	req.Header.Set("Content-Type", "application/json")
-	testHandler.SendCode(w, req)
+	w := postAuthJSON(testHandler.SendSignupCode, "/auth/signup/send-code", map[string]string{"email": email})
 	if w.Code != http.StatusOK {
-		t.Fatalf("SendCode: expected 200, got %d: %s", w.Code, w.Body.String())
+		t.Fatalf("SendSignupCode: expected 200, got %d: %s", w.Code, w.Body.String())
 	}
 
 	// Capture actual code delivered via EmailService so we can try it after lockout
-	sentCode := lastSentVerificationCode(t, email)
+	sentCode := lastSentVerificationCode(t, email, auth.VerificationPurposeSignup)
 
 	// Exhaust all 5 attempts with wrong codes
 	for i := 0; i < 5; i++ {
-		w = httptest.NewRecorder()
-		buf.Reset()
-		json.NewEncoder(&buf).Encode(map[string]string{"email": email, "code": "000000"})
-		req = httptest.NewRequest("POST", "/auth/verify-code", &buf)
-		req.Header.Set("Content-Type", "application/json")
-		testHandler.VerifyCode(w, req)
+		w = postAuthJSON(testHandler.Signup, "/auth/signup", map[string]string{
+			"email":    email,
+			"code":     "000000",
+			"password": testPassword,
+		})
 		if w.Code != http.StatusBadRequest {
-			t.Fatalf("attempt %d: expected 400, got %d", i+1, w.Code)
+			t.Fatalf("attempt %d: expected 400, got %d: %s", i+1, w.Code, w.Body.String())
 		}
 	}
 
 	// Now even the correct code should be rejected (code is locked out)
-	w = httptest.NewRecorder()
-	buf.Reset()
-	json.NewEncoder(&buf).Encode(map[string]string{"email": email, "code": sentCode})
-	req = httptest.NewRequest("POST", "/auth/verify-code", &buf)
-	req.Header.Set("Content-Type", "application/json")
-	testHandler.VerifyCode(w, req)
+	w = postAuthJSON(testHandler.Signup, "/auth/signup", map[string]string{
+		"email":    email,
+		"code":     sentCode,
+		"password": testPassword,
+	})
 	if w.Code != http.StatusBadRequest {
 		t.Fatalf("after lockout: expected 400, got %d: %s", w.Code, w.Body.String())
 	}
 }
 
-func TestVerifyCodeNewUserHasNoWorkspace(t *testing.T) {
-	const email = "workspace-verify-test@multica.ai"
+func TestSignupNewUserHasNoWorkspace(t *testing.T) {
+	const email = "workspace-signup-test@multica.ai"
 	ctx := context.Background()
+	cleanupAuthTestEmail(t, email)
 
-	t.Cleanup(func() {
-		testPool.Exec(ctx, `DELETE FROM verification_code WHERE email = $1`, email)
-		testPool.Exec(ctx, `DELETE FROM verification_code_lockout WHERE email = $1`, email)
-		testPool.Exec(ctx, `DELETE FROM "user" WHERE email = $1`, email)
-	})
-
-	// Send code
-	w := httptest.NewRecorder()
-	var buf bytes.Buffer
-	json.NewEncoder(&buf).Encode(map[string]string{"email": email})
-	req := httptest.NewRequest("POST", "/auth/send-code", &buf)
-	req.Header.Set("Content-Type", "application/json")
-	testHandler.SendCode(w, req)
-
-	sentCode := lastSentVerificationCode(t, email)
-
-	// Verify
-	w = httptest.NewRecorder()
-	buf.Reset()
-	json.NewEncoder(&buf).Encode(map[string]string{"email": email, "code": sentCode})
-	req = httptest.NewRequest("POST", "/auth/verify-code", &buf)
-	req.Header.Set("Content-Type", "application/json")
-	testHandler.VerifyCode(w, req)
+	w := postAuthJSON(testHandler.SendSignupCode, "/auth/signup/send-code", map[string]string{"email": email})
 	if w.Code != http.StatusOK {
-		t.Fatalf("VerifyCode: expected 200, got %d: %s", w.Code, w.Body.String())
+		t.Fatalf("SendSignupCode: expected 200, got %d: %s", w.Code, w.Body.String())
+	}
+	sentCode := lastSentVerificationCode(t, email, auth.VerificationPurposeSignup)
+
+	w = postAuthJSON(testHandler.Signup, "/auth/signup", map[string]string{
+		"email":    email,
+		"code":     sentCode,
+		"password": testPassword,
+	})
+	if w.Code != http.StatusOK {
+		t.Fatalf("Signup: expected 200, got %d: %s", w.Code, w.Body.String())
 	}
 
 	user, err := testHandler.Queries.GetUserByEmail(ctx, email)
@@ -2608,6 +2612,153 @@ func TestVerifyCodeNewUserHasNoWorkspace(t *testing.T) {
 	}
 	if len(workspaces) != 0 {
 		t.Fatalf("ListWorkspaces: expected 0 workspaces for new user, got %d", len(workspaces))
+	}
+}
+
+func TestLoginWithPassword(t *testing.T) {
+	const email = "login-password@multica.ai"
+	cleanupAuthTestEmail(t, email)
+	createPasswordUserForTest(t, email, testPassword)
+
+	w := postAuthJSON(testHandler.Login, "/auth/login", map[string]string{
+		"email":    " " + strings.ToUpper(email) + " ",
+		"password": testPassword,
+	})
+	if w.Code != http.StatusOK {
+		t.Fatalf("Login: expected 200, got %d: %s", w.Code, w.Body.String())
+	}
+
+	var resp LoginResponse
+	json.NewDecoder(w.Body).Decode(&resp)
+	if resp.Token == "" {
+		t.Fatal("Login: expected non-empty token")
+	}
+	if resp.User.Email != email {
+		t.Fatalf("Login: expected email '%s', got '%s'", email, resp.User.Email)
+	}
+}
+
+// Every failed sign-in must look the same, so the endpoint cannot be used to
+// learn which addresses have accounts or which of them have a password set.
+func TestLoginFailuresAreIndistinguishable(t *testing.T) {
+	const withPassword = "login-wrong-password@multica.ai"
+	const withoutPassword = "login-no-password@multica.ai"
+	const unknown = "login-unknown@multica.ai"
+	cleanupAuthTestEmail(t, withPassword)
+	cleanupAuthTestEmail(t, withoutPassword)
+	cleanupAuthTestEmail(t, unknown)
+	createPasswordUserForTest(t, withPassword, testPassword)
+	dbfx.User(t, "No Password", withoutPassword)
+
+	for _, tt := range []struct {
+		name  string
+		email string
+	}{
+		{"wrong password", withPassword},
+		{"account without a password", withoutPassword},
+		{"unknown address", unknown},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			w := postAuthJSON(testHandler.Login, "/auth/login", map[string]string{
+				"email":    tt.email,
+				"password": testPassword,
+			})
+			if w.Code != http.StatusUnauthorized {
+				t.Fatalf("Login: expected 401, got %d: %s", w.Code, w.Body.String())
+			}
+			var resp map[string]string
+			json.NewDecoder(w.Body).Decode(&resp)
+			if resp["error"] != invalidCredentialsMessage {
+				t.Fatalf("Login: expected %q, got %q", invalidCredentialsMessage, resp["error"])
+			}
+			if len(w.Result().Cookies()) != 0 {
+				t.Fatal("a failed sign-in must not establish a session")
+			}
+		})
+	}
+}
+
+func TestLoginPasswordLockout(t *testing.T) {
+	const email = "login-lockout@multica.ai"
+	cleanupAuthTestEmail(t, email)
+	createPasswordUserForTest(t, email, testPassword)
+
+	h := *testHandler
+	h.PasswordLoginLockoutThreshold = 3
+	h.PasswordLoginLockoutDuration = 10 * time.Minute
+
+	for i := 0; i < 3; i++ {
+		w := postAuthJSON(h.Login, "/auth/login", map[string]string{
+			"email":    email,
+			"password": "not-the-password",
+		})
+		if w.Code != http.StatusUnauthorized {
+			t.Fatalf("attempt %d: expected 401, got %d: %s", i+1, w.Code, w.Body.String())
+		}
+	}
+
+	w := postAuthJSON(h.Login, "/auth/login", map[string]string{
+		"email":    email,
+		"password": testPassword,
+	})
+	if w.Code != http.StatusTooManyRequests {
+		t.Fatalf("locked-out sign-in: expected 429, got %d: %s", w.Code, w.Body.String())
+	}
+	if w.Header().Get("Retry-After") == "" {
+		t.Fatal("expected Retry-After header when locked out")
+	}
+}
+
+func TestSendPasswordResetCodeAnswersUnknownAddressLikeKnown(t *testing.T) {
+	const unknown = "reset-unknown@multica.ai"
+	cleanupAuthTestEmail(t, unknown)
+
+	w := postAuthJSON(testHandler.SendPasswordResetCode, "/auth/password-reset/send-code", map[string]string{"email": unknown})
+	if w.Code != http.StatusOK {
+		t.Fatalf("SendPasswordResetCode (unknown): expected 200, got %d: %s", w.Code, w.Body.String())
+	}
+	if n := dbfx.Count(t, `SELECT count(*) FROM verification_code WHERE email = $1`, unknown); n != 0 {
+		t.Fatalf("an unknown address must not receive a code, got %d rows", n)
+	}
+}
+
+// Accounts created before passwords existed carry no password_hash; the reset
+// flow is how their owners get one.
+func TestResetPasswordGivesAccountWithoutPasswordOne(t *testing.T) {
+	const email = "reset-password@multica.ai"
+	ctx := context.Background()
+	cleanupAuthTestEmail(t, email)
+	dbfx.User(t, "Reset Password User", email)
+
+	w := postAuthJSON(testHandler.SendPasswordResetCode, "/auth/password-reset/send-code", map[string]string{"email": email})
+	if w.Code != http.StatusOK {
+		t.Fatalf("SendPasswordResetCode: expected 200, got %d: %s", w.Code, w.Body.String())
+	}
+	code := lastSentVerificationCode(t, email, auth.VerificationPurposePasswordReset)
+
+	w = postAuthJSON(testHandler.ResetPassword, "/auth/password-reset", map[string]string{
+		"email":    email,
+		"code":     code,
+		"password": testPassword,
+	})
+	if w.Code != http.StatusOK {
+		t.Fatalf("ResetPassword: expected 200, got %d: %s", w.Code, w.Body.String())
+	}
+
+	user, err := testHandler.Queries.GetUserByEmail(ctx, email)
+	if err != nil {
+		t.Fatalf("GetUserByEmail: %v", err)
+	}
+	if !auth.VerifyPassword(testPassword, user.PasswordHash.String) {
+		t.Fatal("ResetPassword: stored hash does not verify the new password")
+	}
+
+	w = postAuthJSON(testHandler.Login, "/auth/login", map[string]string{
+		"email":    email,
+		"password": testPassword,
+	})
+	if w.Code != http.StatusOK {
+		t.Fatalf("Login after reset: expected 200, got %d: %s", w.Code, w.Body.String())
 	}
 }
 

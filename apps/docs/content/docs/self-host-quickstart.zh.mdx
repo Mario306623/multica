@@ -227,7 +227,7 @@ curl -fsS https://app.example.com/api/config | grep -o '"daemon_server_url":"[^"
 
 ## 登录并创建工作区 [#4-登录并创建工作区]
 
-打开本机的 `http://localhost:3000`，或刚才配置的 `https://app.example.com`，输入邮箱获取验证码。
+打开本机的 `http://localhost:3000`，或刚才配置的 `https://app.example.com`，选择**注册账号**并输入邮箱获取验证码。
 
 默认没有配置邮件服务。请求验证码后，可以从 backend 日志中读取：
 
@@ -239,14 +239,10 @@ docker compose -f docker-compose.selfhost.yml logs backend \
 日志中会出现类似内容：
 
 ```text
-[DEV] Verification code for you@example.com: 123456
+[DEV] Verification code for you@example.com (signup): 123456
 ```
 
-输入验证码并创建第一个工作区。配置 Resend 或 SMTP 后，验证码通过邮件发送，成员无需读取容器日志，具体见[登录与注册配置](/auth-setup)。
-
-<Callout type="warning">
-自托管部署默认使用 `APP_ENV=production`，不会启用固定验证码。不要在公网实例上设置 `MULTICA_DEV_VERIFICATION_CODE`。
-</Callout>
+输入验证码并设置密码，然后创建第一个工作区。之后使用该邮箱和密码登录。配置 Resend 或 SMTP 后，验证码通过邮件发送，成员无需读取容器日志，具体见[登录与注册配置](/auth-setup)。
 
 </Step>
 <Step>

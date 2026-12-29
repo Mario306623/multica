@@ -24,6 +24,8 @@ import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
+import { devSignIn } from "./dev-signin.mjs";
+
 const KINDS = ["chat", "builder", "issue", "task", "sidebar", "guest", "app-request", "app-resume"];
 // `sidebar` fills the whole Work panel, `guest` adds a workspace member, and the
 // app fixtures need Composio, so
@@ -538,8 +540,18 @@ const GUEST_ISSUES = {
 };
 
 const guestMention = (guest) => `[@${guest.name}](mention://member/${guest.id})`;
-// `make up` writes the code into the env file, which `make env-exec` exports.
-const devCode = () => process.env.MULTICA_DEV_VERIFICATION_CODE || "888888";
+
+// Signs an address in against the managed environment and returns the session
+// the backend issued. The password comes from the env file `make up` writes,
+// which `make env-exec` exports; the helper creates the account the first time
+// and resets its password afterwards.
+function devSession(profile, email) {
+  const databaseUrl = process.env.DATABASE_URL;
+  if (!databaseUrl) fail("DATABASE_URL is not set; run this through `make env-exec`.");
+  const password = process.env.MULTICA_DEV_PASSWORD;
+  if (!password) fail("MULTICA_DEV_PASSWORD is not set; `make up` writes one into the env file.");
+  return devSignIn({ apiUrl: profile.apiUrl, databaseUrl, email, password });
+}
 
 // -------------------------------------------------------------- fixtures ---
 
@@ -706,25 +718,11 @@ async function seedTask({ request, profile, runtime, worker, appUrl, slug, queue
 
 const MEMBER_EMAIL = "alice@localhost";
 
-// Signs Alice in with the environment's fixed verification code and makes her
-// a plain member of the workspace, so runs she starts route team-account
-// requests to the admins and she sees "Ask an admin" in the UI.
+// Signs Alice in with the environment's dev password and makes her a plain
+// member of the workspace, so runs she starts route team-account requests to
+// the admins and she sees "Ask an admin" in the UI.
 async function ensureMember(request, profile) {
-  const post = async (path, body) => {
-    const response = await fetch(`${profile.apiUrl}${path}`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(body),
-    });
-    const text = await response.text();
-    if (!response.ok) throw new Error(`POST ${path} → ${response.status} ${text.slice(0, 300)}`);
-    return text ? JSON.parse(text) : null;
-  };
-  await post("/auth/send-code", { email: MEMBER_EMAIL });
-  const { token } = await post("/auth/verify-code", {
-    email: MEMBER_EMAIL,
-    code: process.env.MULTICA_DEV_VERIFICATION_CODE || "888888",
-  });
+  const { token } = await devSession(profile, MEMBER_EMAIL);
   const asMember = client({ ...profile, token });
   await asMember("PATCH", "/api/me", { name: "Alice" });
   await asMember("POST", "/api/me/onboarding/complete", {}).catch(() => {});
@@ -967,7 +965,7 @@ function createSidebarIssue(request, spec, projects, agent) {
   });
 }
 
-// send-code is rate-limited to 5 a minute, so the guest's token is kept in the
+// Requesting a code is rate-limited, so the guest's token is kept in the
 // environment's profile directory and a rerun signs in again only when that
 // token no longer works. `make destroy` removes it with the profile.
 async function guestSession(profile, email) {
@@ -980,10 +978,8 @@ async function guestSession(profile, email) {
     // No saved token, or it stopped working: sign in below.
   }
 
-  const anonymous = client({ ...profile, token: "" });
-  await anonymous("POST", "/auth/send-code", { email });
-  const verified = await anonymous("POST", "/auth/verify-code", { email, code: devCode() });
-  const created = await client({ ...profile, token: verified.token })("POST", "/api/tokens", {
+  const { token: sessionToken } = await devSession(profile, email);
+  const created = await client({ ...profile, token: sessionToken })("POST", "/api/tokens", {
     name: "dev-fixtures guest",
     expires_in_days: 365,
   });

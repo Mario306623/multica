@@ -1,27 +1,11 @@
-import type { Metadata } from "next";
-import { pageMetadata } from "@/features/landing/utils/page-metadata";
-import { HomePage } from "@/features/landing/site/home-page";
-import { getHomeDownload } from "@/features/landing/utils/home-download";
-import { RedirectIfAuthenticated } from "@/features/landing/components/redirect-if-authenticated";
-import { createLandingDict } from "@/features/landing/i18n/dictionary";
-import { faqPageJsonLd, jsonLdScript } from "@/features/landing/structured-data";
-import { getRequestLocale } from "@/lib/request-locale";
+import { redirect } from "next/navigation";
 
-export function generateMetadata(): Promise<Metadata> {
-  return pageMetadata("home", "/");
-}
-
-export default async function LandingPage() {
-  const { faq } = createLandingDict(await getRequestLocale());
-
-  return (
-    <>
-      <script
-        type="application/ld+json"
-        dangerouslySetInnerHTML={{ __html: jsonLdScript(faqPageJsonLd(faq)) }}
-      />
-      <RedirectIfAuthenticated />
-      <HomePage download={await getHomeDownload()} />
-    </>
-  );
+/**
+ * The marketing homepage is retired: the root path is the app entry point and
+ * serves the login page. `/login` already resolves a visitor who arrives
+ * authenticated against their workspace list (including pending invitations),
+ * so no separate redirect is needed here.
+ */
+export default function RootPage() {
+  redirect("/login");
 }

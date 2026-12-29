@@ -3336,6 +3336,19 @@ export const EMPTY_USER: User = {
   updated_at: "",
 };
 
+// Credential endpoints (`/auth/signup`, `/auth/login`, `/auth/password-reset`,
+// `/auth/google`) answer with the session token plus the account it belongs to.
+// Both fields are required: a body that parses to neither must fail the sign-in
+// rather than persist an empty credential, so callers throw on the fallback
+// instead of degrading to an anonymous session.
+
+export const LoginResponseSchema = z
+  .object({
+    token: z.string(),
+    user: UserSchema,
+  })
+  .loose();
+
 // Cross-workspace unread inbox summary (`/api/inbox/unread-summary` GET).
 // One entry per workspace the user belongs to that has unread items; the
 // sidebar derives the workspace-switcher dot from it. Lenient per the usual

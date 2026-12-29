@@ -527,6 +527,18 @@ export const EMPTY_USER: User = {
   updated_at: "",
 };
 
+// Credential endpoints (`/auth/signup`, `/auth/login`, `/auth/password-reset`)
+// answer with the session token plus the account it belongs to. Both fields
+// stay required: a body that parses to neither must fail the sign-in rather
+// than persist an empty credential, so callers throw on the fallback instead
+// of degrading to an anonymous session.
+export const LoginResponseSchema = z
+  .object({
+    token: z.string(),
+    user: UserSchema,
+  })
+  .loose();
+
 export const WorkspaceSchema: z.ZodType<Workspace> = z.object({
   id: z.string(),
   name: z.string().default(""),

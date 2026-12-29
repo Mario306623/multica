@@ -19,6 +19,8 @@ import {
   InputOTPGroup,
   InputOTPSlot,
 } from "@multica/ui/components/ui/input-otp";
+import { Eye, EyeOff, Loader2, Lock, Mail } from "@multica/ui/icons";
+import { cn } from "@multica/ui/lib/utils";
 import { useAuthStore } from "@multica/core/auth";
 import { workspaceKeys } from "@multica/core/workspace/queries";
 import { api } from "@multica/core/api";
@@ -30,6 +32,7 @@ import {
   redirectToCliCallback,
 } from "./cli-callback";
 import { CliAuthorizeCard } from "./cli-authorize-card";
+import { AuthShell } from "./auth-shell";
 import {
   createGoogleOAuthState,
   type GoogleOAuthStateMetadata,
@@ -38,6 +41,36 @@ import {
 export { validateCliCallback, formatCliCallbackHost, redirectToCliCallback };
 
 // Types
+
+/**
+ * Sign-in is one step; registration and password reset are two each, because
+ * both prove the address with an emailed code before the password exists.
+ */
+type Step =
+  | "signin"
+  | "signup_email"
+  | "signup_code"
+  | "reset_email"
+  | "reset_code"
+  | "cli_confirm";
+
+/** How the visible step arrived: forward, back, or on first paint. */
+type StepMotion = "fade" | "next" | "prev";
+
+const STEP_ENTER_CLASS: Record<StepMotion, string> = {
+  fade: "animate-inbox-enter-fade",
+  next: "animate-inbox-enter-next",
+  prev: "animate-inbox-enter-prev",
+};
+
+const OTP_SLOT_INDEXES = [0, 1, 2, 3, 4, 5] as const;
+
+const RESEND_COOLDOWN_SECONDS = 60;
+
+/** Mirrors `auth.MinPasswordLength` in the server; the server re-checks it. */
+const MIN_PASSWORD_LENGTH = 8;
+/** Mirrors `auth.MaxPasswordLength` in the server; the server re-checks it. */
+const MAX_PASSWORD_LENGTH = 128;
 
 interface GoogleAuthConfig {
   clientId: string;
@@ -74,6 +107,151 @@ interface LoginPageProps {
   extra?: ReactNode;
 }
 
+// Shared pieces
+
+/**
+ * Frame every step shares: the card stays put and only its content remounts
+ * on a step change, which is what replays the enter animation.
+ */
+function StepCard({
+  step,
+  motion,
+  logo,
+  title,
+  description,
+  children,
+  footer,
+}: {
+  step: Step;
+  motion: StepMotion;
+  logo?: ReactNode;
+  title: string;
+  description?: ReactNode;
+  children: ReactNode;
+  footer?: ReactNode;
+}) {
+  return (
+    <AuthShell>
+      <Card className="w-full py-6 shadow-[var(--floating-shadow)]">
+        <div
+          key={step}
+          className={cn("flex flex-col gap-4", STEP_ENTER_CLASS[motion])}
+        >
+          <CardHeader className="px-6 text-center">
+            {logo && <div className="mx-auto mb-4">{logo}</div>}
+            <CardTitle className="text-display-sm font-semibold tracking-tight">
+              {title}
+            </CardTitle>
+            {description && <CardDescription>{description}</CardDescription>}
+          </CardHeader>
+          <CardContent className="space-y-4 px-6">{children}</CardContent>
+          {footer && (
+            <CardFooter className="flex flex-col gap-3 px-6">{footer}</CardFooter>
+          )}
+        </div>
+      </Card>
+    </AuthShell>
+  );
+}
+
+function ErrorText({ children }: { children: ReactNode }) {
+  if (!children) return null;
+  return (
+    <p role="alert" className="animate-inbox-enter-fade text-body text-destructive">
+      {children}
+    </p>
+  );
+}
+
+function EmailField({
+  id,
+  value,
+  onChange,
+  label,
+  placeholder,
+  autoFocus,
+}: {
+  id: string;
+  value: string;
+  onChange: (value: string) => void;
+  label: string;
+  placeholder: string;
+  autoFocus?: boolean;
+}) {
+  return (
+    <div className="space-y-2">
+      <Label htmlFor={id}>{label}</Label>
+      <div className="relative">
+        <Mail className="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-muted-foreground" />
+        <Input
+          id={id}
+          type="email"
+          placeholder={placeholder}
+          value={value}
+          onChange={(e) => onChange(e.target.value)}
+          autoComplete="email"
+          autoFocus={autoFocus}
+          required
+          className="h-9 pl-8"
+        />
+      </div>
+    </div>
+  );
+}
+
+function PasswordField({
+  id,
+  value,
+  onChange,
+  label,
+  autoComplete,
+  showLabel,
+  hideLabel,
+  autoFocus,
+}: {
+  id: string;
+  value: string;
+  onChange: (value: string) => void;
+  label: string;
+  autoComplete: "current-password" | "new-password";
+  showLabel: string;
+  hideLabel: string;
+  autoFocus?: boolean;
+}) {
+  const [visible, setVisible] = useState(false);
+  return (
+    <div className="space-y-2">
+      <Label htmlFor={id}>{label}</Label>
+      <div className="relative">
+        <Lock className="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-muted-foreground" />
+        <Input
+          id={id}
+          type={visible ? "text" : "password"}
+          value={value}
+          onChange={(e) => onChange(e.target.value)}
+          autoComplete={autoComplete}
+          autoFocus={autoFocus}
+          maxLength={MAX_PASSWORD_LENGTH}
+          required
+          className="h-9 pr-9 pl-8"
+        />
+        <button
+          type="button"
+          onClick={() => setVisible((shown) => !shown)}
+          aria-label={visible ? hideLabel : showLabel}
+          className="absolute top-1/2 right-2 -translate-y-1/2 text-muted-foreground transition-colors hover:text-foreground"
+        >
+          {visible ? (
+            <EyeOff className="size-4" />
+          ) : (
+            <Eye className="size-4" />
+          )}
+        </button>
+      </div>
+    </div>
+  );
+}
+
 // Component
 
 export function LoginPage({
@@ -87,8 +265,10 @@ export function LoginPage({
 }: LoginPageProps) {
   const { t } = useT("auth");
   const qc = useQueryClient();
-  const [step, setStep] = useState<"email" | "code" | "cli_confirm">("email");
+  const [step, setStep] = useState<Step>("signin");
+  const [stepMotion, setStepMotion] = useState<StepMotion>("fade");
   const [email, setEmail] = useState("");
+  const [password, setPassword] = useState("");
   const [code, setCode] = useState("");
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
@@ -96,7 +276,7 @@ export function LoginPage({
   const [existingUser, setExistingUser] = useState<User | null>(null);
   // Tracks how the session was detected so handleCliAuthorize uses the matching
   // token source (cookie → issueCliToken, localStorage → stored token,
-  // verified → freshly verified OTP token awaiting explicit CLI confirmation).
+  // verified → freshly issued token awaiting explicit CLI confirmation).
   const authSourceRef = useRef<"cookie" | "localStorage" | "verified">("cookie");
   const pendingCliTokenRef = useRef<string | null>(null);
   // The last session ended because the server rejected its credential, not
@@ -104,6 +284,14 @@ export function LoginPage({
   // the app having lost their work for no reason.
   const sessionExpired = useAuthStore((state) => state.expired);
   const accessNotAllowed = useAuthStore((state) => state.accessNotAllowed);
+
+  // The flow only ever moves one step at a time, so the direction is known when
+  // the step changes and the shared enter animation can play it. A cold arrival
+  // fades instead.
+  const goToStep = useCallback((next: Step, motion: StepMotion = "next") => {
+    setStepMotion(motion);
+    setStep(next);
+  }, []);
 
   // Check for existing session when CLI callback is present.
   // Prioritises cookie auth (= current browser session) to avoid authorising
@@ -125,7 +313,7 @@ export function LoginPage({
       .then((user) => {
         authSourceRef.current = "cookie";
         setExistingUser(user);
-        setStep("cli_confirm");
+        goToStep("cli_confirm");
       })
       .catch(() => {
         // Cookie auth failed — fall back to the token this browser had.
@@ -138,14 +326,14 @@ export function LoginPage({
           .then((user) => {
             authSourceRef.current = "localStorage";
             setExistingUser(user);
-            setStep("cli_confirm");
+            goToStep("cli_confirm");
           })
           .catch(() => {
             api.setToken(null);
             localStorage.removeItem("multica_token");
           });
       });
-  }, [cliCallback]);
+  }, [cliCallback, goToStep]);
 
   // Cooldown timer for resend
   useEffect(() => {
@@ -153,89 +341,6 @@ export function LoginPage({
     const timer = setTimeout(() => setCooldown((c) => c - 1), 1000);
     return () => clearTimeout(timer);
   }, [cooldown]);
-
-  const handleSendCode = useCallback(
-    async (e?: React.FormEvent) => {
-      e?.preventDefault();
-      if (!email) {
-        setError(t(($) => $.common.email_required));
-        return;
-      }
-      setLoading(true);
-      setError("");
-      try {
-        await useAuthStore.getState().sendCode(email);
-        setStep("code");
-        setCode("");
-        setCooldown(60);
-      } catch (err) {
-        setError(
-          err instanceof Error
-            ? err.message
-            : `${t(($) => $.errors.send_failed)} ${t(($) => $.errors.server_unreachable)}`,
-        );
-      } finally {
-        setLoading(false);
-      }
-    },
-    [email, t],
-  );
-
-  const handleVerify = useCallback(
-    async (value: string) => {
-      if (value.length !== 6) return;
-      setLoading(true);
-      setError("");
-      try {
-        if (cliCallback) {
-          // CLI path: verify credentials, then require an explicit confirmation
-          // step showing the target callback host before redirecting the token.
-          const { token, user } = await api.verifyCode(email, value);
-          localStorage.setItem("multica_token", token);
-          api.setToken(token);
-          onTokenObtained?.();
-          pendingCliTokenRef.current = token;
-          authSourceRef.current = "verified";
-          setExistingUser(user ?? ({ id: "", email, name: "" } as User));
-          setStep("cli_confirm");
-          setLoading(false);
-          return;
-        }
-
-        // Normal path: seed the workspace list into the Query cache so the
-        // caller's onSuccess can read it synchronously to compute a destination
-        // URL (first workspace's slug, or /workspaces/new for zero-workspace
-        // users).
-        await useAuthStore.getState().verifyCode(email, value);
-        const wsList = await api.listWorkspaces();
-        qc.setQueryData(workspaceKeys.list(), wsList);
-        onTokenObtained?.();
-        onSuccess();
-      } catch (err) {
-        setError(
-          err instanceof Error
-            ? err.message
-            : t(($) => $.errors.code_invalid),
-        );
-        setCode("");
-        setLoading(false);
-      }
-    },
-    [email, onSuccess, cliCallback, onTokenObtained, qc, t],
-  );
-
-  const handleResend = async () => {
-    if (cooldown > 0) return;
-    setError("");
-    try {
-      await useAuthStore.getState().sendCode(email);
-      setCooldown(60);
-    } catch (err) {
-      setError(
-        err instanceof Error ? err.message : t(($) => $.errors.resend_failed),
-      );
-    }
-  };
 
   const handleCliAuthorize = async () => {
     if (!cliCallback) return;
@@ -265,7 +370,7 @@ export function LoginPage({
       pendingCliTokenRef.current = null;
       setError(t(($) => $.errors.cli_auth_failed));
       setExistingUser(null);
-      setStep("email");
+      goToStep("signin", "prev");
       setLoading(false);
     }
   };
@@ -290,6 +395,153 @@ export function LoginPage({
     window.location.href = `https://accounts.google.com/o/oauth2/v2/auth?${params}`;
   };
 
+  /**
+   * CLI path: hold the freshly issued token back until the user confirms the
+   * target callback host, rather than signing this browser in behind their
+   * back.
+   */
+  const adoptCliSession = (token: string, user: User | undefined) => {
+    localStorage.setItem("multica_token", token);
+    api.setToken(token);
+    onTokenObtained?.();
+    pendingCliTokenRef.current = token;
+    authSourceRef.current = "verified";
+    setExistingUser(user ?? ({ id: "", email, name: "" } as User));
+    goToStep("cli_confirm");
+  };
+
+  /**
+   * Normal path: seed the workspace list into the Query cache so the caller's
+   * onSuccess can read it synchronously to compute a destination URL (first
+   * workspace's slug, or /workspaces/new for zero-workspace users).
+   */
+  const finishSignIn = async () => {
+    const wsList = await api.listWorkspaces();
+    qc.setQueryData(workspaceKeys.list(), wsList);
+    onTokenObtained?.();
+    onSuccess();
+  };
+
+  const sendCodeFor = async (flow: "signup" | "reset") => {
+    if (flow === "signup") {
+      await useAuthStore.getState().sendSignupCode(email);
+    } else {
+      await useAuthStore.getState().sendPasswordResetCode(email);
+    }
+  };
+
+  const handleSendCode = async (flow: "signup" | "reset", e?: React.FormEvent) => {
+    e?.preventDefault();
+    if (!email) {
+      setError(t(($) => $.common.email_required));
+      return;
+    }
+    setLoading(true);
+    setError("");
+    try {
+      await sendCodeFor(flow);
+      goToStep(flow === "signup" ? "signup_code" : "reset_code");
+      setCode("");
+      setPassword("");
+      setCooldown(RESEND_COOLDOWN_SECONDS);
+    } catch (err) {
+      setError(
+        err instanceof Error
+          ? err.message
+          : `${t(($) => $.errors.send_failed)} ${t(($) => $.errors.server_unreachable)}`,
+      );
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const handleResend = async () => {
+    if (cooldown > 0) return;
+    setError("");
+    try {
+      await sendCodeFor(step === "signup_code" ? "signup" : "reset");
+      setCooldown(RESEND_COOLDOWN_SECONDS);
+    } catch (err) {
+      setError(
+        err instanceof Error ? err.message : t(($) => $.errors.resend_failed),
+      );
+    }
+  };
+
+  const handleSignIn = async (e?: React.FormEvent) => {
+    e?.preventDefault();
+    if (!email) {
+      setError(t(($) => $.common.email_required));
+      return;
+    }
+    if (!password) {
+      setError(t(($) => $.common.password_required));
+      return;
+    }
+    setLoading(true);
+    setError("");
+    try {
+      if (cliCallback) {
+        const { token, user } = await api.login({ email, password });
+        adoptCliSession(token, user);
+        return;
+      }
+      await useAuthStore.getState().login({ email, password });
+      await finishSignIn();
+    } catch (err) {
+      setError(
+        err instanceof Error ? err.message : t(($) => $.errors.signin_failed),
+      );
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  /**
+   * Both code steps end the same way: redeem the code with the password the
+   * user chose, then sign in. Registration creates the account and a reset
+   * replaces the password on the existing one.
+   */
+  const handleRedeemCode = async (flow: "signup" | "reset", e?: React.FormEvent) => {
+    e?.preventDefault();
+    if (code.length !== 6) {
+      setError(t(($) => $.errors.code_invalid));
+      return;
+    }
+    // Checked here so a rejected password does not spend one of the code's
+    // attempts on a round trip.
+    if (Array.from(password).length < MIN_PASSWORD_LENGTH) {
+      setError(
+        t(($) => $.common.password_too_short, { min: MIN_PASSWORD_LENGTH }),
+      );
+      return;
+    }
+    setLoading(true);
+    setError("");
+    try {
+      if (cliCallback) {
+        const session =
+          flow === "signup"
+            ? await api.signup({ email, code, password })
+            : await api.resetPassword({ email, code, password });
+        adoptCliSession(session.token, session.user);
+        return;
+      }
+      if (flow === "signup") {
+        await useAuthStore.getState().signup({ email, code, password });
+      } else {
+        await useAuthStore.getState().resetPassword({ email, code, password });
+      }
+      await finishSignIn();
+    } catch (err) {
+      setError(
+        err instanceof Error ? err.message : t(($) => $.errors.code_invalid),
+      );
+    } finally {
+      setLoading(false);
+    }
+  };
+
   // CLI confirm step
 
   if (step === "cli_confirm" && existingUser && cliCallback) {
@@ -306,135 +558,212 @@ export function LoginPage({
           pendingCliTokenRef.current = null;
           setExistingUser(null);
           setError("");
-          setStep("email");
+          goToStep("signin", "prev");
         }}
       />
     );
   }
 
-  // Code verification step
+  // Code steps
 
-  if (step === "code") {
+  if (step === "signup_code" || step === "reset_code") {
+    const isSignup = step === "signup_code";
+    const formId = isSignup ? "signup-form" : "reset-form";
     return (
-      <div className="flex min-h-svh items-center justify-center">
-        <Card className="w-full max-w-sm">
-          <CardHeader className="text-center">
-            {logo && <div className="mx-auto mb-4">{logo}</div>}
-            <CardTitle className="text-display-sm">
-              {t(($) => $.verify.title)}
-            </CardTitle>
-            <CardDescription>
-              {t(($) => $.verify.description, { email })}
-            </CardDescription>
-          </CardHeader>
-          <CardContent className="flex flex-col items-center gap-4">
-            <InputOTP
-              autoFocus
-              maxLength={6}
-              value={code}
-              onChange={(value) => {
-                setCode(value);
-                if (value.length === 6) handleVerify(value);
-              }}
-              disabled={loading}
+      <StepCard
+        step={step}
+        motion={stepMotion}
+        logo={logo}
+        title={isSignup ? t(($) => $.signup.verify_title) : t(($) => $.reset.verify_title)}
+        description={
+          isSignup
+            ? t(($) => $.signup.verify_description, { email })
+            : t(($) => $.reset.verify_description, { email })
+        }
+        footer={
+          <>
+            <Button
+              type="submit"
+              form={formId}
+              className="w-full"
+              size="lg"
+              disabled={loading || code.length !== 6 || !password}
+              aria-busy={loading || undefined}
             >
-              <InputOTPGroup>
-                <InputOTPSlot index={0} />
-                <InputOTPSlot index={1} />
-                <InputOTPSlot index={2} />
-                <InputOTPSlot index={3} />
-                <InputOTPSlot index={4} />
-                <InputOTPSlot index={5} />
-              </InputOTPGroup>
-            </InputOTP>
-            {error && (
-              <p className="text-body text-destructive">{error}</p>
-            )}
-            <div className="flex items-center gap-2 text-body text-muted-foreground">
-              <button
-                type="button"
-                onClick={handleResend}
-                disabled={cooldown > 0}
-                className="text-primary underline-offset-4 hover:underline disabled:text-muted-foreground disabled:no-underline disabled:cursor-not-allowed"
-              >
-                {cooldown > 0
-                  ? t(($) => $.verify.resend_cooldown, { seconds: cooldown })
-                  : t(($) => $.verify.resend)}
-              </button>
-            </div>
-          </CardContent>
-          <CardFooter>
+              {loading && (
+                <Loader2 className="size-4 animate-spin motion-reduce:animate-none" />
+              )}
+              {loading
+                ? isSignup
+                  ? t(($) => $.signup.submitting)
+                  : t(($) => $.reset.submitting)
+                : isSignup
+                  ? t(($) => $.signup.submit)
+                  : t(($) => $.reset.submit)}
+            </Button>
             <Button
               type="button"
               variant="ghost"
               className="w-full"
               onClick={() => {
-                setStep("email");
+                goToStep(isSignup ? "signup_email" : "reset_email", "prev");
                 setCode("");
+                setPassword("");
                 setError("");
               }}
             >
               {t(($) => $.common.back)}
             </Button>
-          </CardFooter>
-        </Card>
-      </div>
+          </>
+        }
+      >
+        <form
+          id={formId}
+          onSubmit={(e) => handleRedeemCode(isSignup ? "signup" : "reset", e)}
+          className="space-y-4"
+        >
+          <div className="flex justify-center">
+            <InputOTP
+              autoFocus
+              maxLength={6}
+              value={code}
+              onChange={setCode}
+              disabled={loading}
+            >
+              <InputOTPGroup className="gap-2">
+                {OTP_SLOT_INDEXES.map((index) => (
+                  <InputOTPSlot
+                    key={index}
+                    index={index}
+                    className="size-9 rounded-lg border text-title-sm sm:size-10"
+                  />
+                ))}
+              </InputOTPGroup>
+            </InputOTP>
+          </div>
+          <PasswordField
+            id={`${formId}-password`}
+            value={password}
+            onChange={setPassword}
+            label={isSignup ? t(($) => $.common.password) : t(($) => $.common.new_password)}
+            autoComplete="new-password"
+            showLabel={t(($) => $.common.show_password)}
+            hideLabel={t(($) => $.common.hide_password)}
+          />
+          <ErrorText>{error}</ErrorText>
+        </form>
+        <div className="flex items-center justify-center gap-2 text-body text-muted-foreground">
+          <button
+            type="button"
+            onClick={handleResend}
+            disabled={cooldown > 0}
+            className="text-primary underline-offset-4 hover:underline disabled:text-muted-foreground disabled:no-underline disabled:cursor-not-allowed"
+          >
+            {cooldown > 0
+              ? t(($) => $.verify.resend_cooldown, { seconds: cooldown })
+              : t(($) => $.verify.resend)}
+          </button>
+        </div>
+      </StepCard>
     );
   }
 
-  // Email step
+  // Email-only steps that start a code flow
+
+  if (step === "signup_email" || step === "reset_email") {
+    const isSignup = step === "signup_email";
+    const formId = isSignup ? "signup-email-form" : "reset-email-form";
+    return (
+      <StepCard
+        step={step}
+        motion={stepMotion}
+        logo={logo}
+        title={isSignup ? t(($) => $.signup.title) : t(($) => $.reset.title)}
+        description={
+          isSignup
+            ? t(($) => $.signup.description)
+            : t(($) => $.reset.description)
+        }
+        footer={
+          <>
+            <Button
+              type="submit"
+              form={formId}
+              className="w-full"
+              size="lg"
+              disabled={!email || loading}
+              aria-busy={loading || undefined}
+            >
+              {loading && (
+                <Loader2 className="size-4 animate-spin motion-reduce:animate-none" />
+              )}
+              {loading
+                ? isSignup
+                  ? t(($) => $.signup.sending)
+                  : t(($) => $.reset.sending)
+                : isSignup
+                  ? t(($) => $.signup.continue)
+                  : t(($) => $.reset.continue)}
+            </Button>
+            <Button
+              type="button"
+              variant="ghost"
+              className="w-full"
+              onClick={() => {
+                goToStep("signin", "prev");
+                setPassword("");
+                setError("");
+              }}
+            >
+              {t(($) => $.common.back)}
+            </Button>
+          </>
+        }
+      >
+        <form
+          id={formId}
+          onSubmit={(e) => handleSendCode(isSignup ? "signup" : "reset", e)}
+          className="space-y-4"
+        >
+          <EmailField
+            id={`${formId}-email`}
+            value={email}
+            onChange={setEmail}
+            label={t(($) => $.common.email)}
+            placeholder={t(($) => $.common.email_placeholder)}
+            autoFocus
+          />
+          <ErrorText>{error}</ErrorText>
+        </form>
+      </StepCard>
+    );
+  }
+
+  // Sign-in step
 
   return (
-    <div className="flex min-h-svh items-center justify-center">
-      <Card className="w-full max-w-sm">
-        <CardHeader className="text-center">
-          {logo && <div className="mx-auto mb-4">{logo}</div>}
-          <CardTitle className="text-display-sm">
-            {t(($) => $.signin.title)}
-          </CardTitle>
-          <CardDescription>
-            {t(($) => $.signin.description)}
-          </CardDescription>
-        </CardHeader>
-        <CardContent className="space-y-4">
-          {sessionExpired && (
-            <Alert>
-              <AlertDescription>
-                {accessNotAllowed
-                  ? t(($) => $.errors.access_not_allowed)
-                  : t(($) => $.errors.session_expired)}
-              </AlertDescription>
-            </Alert>
-          )}
-          <form id="login-form" onSubmit={handleSendCode} className="space-y-4">
-            <div className="space-y-2">
-              <Label htmlFor="login-email">{t(($) => $.common.email)}</Label>
-              <Input
-                id="login-email"
-                type="email"
-                placeholder={t(($) => $.common.email_placeholder)}
-                value={email}
-                onChange={(e) => setEmail(e.target.value)}
-                autoFocus
-                required
-              />
-            </div>
-            {error && (
-              <p className="text-body text-destructive">{error}</p>
-            )}
-          </form>
-        </CardContent>
-        <CardFooter className="flex flex-col gap-3">
+    <StepCard
+      step={step}
+      motion={stepMotion}
+      logo={logo}
+      title={t(($) => $.signin.title)}
+      description={t(($) => $.signin.description)}
+      footer={
+        <>
           <Button
             type="submit"
             form="login-form"
             className="w-full"
             size="lg"
-            disabled={!email || loading}
+            disabled={!email || !password || loading}
+            aria-busy={loading || undefined}
           >
+            {loading && (
+              <Loader2 className="size-4 animate-spin motion-reduce:animate-none" />
+            )}
             {loading
-              ? t(($) => $.signin.sending)
-              : t(($) => $.signin.continue)}
+              ? t(($) => $.signin.submitting)
+              : t(($) => $.signin.submit)}
           </Button>
           {(google || onGoogleLogin) && (
             <Button
@@ -466,9 +795,63 @@ export function LoginPage({
               {t(($) => $.signin.google)}
             </Button>
           )}
+          <div className="flex w-full items-center justify-between text-body">
+            <button
+              type="button"
+              className="text-primary underline-offset-4 hover:underline"
+              onClick={() => {
+                goToStep("signup_email");
+                setPassword("");
+                setError("");
+              }}
+            >
+              {t(($) => $.signin.create_account)}
+            </button>
+            <button
+              type="button"
+              className="text-muted-foreground underline-offset-4 hover:text-foreground hover:underline"
+              onClick={() => {
+                goToStep("reset_email");
+                setPassword("");
+                setError("");
+              }}
+            >
+              {t(($) => $.signin.forgot_password)}
+            </button>
+          </div>
           {extra && <div className="w-full pt-1 text-center">{extra}</div>}
-        </CardFooter>
-      </Card>
-    </div>
+        </>
+      }
+    >
+      {sessionExpired && (
+        <Alert>
+          <AlertDescription>
+            {accessNotAllowed
+              ? t(($) => $.errors.access_not_allowed)
+              : t(($) => $.errors.session_expired)}
+          </AlertDescription>
+        </Alert>
+      )}
+      <form id="login-form" onSubmit={handleSignIn} className="space-y-4">
+        <EmailField
+          id="login-email"
+          value={email}
+          onChange={setEmail}
+          label={t(($) => $.common.email)}
+          placeholder={t(($) => $.common.email_placeholder)}
+          autoFocus
+        />
+        <PasswordField
+          id="login-password"
+          value={password}
+          onChange={setPassword}
+          label={t(($) => $.common.password)}
+          autoComplete="current-password"
+          showLabel={t(($) => $.common.show_password)}
+          hideLabel={t(($) => $.common.hide_password)}
+        />
+        <ErrorText>{error}</ErrorText>
+      </form>
+    </StepCard>
   );
 }

@@ -14,16 +14,6 @@ import (
 	"github.com/multica-ai/multica/server/internal/auth"
 )
 
-func cleanupVerificationTestEmail(t *testing.T, email string) {
-	t.Helper()
-	t.Cleanup(func() {
-		ctx := context.Background()
-		_, _ = testPool.Exec(ctx, `DELETE FROM verification_code WHERE email = $1`, email)
-		_, _ = testPool.Exec(ctx, `DELETE FROM verification_code_lockout WHERE email = $1`, email)
-		_, _ = testPool.Exec(ctx, `DELETE FROM "user" WHERE email = $1`, email)
-	})
-}
-
 func postAuthJSON(h http.HandlerFunc, path string, payload map[string]string) *httptest.ResponseRecorder {
 	var buf bytes.Buffer
 	_ = json.NewEncoder(&buf).Encode(payload)
@@ -34,18 +24,21 @@ func postAuthJSON(h http.HandlerFunc, path string, payload map[string]string) *h
 	return w
 }
 
+func signupPayload(email, code string) map[string]string {
+	return map[string]string{"email": email, "code": code, "password": testPassword}
+}
+
 func TestVerificationCodeLifecycleNoPlaintextInDB(t *testing.T) {
-	t.Setenv(devVerificationCodeEnv, "")
 	const email = "lifecycle-no-plaintext@multica.ai"
-	cleanupVerificationTestEmail(t, email)
+	cleanupAuthTestEmail(t, email)
 	ctx := context.Background()
 
 	// 1. Send code
-	w := postAuthJSON(testHandler.SendCode, "/auth/send-code", map[string]string{"email": email})
+	w := postAuthJSON(testHandler.SendSignupCode, "/auth/signup/send-code", map[string]string{"email": email})
 	if w.Code != http.StatusOK {
-		t.Fatalf("SendCode: expected 200, got %d: %s", w.Code, w.Body.String())
+		t.Fatalf("SendSignupCode: expected 200, got %d: %s", w.Code, w.Body.String())
 	}
-	sentCode := lastSentVerificationCode(t, email)
+	sentCode := lastSentVerificationCode(t, email, auth.VerificationPurposeSignup)
 
 	// Confirm zero plaintext in database.
 	var storedCode, storedHash string
@@ -65,69 +58,41 @@ func TestVerificationCodeLifecycleNoPlaintextInDB(t *testing.T) {
 		t.Fatal("code_hash must not equal plaintext code")
 	}
 
-	// 2. Verify succeeds once
-	w = postAuthJSON(testHandler.VerifyCode, "/auth/verify-code", map[string]string{"email": email, "code": sentCode})
+	// 2. Signup succeeds once
+	w = postAuthJSON(testHandler.Signup, "/auth/signup", signupPayload(email, sentCode))
 	if w.Code != http.StatusOK {
-		t.Fatalf("VerifyCode (valid): expected 200, got %d: %s", w.Code, w.Body.String())
+		t.Fatalf("Signup (valid): expected 200, got %d: %s", w.Code, w.Body.String())
 	}
 
-	// 3. Replaying the same code fails
-	w = postAuthJSON(testHandler.VerifyCode, "/auth/verify-code", map[string]string{"email": email, "code": sentCode})
-	if w.Code != http.StatusBadRequest {
-		t.Fatalf("VerifyCode (replay): expected 400, got %d: %s", w.Code, w.Body.String())
+	// 3. Replaying the same code fails. The account now exists, so the answer is
+	// the existence conflict rather than a second redemption.
+	w = postAuthJSON(testHandler.Signup, "/auth/signup", signupPayload(email, sentCode))
+	if w.Code != http.StatusConflict {
+		t.Fatalf("Signup (replay): expected 409, got %d: %s", w.Code, w.Body.String())
 	}
 
 	// 4. Expired code fails
 	const expiredEmail = "lifecycle-expired@multica.ai"
-	cleanupVerificationTestEmail(t, expiredEmail)
+	cleanupAuthTestEmail(t, expiredEmail)
 	_, err := testPool.Exec(ctx, `
-		INSERT INTO verification_code (email, code, code_hash, expires_at)
-		VALUES ($1, '', $2, now() - interval '1 minute')
-	`, expiredEmail, auth.HashVerificationCode(expiredEmail, "654321"))
+		INSERT INTO verification_code (email, code, code_hash, expires_at, purpose)
+		VALUES ($1, '', $2, now() - interval '1 minute', $3)
+	`, expiredEmail, auth.HashVerificationCode(expiredEmail, "654321"), auth.VerificationPurposeSignup)
 	if err != nil {
 		t.Fatalf("insert expired code: %v", err)
 	}
-	w = postAuthJSON(testHandler.VerifyCode, "/auth/verify-code", map[string]string{"email": expiredEmail, "code": "654321"})
+	w = postAuthJSON(testHandler.Signup, "/auth/signup", signupPayload(expiredEmail, "654321"))
 	if w.Code != http.StatusBadRequest {
-		t.Fatalf("VerifyCode (expired): expected 400, got %d: %s", w.Code, w.Body.String())
+		t.Fatalf("Signup (expired): expected 400, got %d: %s", w.Code, w.Body.String())
 	}
 }
 
-func TestVerificationCodeRollingDeployLegacyRowFallback(t *testing.T) {
-	t.Setenv(devVerificationCodeEnv, "")
-	const email = "rolling-deploy-legacy@multica.ai"
-	cleanupVerificationTestEmail(t, email)
-	ctx := context.Background()
-
-	// Simulate an in-flight row inserted by a pre-upgrade replica during rolling deploy.
-	_, err := testPool.Exec(ctx, `
-		INSERT INTO verification_code (email, code, code_hash, expires_at)
-		VALUES ($1, '246810', '', now() + interval '10 minutes')
-	`, email)
-	if err != nil {
-		t.Fatalf("insert legacy row: %v", err)
-	}
-
-	// Wrong code is rejected.
-	w := postAuthJSON(testHandler.VerifyCode, "/auth/verify-code", map[string]string{"email": email, "code": "000000"})
-	if w.Code != http.StatusBadRequest {
-		t.Fatalf("legacy row wrong code: expected 400, got %d: %s", w.Code, w.Body.String())
-	}
-
-	// Correct legacy code succeeds during transition window.
-	w = postAuthJSON(testHandler.VerifyCode, "/auth/verify-code", map[string]string{"email": email, "code": "246810"})
-	if w.Code != http.StatusOK {
-		t.Fatalf("legacy row valid code: expected 200, got %d: %s", w.Code, w.Body.String())
-	}
-}
-
-func TestVerifyCodeConcurrent50WrongAttemptsCapped(t *testing.T) {
-	t.Setenv(devVerificationCodeEnv, "")
+func TestSignupConcurrent50WrongAttemptsCapped(t *testing.T) {
 	const email = "concurrent-50-wrong@multica.ai"
-	cleanupVerificationTestEmail(t, email)
+	cleanupAuthTestEmail(t, email)
 	ctx := context.Background()
 
-	createVerificationCodeForTest(t, email, "918273")
+	createVerificationCodeForTest(t, email, "918273", auth.VerificationPurposeSignup)
 
 	const workers = 50
 	start := make(chan struct{})
@@ -139,10 +104,7 @@ func TestVerifyCodeConcurrent50WrongAttemptsCapped(t *testing.T) {
 		go func() {
 			defer wg.Done()
 			<-start
-			w := postAuthJSON(testHandler.VerifyCode, "/auth/verify-code", map[string]string{
-				"email": email,
-				"code":  "000000",
-			})
+			w := postAuthJSON(testHandler.Signup, "/auth/signup", signupPayload(email, "000000"))
 			if w.Code == http.StatusOK {
 				okCount.Add(1)
 			}
@@ -152,7 +114,7 @@ func TestVerifyCodeConcurrent50WrongAttemptsCapped(t *testing.T) {
 	wg.Wait()
 
 	if okCount.Load() != 0 {
-		t.Fatalf("expected 0 successful logins, got %d", okCount.Load())
+		t.Fatalf("expected 0 successful signups, got %d", okCount.Load())
 	}
 
 	var attempts int32
@@ -167,27 +129,23 @@ func TestVerifyCodeConcurrent50WrongAttemptsCapped(t *testing.T) {
 	}
 
 	// Even with the correct code, the exhausted row must not verify.
-	w := postAuthJSON(testHandler.VerifyCode, "/auth/verify-code", map[string]string{
-		"email": email,
-		"code":  "918273",
-	})
+	w := postAuthJSON(testHandler.Signup, "/auth/signup", signupPayload(email, "918273"))
 	if w.Code == http.StatusOK {
 		t.Fatalf("expected exhausted code to be rejected, got 200")
 	}
 }
 
-func TestVerifyCodeConcurrent50CorrectAttemptsSingleRedemption(t *testing.T) {
-	t.Setenv(devVerificationCodeEnv, "")
+func TestSignupConcurrent50CorrectAttemptsSingleRedemption(t *testing.T) {
 	const email = "concurrent-50-correct@multica.ai"
-	cleanupVerificationTestEmail(t, email)
+	cleanupAuthTestEmail(t, email)
 
-	createVerificationCodeForTest(t, email, "554433")
+	createVerificationCodeForTest(t, email, "554433", auth.VerificationPurposeSignup)
 
 	const workers = 50
 	start := make(chan struct{})
 	var wg sync.WaitGroup
 	var okCount atomic.Int32
-	var badReqCount atomic.Int32
+	var rejectedCount atomic.Int32
 	var otherCount atomic.Int32
 
 	for i := 0; i < workers; i++ {
@@ -195,15 +153,14 @@ func TestVerifyCodeConcurrent50CorrectAttemptsSingleRedemption(t *testing.T) {
 		go func() {
 			defer wg.Done()
 			<-start
-			w := postAuthJSON(testHandler.VerifyCode, "/auth/verify-code", map[string]string{
-				"email": email,
-				"code":  "554433",
-			})
+			w := postAuthJSON(testHandler.Signup, "/auth/signup", signupPayload(email, "554433"))
 			switch w.Code {
 			case http.StatusOK:
 				okCount.Add(1)
-			case http.StatusBadRequest, http.StatusTooManyRequests:
-				badReqCount.Add(1)
+			// A loser either finds the code already spent, hits the per-email
+			// lockout, or sees the account the winner just created.
+			case http.StatusBadRequest, http.StatusTooManyRequests, http.StatusConflict:
+				rejectedCount.Add(1)
 			default:
 				otherCount.Add(1)
 			}
@@ -214,17 +171,19 @@ func TestVerifyCodeConcurrent50CorrectAttemptsSingleRedemption(t *testing.T) {
 
 	if okCount.Load() != 1 {
 		t.Fatalf("code redeemed %d times under 50 concurrent valid requests; want exactly 1 (rejected=%d, other=%d)",
-			okCount.Load(), badReqCount.Load(), otherCount.Load())
+			okCount.Load(), rejectedCount.Load(), otherCount.Load())
 	}
 	if otherCount.Load() != 0 {
-		t.Fatalf("unexpected non-200/400/429 responses: %d", otherCount.Load())
+		t.Fatalf("unexpected responses outside 200/400/409/429: %d", otherCount.Load())
+	}
+	if n := dbfx.Count(t, `SELECT count(*) FROM "user" WHERE email = $1`, email); n != 1 {
+		t.Fatalf("expected exactly one account, got %d", n)
 	}
 }
 
-func TestVerifyCodePerEmailLockoutBlocksNewCode(t *testing.T) {
-	t.Setenv(devVerificationCodeEnv, "")
+func TestSignupPerEmailLockoutBlocksNewCode(t *testing.T) {
 	const email = "email-lockout-test@multica.ai"
-	cleanupVerificationTestEmail(t, email)
+	cleanupAuthTestEmail(t, email)
 	ctx := context.Background()
 
 	h := *testHandler
@@ -232,26 +191,26 @@ func TestVerifyCodePerEmailLockoutBlocksNewCode(t *testing.T) {
 	h.VerificationLockoutDuration = 10 * time.Minute
 
 	// First code: 5 wrong attempts.
-	createVerificationCodeForTest(t, email, "111111")
+	createVerificationCodeForTest(t, email, "111111", auth.VerificationPurposeSignup)
 	for i := 0; i < 5; i++ {
-		w := postAuthJSON(h.VerifyCode, "/auth/verify-code", map[string]string{"email": email, "code": "000000"})
+		w := postAuthJSON(h.Signup, "/auth/signup", signupPayload(email, "000000"))
 		if w.Code != http.StatusBadRequest {
 			t.Fatalf("code #1 attempt %d: expected 400, got %d: %s", i+1, w.Code, w.Body.String())
 		}
 	}
 
 	// Second code (attacker re-requests a fresh code): 5 more wrong attempts → hits threshold 10.
-	createVerificationCodeForTest(t, email, "222222")
+	createVerificationCodeForTest(t, email, "222222", auth.VerificationPurposeSignup)
 	for i := 0; i < 5; i++ {
-		w := postAuthJSON(h.VerifyCode, "/auth/verify-code", map[string]string{"email": email, "code": "000000"})
+		w := postAuthJSON(h.Signup, "/auth/signup", signupPayload(email, "000000"))
 		if w.Code != http.StatusBadRequest {
 			t.Fatalf("code #2 attempt %d: expected 400, got %d: %s", i+1, w.Code, w.Body.String())
 		}
 	}
 
 	// Issue a brand-new valid code while the email is locked out.
-	createVerificationCodeForTest(t, email, "333333")
-	w := postAuthJSON(h.VerifyCode, "/auth/verify-code", map[string]string{"email": email, "code": "333333"})
+	createVerificationCodeForTest(t, email, "333333", auth.VerificationPurposeSignup)
+	w := postAuthJSON(h.Signup, "/auth/signup", signupPayload(email, "333333"))
 	if w.Code != http.StatusTooManyRequests {
 		t.Fatalf("new valid code during email lockout: expected 429, got %d: %s", w.Code, w.Body.String())
 	}
@@ -268,7 +227,7 @@ func TestVerifyCodePerEmailLockoutBlocksNewCode(t *testing.T) {
 		t.Fatalf("read newest code attempts: %v", err)
 	}
 	if attempts != 0 {
-		t.Fatalf("locked-out verify request should not consume attempts on the fresh code; got %d", attempts)
+		t.Fatalf("locked-out request should not consume attempts on the fresh code; got %d", attempts)
 	}
 
 	// Once the lockout expires, the valid code succeeds and resets the lockout row.
@@ -278,7 +237,7 @@ func TestVerifyCodePerEmailLockoutBlocksNewCode(t *testing.T) {
 	); err != nil {
 		t.Fatalf("expire lockout: %v", err)
 	}
-	w = postAuthJSON(h.VerifyCode, "/auth/verify-code", map[string]string{"email": email, "code": "333333"})
+	w = postAuthJSON(h.Signup, "/auth/signup", signupPayload(email, "333333"))
 	if w.Code != http.StatusOK {
 		t.Fatalf("valid code after lockout expiry: expected 200, got %d: %s", w.Code, w.Body.String())
 	}
@@ -291,14 +250,13 @@ func TestVerifyCodePerEmailLockoutBlocksNewCode(t *testing.T) {
 		t.Fatalf("count lockout rows: %v", err)
 	}
 	if remainingLockouts != 0 {
-		t.Fatalf("expected lockout state to be cleared after successful login, got %d rows", remainingLockouts)
+		t.Fatalf("expected lockout state to be cleared after successful signup, got %d rows", remainingLockouts)
 	}
 }
 
-func TestVerifyCodeWithoutLiveCodeDoesNotLockEmail(t *testing.T) {
-	t.Setenv(devVerificationCodeEnv, "")
+func TestSignupWithoutLiveCodeDoesNotLockEmail(t *testing.T) {
 	const email = "no-live-code-lockout@multica.ai"
-	cleanupVerificationTestEmail(t, email)
+	cleanupAuthTestEmail(t, email)
 	ctx := context.Background()
 
 	h := *testHandler
@@ -306,7 +264,7 @@ func TestVerifyCodeWithoutLiveCodeDoesNotLockEmail(t *testing.T) {
 	h.VerificationLockoutDuration = 10 * time.Minute
 
 	for i := 0; i < 5; i++ {
-		w := postAuthJSON(h.VerifyCode, "/auth/verify-code", map[string]string{"email": email, "code": "000000"})
+		w := postAuthJSON(h.Signup, "/auth/signup", signupPayload(email, "000000"))
 		if w.Code != http.StatusBadRequest {
 			t.Fatalf("guess %d without a live code: expected 400, got %d: %s", i+1, w.Code, w.Body.String())
 		}
@@ -323,44 +281,9 @@ func TestVerifyCodeWithoutLiveCodeDoesNotLockEmail(t *testing.T) {
 		t.Fatalf("guesses without a live code must not record lockout failures, got %d rows", lockouts)
 	}
 
-	createVerificationCodeForTest(t, email, "424242")
-	w := postAuthJSON(h.VerifyCode, "/auth/verify-code", map[string]string{"email": email, "code": "424242"})
+	createVerificationCodeForTest(t, email, "424242", auth.VerificationPurposeSignup)
+	w := postAuthJSON(h.Signup, "/auth/signup", signupPayload(email, "424242"))
 	if w.Code != http.StatusOK {
 		t.Fatalf("owner's real code after stray guesses: expected 200, got %d: %s", w.Code, w.Body.String())
-	}
-}
-
-func TestVerifyCodeDevCodeAllowlistEnforced(t *testing.T) {
-	t.Setenv(devVerificationCodeEnv, "888888")
-
-	tests := []struct {
-		appEnv   string
-		wantCode int
-	}{
-		{"", http.StatusBadRequest},
-		{"prod", http.StatusBadRequest},
-		{"production", http.StatusBadRequest},
-		{"staging", http.StatusBadRequest},
-		{"development", http.StatusOK},
-		{"dev", http.StatusOK},
-		{"local", http.StatusOK},
-		{"test", http.StatusOK},
-	}
-
-	for _, tt := range tests {
-		t.Run("app_env="+tt.appEnv, func(t *testing.T) {
-			t.Setenv("APP_ENV", tt.appEnv)
-			email := "dev-allowlist-" + tt.appEnv + "@multica.ai"
-			cleanupVerificationTestEmail(t, email)
-			createVerificationCodeForTest(t, email, "123456")
-
-			w := postAuthJSON(testHandler.VerifyCode, "/auth/verify-code", map[string]string{
-				"email": email,
-				"code":  "888888",
-			})
-			if w.Code != tt.wantCode {
-				t.Fatalf("APP_ENV=%q: expected %d, got %d: %s", tt.appEnv, tt.wantCode, w.Code, w.Body.String())
-			}
-		})
 	}
 }

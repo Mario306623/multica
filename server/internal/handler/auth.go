@@ -3,7 +3,6 @@ package handler
 import (
 	"context"
 	"crypto/rand"
-	"crypto/subtle"
 	"encoding/binary"
 	"encoding/json"
 	"errors"
@@ -16,6 +15,7 @@ import (
 	"os"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 	"unicode/utf8"
 
@@ -50,13 +50,24 @@ const (
 )
 
 const (
-	devVerificationCodeEnv = "MULTICA_DEV_VERIFICATION_CODE"
-
 	// Per-email cross-code lockout defaults: after 10 consecutive failed
 	// verification attempts across one or more codes, lock the email for 15m
 	// so requesting fresh codes cannot bypass the per-code 5-attempt cap.
 	defaultVerificationEmailLockoutThreshold = 10
 	defaultVerificationEmailLockoutDuration  = 15 * time.Minute
+
+	// Per-email password lockout defaults. The per-IP rate limiter bounds one
+	// client; this bounds a guessing run spread across many.
+	defaultPasswordLoginLockoutThreshold = 10
+	defaultPasswordLoginLockoutDuration  = 15 * time.Minute
+
+	// At most one code per email and flow per cooldown.
+	verificationCodeCooldown = 60 * time.Second
+	verificationCodeTTL      = 10 * time.Minute
+
+	// The single answer every failed password sign-in gets, so the endpoint
+	// cannot be used to learn which addresses have accounts.
+	invalidCredentialsMessage = "invalid email or password"
 )
 
 // supportedLanguages mirrors `SUPPORTED_LOCALES` in packages/core/i18n/types.ts.
@@ -129,14 +140,33 @@ type LoginResponse struct {
 	User  UserResponse `json:"user"`
 }
 
-type SendCodeRequest struct {
+type EmailRequest struct {
 	Email string `json:"email"`
 }
 
-type VerifyCodeRequest struct {
-	Email string `json:"email"`
-	Code  string `json:"code"`
+type SignupRequest struct {
+	Email    string `json:"email"`
+	Code     string `json:"code"`
+	Password string `json:"password"`
+	Name     string `json:"name"`
 }
+
+type LoginRequest struct {
+	Email    string `json:"email"`
+	Password string `json:"password"`
+}
+
+type ResetPasswordRequest struct {
+	Email    string `json:"email"`
+	Code     string `json:"code"`
+	Password string `json:"password"`
+}
+
+var (
+	errVerificationCodeRateLimited = errors.New("please wait before requesting another code")
+	errInvalidVerificationCode     = errors.New("invalid or expired code")
+	errVerificationLockedOut       = errors.New("too many failed attempts, please try again later")
+)
 
 func generateCode() (string, error) {
 	var buf [4]byte
@@ -147,21 +177,12 @@ func generateCode() (string, error) {
 	return fmt.Sprintf("%06d", n), nil
 }
 
-func isDevVerificationCode(code string) bool {
-	if isProductionEnv() {
-		return false
+// defaultUserName derives the display name a new account starts with.
+func defaultUserName(email string) string {
+	if at := strings.Index(email, "@"); at > 0 {
+		return email[:at]
 	}
-
-	devCode := strings.TrimSpace(os.Getenv(devVerificationCodeEnv))
-	if !isSixDigitCode(devCode) {
-		return false
-	}
-
-	return subtle.ConstantTimeCompare([]byte(code), []byte(devCode)) == 1
-}
-
-func isProductionEnv() bool {
-	return auth.IsProductionEnv()
+	return email
 }
 
 func (h *Handler) verificationLockoutPolicy() (threshold int32, duration time.Duration) {
@@ -187,17 +208,57 @@ func (h *Handler) recordVerificationFailure(ctx context.Context, email string) {
 	}
 }
 
-func isSixDigitCode(code string) bool {
-	if len(code) != 6 {
-		return false
+func (h *Handler) passwordLoginLockoutPolicy() (threshold int32, duration time.Duration) {
+	threshold = defaultPasswordLoginLockoutThreshold
+	if h.PasswordLoginLockoutThreshold > 0 {
+		threshold = int32(h.PasswordLoginLockoutThreshold)
 	}
-	for _, ch := range code {
-		if ch < '0' || ch > '9' {
-			return false
-		}
+	duration = defaultPasswordLoginLockoutDuration
+	if h.PasswordLoginLockoutDuration > 0 {
+		duration = h.PasswordLoginLockoutDuration
 	}
-	return true
+	return threshold, duration
 }
+
+func (h *Handler) recordPasswordLoginFailure(ctx context.Context, email string) {
+	threshold, duration := h.passwordLoginLockoutPolicy()
+	if _, err := h.Queries.RecordPasswordLoginFailure(ctx, db.RecordPasswordLoginFailureParams{
+		Email:            email,
+		LockoutThreshold: threshold,
+		LockoutSeconds:   duration.Seconds(),
+	}); err != nil {
+		slog.Warn("failed to record password login failure", "email", email, "error", err)
+	}
+}
+
+// passwordLoginLockedFor reports how long an address must wait before another
+// password attempt. An unreadable lockout row counts as unlocked: the per-IP
+// rate limiter still bounds the request, and refusing every sign-in on a
+// database blip would lock out the whole instance.
+func (h *Handler) passwordLoginLockedFor(ctx context.Context, email string) (time.Duration, bool) {
+	lockout, err := h.Queries.GetPasswordLoginLockout(ctx, email)
+	if err != nil {
+		if !isNotFound(err) {
+			slog.Warn("failed to read password login lockout", "email", email, "error", err)
+		}
+		return 0, false
+	}
+	if !lockout.LockedUntil.Valid || !lockout.LockedUntil.Time.After(time.Now()) {
+		return 0, false
+	}
+	return time.Until(lockout.LockedUntil.Time), true
+}
+
+// dummyPasswordHash gives an unknown address, and an account that has no
+// password yet, the same hashing cost as a real check, so response time does
+// not reveal which addresses have accounts.
+var dummyPasswordHash = sync.OnceValue(func() string {
+	hash, err := auth.HashPassword("multica-timing-equalizer")
+	if err != nil {
+		panic("auth: hash dummy password: " + err.Error())
+	}
+	return hash
+})
 
 func (h *Handler) issueJWT(user db.User) (string, error) {
 	if auth.IsTemporarilyDisabledUser(uuidToString(user.ID), user.Email) {
@@ -252,10 +313,7 @@ func (h *Handler) findOrCreateUser(ctx context.Context, email string) (user db.U
 		return user, false, nil
 	}
 
-	name := email
-	if at := strings.Index(email, "@"); at > 0 {
-		name = email[:at]
-	}
+	name := defaultUserName(email)
 	created, err := h.Queries.CreateUser(ctx, db.CreateUserParams{
 		Name:  name,
 		Email: email,
@@ -347,213 +405,251 @@ func contains(slice []string, s string) bool {
 	return false
 }
 
-func (h *Handler) SendCode(w http.ResponseWriter, r *http.Request) {
-	var req SendCodeRequest
+func normalizeAuthEmail(raw string) string {
+	return strings.ToLower(strings.TrimSpace(raw))
+}
+
+// decodeEmailRequest reads the single-field body both code-sending endpoints
+// take, answering the request itself when the address is unusable.
+func decodeEmailRequest(w http.ResponseWriter, r *http.Request) (string, bool) {
+	var req EmailRequest
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 		writeError(w, http.StatusBadRequest, "invalid request body")
-		return
+		return "", false
 	}
-
-	email := strings.ToLower(strings.TrimSpace(req.Email))
+	email := normalizeAuthEmail(req.Email)
 	if email == "" {
 		writeError(w, http.StatusBadRequest, "email is required")
-		return
+		return "", false
 	}
+	return email, true
+}
+
+// checkEmailMayAuthenticate refuses an address this instance will not let sign
+// in at all, before any code is sent or any password is checked.
+func checkEmailMayAuthenticate(w http.ResponseWriter, email string) bool {
 	if auth.IsTemporarilyDisabledUserEmail(email) {
 		writeError(w, http.StatusForbidden, auth.TemporarilyDisabledUserError)
-		return
+		return false
 	}
 	if !auth.IsEmailAccessAllowed(email) {
 		writeError(w, http.StatusForbidden, ErrEmailNotAllowed.Error())
+		return false
+	}
+	return true
+}
+
+// writeSignupRestriction maps a checkSignupAllowed error onto its response.
+func writeSignupRestriction(w http.ResponseWriter, r *http.Request, email string, err error) {
+	var signupErr SignupError
+	if errors.As(err, &signupErr) {
+		writeError(w, http.StatusForbidden, signupErr.Error())
 		return
 	}
+	slog.Warn("signup eligibility check failed", append(logger.RequestAttrs(r), "error", err, "email", email)...)
+	writeError(w, http.StatusInternalServerError, "failed to check signup eligibility")
+}
 
-	// Check signup restrictions before sending magic link
-	existingUser, err := h.Queries.GetUserByEmail(r.Context(), email)
-	if err != nil {
-		if !isNotFound(err) {
-			// Real database/query error → return 500
-			writeError(w, http.StatusInternalServerError, "failed to lookup user")
-			return
-		}
-		// User does not exist → treat as new user
-		isNewUser := true
-		if err := h.checkSignupAllowed(r.Context(), email, isNewUser); err != nil {
-			var signupErr SignupError
-			if errors.As(err, &signupErr) {
-				writeError(w, http.StatusForbidden, signupErr.Error())
-			} else {
-				slog.Warn("signup eligibility check failed", append(logger.RequestAttrs(r), "error", err, "email", email)...)
-				writeError(w, http.StatusInternalServerError, "failed to check signup eligibility")
-			}
-			return
-		}
-	} else {
-		// User already exists → always allowed to login
-		if auth.IsTemporarilyDisabledUser(uuidToString(existingUser.ID), existingUser.Email) {
-			writeError(w, http.StatusForbidden, auth.TemporarilyDisabledUserError)
-			return
-		}
-		isNewUser := false
-		if err := h.checkSignupAllowed(r.Context(), email, isNewUser); err != nil {
-			// This should rarely happen, but handle it anyway
-			var signupErr SignupError
-			if errors.As(err, &signupErr) {
-				writeError(w, http.StatusForbidden, signupErr.Error())
-			} else {
-				slog.Warn("signup eligibility check failed", append(logger.RequestAttrs(r), "error", err, "email", email)...)
-				writeError(w, http.StatusInternalServerError, "failed to check signup eligibility")
-			}
-			return
-		}
+// writeTooManyAttempts answers a locked-out address with the wait it must
+// observe.
+func writeTooManyAttempts(w http.ResponseWriter, lockedFor time.Duration) {
+	seconds := int(math.Ceil(lockedFor.Seconds()))
+	if seconds < 1 {
+		seconds = 1
 	}
+	w.Header().Set("Retry-After", strconv.Itoa(seconds))
+	writeError(w, http.StatusTooManyRequests, errVerificationLockedOut.Error())
+}
 
-	// Rate limit: max 1 code per 60 seconds per email
-	latest, err := h.Queries.GetLatestCodeByEmail(r.Context(), email)
-	if err == nil && time.Since(latest.CreatedAt.Time) < 60*time.Second {
-		writeError(w, http.StatusTooManyRequests, "please wait before requesting another code")
-		return
+// issueVerificationCode mints and delivers a code for one flow. Only the newest
+// code for that flow and address can be redeemed, and at most one can be
+// requested per cooldown.
+func (h *Handler) issueVerificationCode(ctx context.Context, email, purpose string) error {
+	latest, err := h.Queries.GetLatestCodeByEmail(ctx, db.GetLatestCodeByEmailParams{
+		Email:   email,
+		Purpose: purpose,
+	})
+	if err == nil && time.Since(latest.CreatedAt.Time) < verificationCodeCooldown {
+		return errVerificationCodeRateLimited
+	}
+	if err != nil && !isNotFound(err) {
+		return err
 	}
 
 	code, err := generateCode()
 	if err != nil {
-		writeError(w, http.StatusInternalServerError, "failed to generate code")
-		return
+		return err
 	}
-
-	// Invalidate prior unused codes for this email so only the newest code can
-	// be redeemed.
-	if err := h.Queries.InvalidateActiveVerificationCodes(r.Context(), email); err != nil {
-		writeError(w, http.StatusInternalServerError, "failed to store verification code")
-		return
+	// Invalidate prior unused codes for this flow so only the newest one can be
+	// redeemed.
+	if err := h.Queries.InvalidateActiveVerificationCodes(ctx, db.InvalidateActiveVerificationCodesParams{
+		Email:   email,
+		Purpose: purpose,
+	}); err != nil {
+		return err
 	}
-
-	codeHash := auth.HashVerificationCode(email, code)
-	_, err = h.Queries.CreateVerificationCode(r.Context(), db.CreateVerificationCodeParams{
+	if _, err := h.Queries.CreateVerificationCode(ctx, db.CreateVerificationCodeParams{
 		Email:     email,
-		CodeHash:  codeHash,
-		ExpiresAt: pgtype.Timestamptz{Time: time.Now().Add(10 * time.Minute), Valid: true},
-	})
-	if err != nil {
-		writeError(w, http.StatusInternalServerError, "failed to store verification code")
-		return
+		CodeHash:  auth.HashVerificationCode(email, code),
+		ExpiresAt: pgtype.Timestamptz{Time: time.Now().Add(verificationCodeTTL), Valid: true},
+		Purpose:   purpose,
+	}); err != nil {
+		return err
 	}
-
-	if err := h.EmailService.SendVerificationCode(email, code); err != nil {
-		slog.Error("failed to send verification code", "email", email, "error", err)
-		writeError(w, http.StatusInternalServerError, "failed to send verification code")
-		return
+	if err := h.EmailService.SendVerificationCode(email, code, purpose); err != nil {
+		slog.Error("failed to send verification code", "email", email, "purpose", purpose, "error", err)
+		return err
 	}
 
 	// Best-effort cleanup of expired codes and stale lockout rows.
-	_ = h.Queries.DeleteExpiredVerificationCodes(r.Context())
-	_ = h.Queries.DeleteExpiredVerificationCodeLockouts(r.Context())
+	_ = h.Queries.DeleteExpiredVerificationCodes(ctx)
+	_ = h.Queries.DeleteExpiredVerificationCodeLockouts(ctx)
+	return nil
+}
 
+func writeIssueCodeError(w http.ResponseWriter, err error) {
+	if errors.Is(err, errVerificationCodeRateLimited) {
+		writeError(w, http.StatusTooManyRequests, err.Error())
+		return
+	}
+	writeError(w, http.StatusInternalServerError, "failed to send verification code")
+}
+
+// SendSignupCode starts registration: it emails a code only the signup flow can
+// redeem. An address that already has an account is refused here rather than
+// after the user has typed a code.
+func (h *Handler) SendSignupCode(w http.ResponseWriter, r *http.Request) {
+	email, ok := decodeEmailRequest(w, r)
+	if !ok {
+		return
+	}
+	if !checkEmailMayAuthenticate(w, email) {
+		return
+	}
+
+	ctx := r.Context()
+	if _, err := h.Queries.GetUserByEmail(ctx, email); err == nil {
+		writeError(w, http.StatusConflict, "an account with this email already exists")
+		return
+	} else if !isNotFound(err) {
+		writeError(w, http.StatusInternalServerError, "failed to lookup user")
+		return
+	}
+	if err := h.checkSignupAllowed(ctx, email, true); err != nil {
+		writeSignupRestriction(w, r, email, err)
+		return
+	}
+
+	if err := h.issueVerificationCode(ctx, email, auth.VerificationPurposeSignup); err != nil {
+		writeIssueCodeError(w, err)
+		return
+	}
 	writeJSON(w, http.StatusOK, map[string]string{"message": "Verification code sent"})
 }
 
-func (h *Handler) VerifyCode(w http.ResponseWriter, r *http.Request) {
-	var req VerifyCodeRequest
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		writeError(w, http.StatusBadRequest, "invalid request body")
+// SendPasswordResetCode emails a code only the password-reset flow can redeem.
+// An unknown address answers exactly like a known one, so the endpoint does not
+// reveal which addresses have accounts.
+func (h *Handler) SendPasswordResetCode(w http.ResponseWriter, r *http.Request) {
+	email, ok := decodeEmailRequest(w, r)
+	if !ok {
+		return
+	}
+	if !checkEmailMayAuthenticate(w, email) {
 		return
 	}
 
-	email := strings.ToLower(strings.TrimSpace(req.Email))
-	code := strings.TrimSpace(req.Code)
-
-	if email == "" || code == "" {
-		writeError(w, http.StatusBadRequest, "email and code are required")
+	ctx := r.Context()
+	user, err := h.Queries.GetUserByEmail(ctx, email)
+	if err != nil {
+		if !isNotFound(err) {
+			writeError(w, http.StatusInternalServerError, "failed to lookup user")
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]string{"message": "Verification code sent"})
 		return
 	}
-	if auth.IsTemporarilyDisabledUserEmail(email) {
+	if auth.IsTemporarilyDisabledUser(uuidToString(user.ID), user.Email) {
 		writeError(w, http.StatusForbidden, auth.TemporarilyDisabledUserError)
 		return
 	}
-	if !auth.IsEmailAccessAllowed(email) {
-		writeError(w, http.StatusForbidden, ErrEmailNotAllowed.Error())
+
+	if err := h.issueVerificationCode(ctx, email, auth.VerificationPurposePasswordReset); err != nil {
+		writeIssueCodeError(w, err)
 		return
 	}
+	writeJSON(w, http.StatusOK, map[string]string{"message": "Verification code sent"})
+}
 
-	// Enforce per-email lockout before consuming attempts or verifying any code
-	// (including newly issued codes).
-	lockout, err := h.Queries.GetVerificationCodeLockout(r.Context(), email)
+// redeemVerificationCode claims one attempt on the newest live code for a flow
+// and compares it. It returns how long the address must wait when the per-email
+// lockout is in force, and the same sentinel for every mismatch so a caller
+// cannot tell "no such code" from "wrong code".
+func (h *Handler) redeemVerificationCode(ctx context.Context, email, code, purpose string) (time.Duration, error) {
+	// Enforce the per-email lockout before consuming attempts or verifying any
+	// code, including one issued after the lockout started.
+	lockout, err := h.Queries.GetVerificationCodeLockout(ctx, email)
 	if err != nil && !isNotFound(err) {
-		writeError(w, http.StatusInternalServerError, "failed to verify code")
-		return
+		return 0, err
 	}
 	if err == nil && lockout.LockedUntil.Valid && lockout.LockedUntil.Time.After(time.Now()) {
-		retryAfter := int(math.Ceil(time.Until(lockout.LockedUntil.Time).Seconds()))
-		if retryAfter < 1 {
-			retryAfter = 1
-		}
-		w.Header().Set("Retry-After", strconv.Itoa(retryAfter))
-		writeError(w, http.StatusTooManyRequests, "too many failed attempts, please try again later")
-		return
+		return time.Until(lockout.LockedUntil.Time), errVerificationLockedOut
 	}
 
 	// Atomically claim one attempt on the latest active code before comparing
 	// so concurrent requests cannot exceed the per-code attempt ceiling.
-	dbCode, err := h.Queries.ConsumeVerificationCodeAttempt(r.Context(), email)
+	dbCode, err := h.Queries.ConsumeVerificationCodeAttempt(ctx, db.ConsumeVerificationCodeAttemptParams{
+		Email:   email,
+		Purpose: purpose,
+	})
 	if err != nil {
 		if isNotFound(err) {
 			// No live code means nothing was guessed, so this does not count
 			// toward the email lockout: otherwise anyone who knows an address
 			// could lock its owner out without ever requesting a code.
-			writeError(w, http.StatusBadRequest, "invalid or expired code")
-			return
+			return 0, errInvalidVerificationCode
 		}
-		writeError(w, http.StatusInternalServerError, "failed to verify code")
-		return
+		return 0, err
 	}
 
-	matched := isDevVerificationCode(code)
-	if !matched {
-		if dbCode.CodeHash != "" {
-			matched = auth.VerifyVerificationCodeHash(email, code, dbCode.CodeHash)
-		} else if dbCode.Code != "" {
-			// Transitional fallback only for in-flight rows written by a
-			// pre-upgrade replica during rolling deployment (10m code TTL).
-			matched = subtle.ConstantTimeCompare([]byte(code), []byte(dbCode.Code)) == 1
-		}
-	}
-	if !matched {
-		h.recordVerificationFailure(r.Context(), email)
-		writeError(w, http.StatusBadRequest, "invalid or expired code")
-		return
+	if dbCode.CodeHash == "" || !auth.VerifyVerificationCodeHash(email, code, dbCode.CodeHash) {
+		h.recordVerificationFailure(ctx, email)
+		return 0, errInvalidVerificationCode
 	}
 
-	rowsAffected, err := h.Queries.MarkVerificationCodeUsed(r.Context(), dbCode.ID)
+	rowsAffected, err := h.Queries.MarkVerificationCodeUsed(ctx, dbCode.ID)
 	if err != nil {
-		writeError(w, http.StatusInternalServerError, "failed to verify code")
-		return
+		return 0, err
 	}
 	if rowsAffected == 0 {
-		writeError(w, http.StatusBadRequest, "invalid or expired code")
-		return
+		return 0, errInvalidVerificationCode
 	}
 
-	if err := h.Queries.ResetVerificationCodeLockout(r.Context(), email); err != nil {
+	if err := h.Queries.ResetVerificationCodeLockout(ctx, email); err != nil {
 		slog.Warn("failed to reset verification code lockout", "email", email, "error", err)
 	}
+	return 0, nil
+}
 
-	user, isNew, err := h.findOrCreateUser(r.Context(), email)
-	if err != nil {
-		if errors.Is(err, auth.ErrTemporarilyDisabledUser) {
-			writeError(w, http.StatusForbidden, auth.TemporarilyDisabledUserError)
-			return
-		}
-		var signupErr SignupError
-		if errors.As(err, &signupErr) {
-			writeError(w, http.StatusForbidden, signupErr.Error())
-			return
-		}
-		slog.Warn("login user lookup or creation failed", append(logger.RequestAttrs(r), "error", err, "email", email)...)
-		writeError(w, http.StatusInternalServerError, "failed to create user")
-		return
+func writeRedeemCodeError(w http.ResponseWriter, retryAfter time.Duration, err error) {
+	switch {
+	case errors.Is(err, errVerificationLockedOut):
+		writeTooManyAttempts(w, retryAfter)
+	case errors.Is(err, errInvalidVerificationCode):
+		writeError(w, http.StatusBadRequest, errInvalidVerificationCode.Error())
+	default:
+		writeError(w, http.StatusInternalServerError, "failed to verify code")
 	}
+}
+
+// completeLogin finishes every credential flow that ends in a session: it
+// records the signup event for a newly created account, issues the token, and
+// writes the cookies and body every client expects.
+func (h *Handler) completeLogin(w http.ResponseWriter, r *http.Request, user db.User, isNew bool, authMethod string) {
 	if isNew {
-		obsmetrics.RecordEvent(h.Analytics, h.Metrics, analytics.Signup(uuidToString(user.ID), user.Email, signupSourceFromRequest(r)))
+		evt := analytics.Signup(uuidToString(user.ID), user.Email, signupSourceFromRequest(r))
+		evt.Properties["auth_method"] = authMethod
+		obsmetrics.RecordEvent(h.Analytics, h.Metrics, evt)
 	}
 
 	tokenString, err := h.issueJWT(user)
@@ -562,7 +658,7 @@ func (h *Handler) VerifyCode(w http.ResponseWriter, r *http.Request) {
 			writeError(w, http.StatusForbidden, auth.TemporarilyDisabledUserError)
 			return
 		}
-		slog.Warn("login failed", append(logger.RequestAttrs(r), "error", err, "email", req.Email)...)
+		slog.Warn("login failed", append(logger.RequestAttrs(r), "error", err, "email", user.Email)...)
 		writeError(w, http.StatusInternalServerError, "failed to generate token")
 		return
 	}
@@ -579,11 +675,214 @@ func (h *Handler) VerifyCode(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	slog.Info("user logged in", append(logger.RequestAttrs(r), "user_id", uuidToString(user.ID), "email", user.Email)...)
+	slog.Info("user logged in", append(logger.RequestAttrs(r), "user_id", uuidToString(user.ID), "email", user.Email, "auth_method", authMethod)...)
 	writeJSON(w, http.StatusOK, LoginResponse{
 		Token: tokenString,
 		User:  h.userToResponse(user),
 	})
+}
+
+// Signup creates an account from an email verified by a signup code plus a
+// password, then signs the new user in.
+func (h *Handler) Signup(w http.ResponseWriter, r *http.Request) {
+	var req SignupRequest
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		writeError(w, http.StatusBadRequest, "invalid request body")
+		return
+	}
+
+	email := normalizeAuthEmail(req.Email)
+	code := strings.TrimSpace(req.Code)
+	if email == "" || code == "" || req.Password == "" {
+		writeError(w, http.StatusBadRequest, "email, code and password are required")
+		return
+	}
+	if !checkEmailMayAuthenticate(w, email) {
+		return
+	}
+	// Check the password before spending a code attempt, so a rejected
+	// password does not burn one of the five tries.
+	if err := auth.ValidatePassword(req.Password); err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+
+	ctx := r.Context()
+	if _, err := h.Queries.GetUserByEmail(ctx, email); err == nil {
+		writeError(w, http.StatusConflict, "an account with this email already exists")
+		return
+	} else if !isNotFound(err) {
+		writeError(w, http.StatusInternalServerError, "failed to lookup user")
+		return
+	}
+	if err := h.checkSignupAllowed(ctx, email, true); err != nil {
+		writeSignupRestriction(w, r, email, err)
+		return
+	}
+
+	retryAfter, err := h.redeemVerificationCode(ctx, email, code, auth.VerificationPurposeSignup)
+	if err != nil {
+		writeRedeemCodeError(w, retryAfter, err)
+		return
+	}
+
+	hash, err := auth.HashPassword(req.Password)
+	if err != nil {
+		slog.Warn("failed to hash password", append(logger.RequestAttrs(r), "error", err)...)
+		writeError(w, http.StatusInternalServerError, "failed to create user")
+		return
+	}
+
+	name := strings.TrimSpace(req.Name)
+	if name == "" {
+		name = defaultUserName(email)
+	}
+
+	user, err := h.Queries.CreateUserWithPassword(ctx, db.CreateUserWithPasswordParams{
+		Name:         name,
+		Email:        email,
+		PasswordHash: pgtype.Text{String: hash, Valid: true},
+	})
+	if err != nil {
+		// A second request for the same address can pass the existence check
+		// above and race this insert; the unique index settles the tie.
+		if isUniqueViolation(err) {
+			writeError(w, http.StatusConflict, "an account with this email already exists")
+			return
+		}
+		slog.Warn("signup user creation failed", append(logger.RequestAttrs(r), "error", err, "email", email)...)
+		writeError(w, http.StatusInternalServerError, "failed to create user")
+		return
+	}
+
+	h.completeLogin(w, r, user, true, "password")
+}
+
+// Login signs in with an email and a password. Every failure answers with the
+// same message and records a failure, so the endpoint cannot be used to learn
+// which addresses have accounts or which of them have a password set.
+func (h *Handler) Login(w http.ResponseWriter, r *http.Request) {
+	var req LoginRequest
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		writeError(w, http.StatusBadRequest, "invalid request body")
+		return
+	}
+
+	email := normalizeAuthEmail(req.Email)
+	if email == "" || req.Password == "" {
+		writeError(w, http.StatusBadRequest, "email and password are required")
+		return
+	}
+	if !checkEmailMayAuthenticate(w, email) {
+		return
+	}
+
+	ctx := r.Context()
+	if lockedFor, locked := h.passwordLoginLockedFor(ctx, email); locked {
+		writeTooManyAttempts(w, lockedFor)
+		return
+	}
+
+	user, err := h.Queries.GetUserByEmail(ctx, email)
+	if err != nil && !isNotFound(err) {
+		writeError(w, http.StatusInternalServerError, "failed to lookup user")
+		return
+	}
+	if isNotFound(err) || !user.PasswordHash.Valid {
+		// Spend the hashing cost a real check would, so response time does not
+		// separate an unknown address from a wrong password.
+		auth.VerifyPassword(req.Password, dummyPasswordHash())
+		h.recordPasswordLoginFailure(ctx, email)
+		writeError(w, http.StatusUnauthorized, invalidCredentialsMessage)
+		return
+	}
+	if !auth.VerifyPassword(req.Password, user.PasswordHash.String) {
+		h.recordPasswordLoginFailure(ctx, email)
+		writeError(w, http.StatusUnauthorized, invalidCredentialsMessage)
+		return
+	}
+
+	if auth.IsTemporarilyDisabledUser(uuidToString(user.ID), user.Email) {
+		writeError(w, http.StatusForbidden, auth.TemporarilyDisabledUserError)
+		return
+	}
+	if err := h.Queries.ResetPasswordLoginLockout(ctx, email); err != nil {
+		slog.Warn("failed to reset password login lockout", "email", email, "error", err)
+	}
+
+	h.completeLogin(w, r, user, false, "password")
+}
+
+// ResetPassword sets a new password from an emailed code and signs the user in.
+// Accounts created before passwords existed carry no password_hash, so this is
+// also how their owners get one.
+func (h *Handler) ResetPassword(w http.ResponseWriter, r *http.Request) {
+	var req ResetPasswordRequest
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		writeError(w, http.StatusBadRequest, "invalid request body")
+		return
+	}
+
+	email := normalizeAuthEmail(req.Email)
+	code := strings.TrimSpace(req.Code)
+	if email == "" || code == "" || req.Password == "" {
+		writeError(w, http.StatusBadRequest, "email, code and password are required")
+		return
+	}
+	if !checkEmailMayAuthenticate(w, email) {
+		return
+	}
+	if err := auth.ValidatePassword(req.Password); err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+
+	ctx := r.Context()
+	retryAfter, err := h.redeemVerificationCode(ctx, email, code, auth.VerificationPurposePasswordReset)
+	if err != nil {
+		writeRedeemCodeError(w, retryAfter, err)
+		return
+	}
+
+	user, err := h.Queries.GetUserByEmail(ctx, email)
+	if err != nil {
+		if isNotFound(err) {
+			// The code was already redeemed, so answering differently here
+			// would only confirm that the address has no account.
+			writeError(w, http.StatusBadRequest, errInvalidVerificationCode.Error())
+			return
+		}
+		writeError(w, http.StatusInternalServerError, "failed to lookup user")
+		return
+	}
+	if auth.IsTemporarilyDisabledUser(uuidToString(user.ID), user.Email) {
+		writeError(w, http.StatusForbidden, auth.TemporarilyDisabledUserError)
+		return
+	}
+
+	hash, err := auth.HashPassword(req.Password)
+	if err != nil {
+		slog.Warn("failed to hash password", append(logger.RequestAttrs(r), "error", err)...)
+		writeError(w, http.StatusInternalServerError, "failed to reset password")
+		return
+	}
+
+	updated, err := h.Queries.SetUserPassword(ctx, db.SetUserPasswordParams{
+		ID:           user.ID,
+		PasswordHash: pgtype.Text{String: hash, Valid: true},
+	})
+	if err != nil {
+		slog.Warn("failed to set password", append(logger.RequestAttrs(r), "error", err, "email", email)...)
+		writeError(w, http.StatusInternalServerError, "failed to reset password")
+		return
+	}
+	// A successful reset is proof of control over the address, so it clears
+	// any password guessing streak against it.
+	if err := h.Queries.ResetPasswordLoginLockout(ctx, email); err != nil {
+		slog.Warn("failed to reset password login lockout", "email", email, "error", err)
+	}
+
+	h.completeLogin(w, r, updated, false, "password_reset")
 }
 
 func (h *Handler) GetMe(w http.ResponseWriter, r *http.Request) {

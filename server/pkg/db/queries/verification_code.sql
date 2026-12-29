@@ -1,17 +1,19 @@
 -- name: CreateVerificationCode :one
-INSERT INTO verification_code (email, code, code_hash, expires_at)
-VALUES ($1, '', $2, $3)
+INSERT INTO verification_code (email, code, code_hash, expires_at, purpose)
+VALUES ($1, '', $2, $3, $4)
 RETURNING *;
 
 -- name: InvalidateActiveVerificationCodes :exec
 UPDATE verification_code
 SET used = TRUE
 WHERE email = $1
+  AND purpose = $2
   AND used = FALSE;
 
 -- name: GetLatestVerificationCode :one
 SELECT * FROM verification_code
 WHERE email = $1
+  AND purpose = $2
   AND used = FALSE
   AND expires_at > now()
   AND attempts < 5
@@ -24,6 +26,7 @@ SET attempts = attempts + 1
 WHERE id = (
     SELECT vc.id FROM verification_code AS vc
     WHERE vc.email = $1
+      AND vc.purpose = $2
       AND vc.used = FALSE
       AND vc.expires_at > now()
     ORDER BY vc.created_at DESC
@@ -43,6 +46,7 @@ WHERE id = $1
 -- name: GetLatestCodeByEmail :one
 SELECT * FROM verification_code
 WHERE email = $1
+  AND purpose = $2
 ORDER BY created_at DESC
 LIMIT 1;
 

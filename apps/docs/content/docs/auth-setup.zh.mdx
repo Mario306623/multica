@@ -1,16 +1,18 @@
 ---
 title: 登录与注册
-description: 配置邮箱验证码、Google 登录、新用户注册范围与实例访问白名单。
+description: 配置密码、注册与重置验证码、Google 登录、新用户注册范围与实例访问白名单。
 ---
 
 import { Callout } from "fumadocs-ui/components/callout";
 import { Step, Steps } from "fumadocs-ui/components/steps";
 
-Multica 默认使用邮箱验证码登录，也可以增加 Google OAuth。注册限制只决定是否允许创建新账号；除非同时配置了全实例访问白名单 `ACCESS_ALLOWED_EMAILS`，否则已有用户始终可以再次登录。
+Multica 使用邮箱加密码登录，也可以增加 Google OAuth。创建账号和重置忘记的密码都需要邮箱收到的 6 位验证码。注册限制只决定是否允许创建新账号；除非同时配置了全实例访问白名单 `ACCESS_ALLOWED_EMAILS`，否则已有用户始终可以再次登录。
 
-## 邮箱验证码
+## 验证码
 
-用户输入邮箱后，Multica 会发送一个 6 位验证码（每个邮箱每 60 秒最多发送一次；重新申请会使此前未使用的验证码失效）。验证码 10 分钟内有效，单次验证码最多允许 5 次校验尝试；同一邮箱跨验证码连续失败 10 次后会锁定验证 15 分钟。验证码以绑定邮箱的 HMAC-SHA256 摘要存储（通过 `MULTICA_VERIFICATION_CODE_SECRET` 计算，未设置时从 `JWT_SECRET` 派生）。验证成功后浏览器获得登录 cookie。
+注册与重置密码各自发送一个 6 位验证码（每个邮箱每个流程每 60 秒最多发送一次；重新申请会使此前未使用的验证码失效）。验证码 10 分钟内有效，单次验证码最多允许 5 次校验尝试；同一邮箱跨验证码连续失败 10 次后会锁定验证 15 分钟。验证码以绑定邮箱的 HMAC-SHA256 摘要存储（通过 `MULTICA_VERIFICATION_CODE_SECRET` 计算，未设置时从 `JWT_SECRET` 派生）。一个流程签发的验证码不能在另一个流程中兑换。
+
+验证码本身不能用来登录：兑换验证码时会设置密码，并同时完成登录。
 
 邮件可以通过 Resend 或 SMTP 发送。两者同时配置时，`SMTP_HOST` 优先。
 
@@ -75,20 +77,13 @@ SMTP_EHLO_NAME=mail.example.com
 
 启动日志会说明当前使用的是 `Resend API`、`SMTP relay` 还是 `DEV mode`。
 
-## 本地固定验证码
+## 密码
 
-本地自动化测试可以设置固定验证码：
+密码至少 8 个字符、最多 128 字节；下限按字符计数，因此使用非 ASCII 字符的密码不会因为 UTF-8 长度而被拒绝。密码以带逐账号盐值的 PBKDF2-HMAC-SHA256 摘要存储，不会保存明文。
 
-```dotenv
-APP_ENV=development
-MULTICA_DEV_VERIFICATION_CODE=888888
-```
+`POST /auth/login` 对所有失败都返回相同的 `invalid email or password`，因此无法用它判断某个邮箱是否有账号、是否已设置密码。同一邮箱连续 10 次密码登录失败会锁定密码登录 15 分钟；成功重置密码会清除这次连续失败。
 
-验证码必须是 6 位数字。固定验证码仅在 `APP_ENV` 明确设为 `development`、`dev`、`local` 或 `test` 时生效；`APP_ENV` 为空、`production`、`prod`、`staging` 或其他任何值时均会被忽略。
-
-<Callout type="warning">
-不要在公网实例中启用固定验证码。生产环境的组合是 `APP_ENV=production` 加空的 `MULTICA_DEV_VERIFICATION_CODE`。
-</Callout>
+密码功能上线前创建的账号没有密码。这些账号的所有者需要申请重置密码验证码；忘记密码时也走同一个流程。
 
 ## Google 登录
 
@@ -164,7 +159,7 @@ ALLOWED_EMAILS=partner@example.net
 
 待接受且未过期的工作区邀请允许该邮箱创建账号，即使 `ALLOW_SIGNUP=false`，或邮箱未命中 `ALLOWED_EMAILS` 和 `ALLOWED_EMAIL_DOMAINS`。此例外也适用于 `ALLOW_SIGNUP=true` 且配置了白名单的情况：白名单不会拦截持有有效邀请的用户。
 
-已有用户仍可登录。新用户如果未命中白名单且未开放注册，就需要待接受且未过期的邀请；缺失、已过期、已接受、已拒绝或已撤销的邀请不能授予注册许可。申请登录码时会检查邀请，创建账号时会再次检查，包括通过 Google 登录创建账号。
+已有用户仍可登录。新用户如果未命中白名单且未开放注册，就需要待接受且未过期的邀请；缺失、已过期、已接受、已拒绝或已撤销的邀请不能授予注册许可。申请注册验证码时会检查邀请，创建账号时会再次检查，包括通过 Google 登录创建账号。
 
 普通受邀人无需再加入 `ALLOWED_EMAILS`，也无需重启服务器。账号创建后，仍需通过正常邀请流程接受邀请才能加入工作区。
 
@@ -183,7 +178,7 @@ ACCESS_ALLOWED_EMAILS=*@example.com,contractor@partner.com
 ```
 
 - **默认留空**：不做全实例访问限制，仅按上述注册限制生效。
-- **登录与 API 校验**：优先于注册限制检查。邮箱验证码和 Google 登录会直接拒绝未命中名单的邮箱；未命中名单的账号发起的所有认证 API 请求都会返回 `403`（`code: "access_not_allowed"`），涵盖浏览器会话、个人访问令牌、守护进程令牌和智能体任务令牌。WebSocket 连接同样会被拒绝：通过会话 Cookie 认证的握手直接返回 `403`，在首条消息中认证的客户端会收到同样的错误后被断开。已登录的 Web 和 Desktop 会话会被退出，并在登录页显示访问受限提示。
+- **登录与 API 校验**：优先于注册限制检查。密码登录和 Google 登录会直接拒绝未命中名单的邮箱；未命中名单的账号发起的所有认证 API 请求都会返回 `403`（`code: "access_not_allowed"`），涵盖浏览器会话、个人访问令牌、守护进程令牌和智能体任务令牌。WebSocket 连接同样会被拒绝：通过会话 Cookie 认证的握手直接返回 `403`，在首条消息中认证的客户端会收到同样的错误后被断开。已登录的 Web 和 Desktop 会话会被退出，并在登录页显示访问受限提示。
 - **IM 渠道与排队运行**：已绑定 IM 渠道的消息和 Slack 斜杠命令会在创建对话、任务或运行前被拒绝；由名单外账号发起的排队运行会在守护进程领取时、启动前被判定为失败。
 - **域名匹配与格式校验**：`*@example.com` 只匹配 `example.com`，不会匹配 `dev.example.com` 等子域名，需单独列出；国际化域名须写成 ASCII 形式（`xn--...`）。任何格式错误的条目（如省略 `*@` 的 `example.com`）都会阻止后端启动。
 - **生效方式**：修改 `ACCESS_ALLOWED_EMAILS` 后需重启 API 服务。
