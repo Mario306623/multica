@@ -90,3 +90,42 @@
     animation: none;
   }
 }
+
+/*
+ * Brand panel: the ink half of the split layout. Both layers are static — the
+ * panel is read, not watched, and the headline stays the brightest thing on it.
+ * The light sits in the top-right corner, away from the headline at the
+ * bottom-left, so the copy never competes with the decoration.
+ */
+
+.auth-brand-glow {
+  position: absolute;
+  top: -20rem;
+  right: -16rem;
+  width: 44rem;
+  height: 44rem;
+  border-radius: 50%;
+  pointer-events: none;
+  background: radial-gradient(
+    closest-side,
+    color-mix(in oklab, var(--brand) 38%, transparent),
+    transparent
+  );
+}
+
+.auth-brand-grid {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background-image: radial-gradient(
+    color-mix(in oklab, var(--multica-paper) 16%, transparent) 1px,
+    transparent 1px
+  );
+  background-size: 22px 22px;
+  -webkit-mask-image: radial-gradient(
+    ellipse 75% 65% at 80% 15%,
+    black 0%,
+    transparent 100%
+  );
+  mask-image: radial-gradient(ellipse 75% 65% at 80% 15%, black 0%, transparent 100%);
+}

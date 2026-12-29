@@ -1,16 +1,10 @@
 "use client";
 
 import type { ReactNode } from "react";
-import {
-  Card,
-  CardHeader,
-  CardTitle,
-  CardDescription,
-  CardContent,
-} from "@multica/ui/components/ui/card";
 import { Button } from "@multica/ui/components/ui/button";
 import { useT } from "../i18n";
 import { formatCliCallbackHost } from "./cli-callback";
+import { AuthBrandPanel } from "./auth-brand-panel";
 import { AuthShell } from "./auth-shell";
 
 export interface CliAuthorizeCardProps {
@@ -38,37 +32,37 @@ export function CliAuthorizeCard({
   const callbackHost = formatCliCallbackHost(callbackUrl);
 
   return (
-    <AuthShell>
-      <Card className="animate-inbox-enter-next w-full py-6 shadow-[var(--floating-shadow)]">
-        <CardHeader className="px-6 text-center">
-          {logo && <div className="mx-auto mb-4">{logo}</div>}
-          <CardTitle className="text-display-sm font-semibold tracking-tight">
+    <AuthShell aside={<AuthBrandPanel />}>
+      <div className="animate-inbox-enter-next flex flex-col gap-6">
+        <div className="flex flex-col gap-2">
+          {logo && <div className="mb-2">{logo}</div>}
+          <h1 className="font-heading text-display-sm font-semibold tracking-tight">
             {t(($) => $.cli.title)}
-          </CardTitle>
-          <CardDescription>
+          </h1>
+          <p className="text-body text-muted-foreground">
             {t(($) => $.cli.description, { email })}
-          </CardDescription>
-        </CardHeader>
-        <CardContent className="flex flex-col gap-3 px-6">
-          <div className="rounded-lg border bg-muted/50 px-3.5 py-2.5 text-center">
-            <p className="text-caption text-muted-foreground">
-              {t(($) => $.cli.callback_host_label)}
-            </p>
-            <p
-              data-testid="cli-callback-host"
-              className="mt-1 font-mono text-body font-medium text-foreground break-all"
-            >
-              {callbackHost}
-            </p>
-          </div>
-          {error && (
-            <p
-              role="alert"
-              className="animate-inbox-enter-fade text-center text-body text-destructive"
-            >
-              {error}
-            </p>
-          )}
+          </p>
+        </div>
+        <div className="rounded-lg border bg-muted/50 px-3.5 py-2.5">
+          <p className="text-caption text-muted-foreground">
+            {t(($) => $.cli.callback_host_label)}
+          </p>
+          <p
+            data-testid="cli-callback-host"
+            className="mt-1 font-mono text-body font-medium break-all text-foreground"
+          >
+            {callbackHost}
+          </p>
+        </div>
+        {error && (
+          <p
+            role="alert"
+            className="animate-inbox-enter-fade text-body text-destructive"
+          >
+            {error}
+          </p>
+        )}
+        <div className="flex flex-col gap-3">
           <Button
             onClick={onAuthorize}
             disabled={loading}
@@ -85,8 +79,8 @@ export function CliAuthorizeCard({
           >
             {secondaryLabel}
           </Button>
-        </CardContent>
-      </Card>
+        </div>
+      </div>
     </AuthShell>
   );
 }
