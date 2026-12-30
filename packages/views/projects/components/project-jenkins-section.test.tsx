@@ -182,6 +182,44 @@ describe("ProjectJenkinsSection", () => {
     );
   });
 
+  it("keeps showing the parameters once the server reports them back", async () => {
+    const user = userEvent.setup();
+    const { rerender } = renderSection();
+
+    await user.click(screen.getByLabelText("Connection"));
+    await user.click(await screen.findByRole("option", { name: "Build server" }));
+    await user.click(screen.getByLabelText("Job"));
+    await user.click(await screen.findByRole("option", { name: "portal-gray" }));
+    await user.click(screen.getByRole("button", { name: "Add parameter" }));
+    await user.type(await screen.findByLabelText("Parameter name"), "SEQ");
+    fireEvent.change(screen.getByLabelText("Parameter value"), {
+      target: { value: "{{daily_seq}}" },
+    });
+    await user.click(screen.getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(mockPut).toHaveBeenCalledTimes(1));
+
+    // Saving invalidates the binding, so the section re-seeds from what the
+    // server stored. A parameter the server kept must still be on screen, and
+    // the section must not read as edited any more.
+    data.binding = {
+      connection_id: "connection-1",
+      connection_name: "Build server",
+      job: "portal-gray",
+      build_params: [{ name: "SEQ", value: "{{daily_seq}}" }],
+      updated_at: "2026-12-30T00:00:00Z",
+    };
+    rerender(<ProjectJenkinsSection projectId="project-1" />);
+
+    await waitFor(() =>
+      expect(
+        screen
+          .getAllByLabelText("Parameter value")
+          .map((input) => (input as HTMLInputElement).value),
+      ).toContain("{{daily_seq}}"),
+    );
+    expect(screen.getByRole("button", { name: "Save" })).toBeDisabled();
+  });
+
   it("shows the stored parameters and writes nothing until they change", () => {
     data.binding = {
       connection_id: "connection-1",
