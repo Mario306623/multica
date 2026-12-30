@@ -21,6 +21,7 @@ export {
   isProjectArchived,
   isPersonalProject,
   isOwnPersonalSpace,
+  personalSpaceFirst,
   selectableProjects,
 } from "./archive";
 export { useProjectDraftStore } from "./draft-store";

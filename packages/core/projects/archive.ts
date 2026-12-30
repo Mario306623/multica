@@ -7,9 +7,9 @@ export function isProjectArchived(project: Pick<Project, "archived_at"> | null |
 
 /**
  * A personal-space project (the private, self-only "我的空间" every member gets
- * per workspace). It is the filing default for issues created without a
- * project, so it never appears as a choice in a picker: browse it through the
- * Projects list or the sidebar instead, where only its owner sees it.
+ * per workspace). Its owner may pick it in project pickers like any ordinary
+ * project; everyone else never sees it, and its stored title follows the language
+ * at creation time, so label it through i18n (see isOwnPersonalSpace).
  */
 export function isPersonalProject(project: Pick<Project, "personal_owner_id"> | null | undefined): boolean {
   return !!project?.personal_owner_id;
@@ -40,15 +40,32 @@ export function browsableProjects<T extends Pick<Project, "personal_owner_id">>(
 }
 
 /**
- * The projects a picker should offer: everything not archived and not a personal
- * space, plus the currently selected one so an issue already in an archived
- * project still shows its value.
+ * The projects a picker should offer: everything not archived, plus the
+ * viewer's own personal space and the currently selected one so an issue
+ * already in an archived project still shows its value. Another member's
+ * personal space is never an option.
  */
 export function selectableProjects<T extends Pick<Project, "id" | "archived_at" | "personal_owner_id">>(
   projects: readonly T[],
   selectedId?: string | null,
+  userId?: string | null,
 ): T[] {
   return projects.filter(
-    (p) => !isPersonalProject(p) && (!isProjectArchived(p) || p.id === selectedId),
+    (p) =>
+      (!isPersonalProject(p) || p.personal_owner_id === userId) &&
+      (!isProjectArchived(p) || p.id === selectedId),
   );
+}
+
+/**
+ * Puts the viewer's own personal space at the head of an already-filtered
+ * picker list, so "我的空间" is easy to find wherever projects are offered.
+ */
+export function personalSpaceFirst<T extends Pick<Project, "personal_owner_id">>(
+  projects: readonly T[],
+  userId?: string | null,
+): T[] {
+  const own = projects.find((p) => isOwnPersonalSpace(p, userId));
+  if (!own) return [...projects];
+  return [own, ...projects.filter((p) => p !== own)];
 }

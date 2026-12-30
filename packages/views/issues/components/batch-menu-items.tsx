@@ -25,7 +25,8 @@ import { PRIORITY_CONFIG, PRIORITY_DISPLAY_ORDER } from "@multica/core/issues/co
 import { addDaysDateOnly, todayDateOnly } from "@multica/core/issues/date";
 import type { CommonIssueFields } from "@multica/core/issues/batch";
 import { projectListOptions } from "@multica/core/projects/queries";
-import { isPersonalProject } from "@multica/core/projects";
+import { personalSpaceFirst, selectableProjects } from "@multica/core/projects";
+import { useAuthStore } from "@multica/core/auth";
 import { propertyListOptions } from "@multica/core/properties";
 import { paletteColor } from "@multica/core/appearance";
 import type {
@@ -38,6 +39,7 @@ import type {
 import type { MenuPrimitives } from "../../common/menu-primitives";
 import { PropertyIcon } from "../../common/property-icon";
 import { ProjectIcon } from "../../projects/components/project-icon";
+import { useProjectLabel } from "../../projects/components/use-project-label";
 import { useNavigation } from "../../navigation";
 import { SubmenuPanel } from "../actions/issue-actions-menu-items";
 import { useIssueStatusOptions } from "../utils/status-options";
@@ -411,11 +413,14 @@ function ProjectSub({
 }) {
   const { t } = useT("issues");
   const wsId = useWorkspaceId();
+  const userId = useAuthStore((s) => s.user?.id ?? null);
+  const projectLabel = useProjectLabel();
   const { data: projects = [] } = useQuery(projectListOptions(wsId));
   const first = issues[0]?.project_id ?? null;
   const current = issues.every((issue) => (issue.project_id ?? null) === first) ? first : undefined;
-  const live = projects.filter(
-    (project) => !isPersonalProject(project) && (project.status !== "cancelled" || project.id === current),
+  // The viewer's own personal space leads the list; other members' never show.
+  const live = personalSpaceFirst(selectableProjects(projects, current, userId), userId).filter(
+    (project) => project.status !== "cancelled" || project.id === current,
   );
   return (
     <P.Sub>
@@ -427,7 +432,7 @@ function ProjectSub({
         {live.map((project) => (
           <P.Item key={project.id} onClick={() => onUpdate({ project_id: project.id })}>
             <ProjectIcon project={project} size="sm" />
-            <span className="max-w-56 truncate">{project.title}</span>
+            <span className="max-w-56 truncate">{projectLabel(project)}</span>
             {current === project.id && <Check className="ml-auto size-3.5 text-muted-foreground" />}
           </P.Item>
         ))}

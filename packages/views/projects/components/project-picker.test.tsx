@@ -12,6 +12,10 @@ vi.mock("@tanstack/react-query", () => ({
     data: [
       { id: "project-1", title: "Launch Command Center", icon: null },
       { id: "project-2", title: "Mobile Web", icon: null },
+      // The viewer's (user-1) own personal space plus another member's, which
+      // must stay invisible.
+      { id: "personal-1", title: "我的空间", icon: null, personal_owner_id: "user-1" },
+      { id: "personal-2", title: "我的空间", icon: null, personal_owner_id: "user-2" },
     ],
   }),
 }));
@@ -82,6 +86,24 @@ describe("ProjectPicker", () => {
 
     expect(screen.queryByRole("button", { name: /no project/i })).not.toBeInTheDocument();
     expect(screen.getByRole("button", { name: /mobile web/i })).toBeInTheDocument();
+  });
+
+  it("offers the viewer's own personal space first, under its localized label", async () => {
+    const user = userEvent.setup();
+    const onUpdate = vi.fn();
+    renderPicker({ projectId: null, onUpdate });
+    await user.click(screen.getByRole("button", { name: /select project/i }));
+    await screen.findByPlaceholderText(SEARCH_PLACEHOLDER);
+
+    const rows = Array.from(document.querySelectorAll<HTMLButtonElement>("button[data-picker-item]"));
+    // personalSpaceFirst pins "My Space" to the head, and the row shows the
+    // i18n label rather than the title stored at creation.
+    const ownRow = rows[0]!;
+    expect(ownRow.textContent).toBe("My Space");
+    expect(rows.some((row) => row.textContent.includes("user-2"))).toBe(false);
+
+    await user.click(ownRow);
+    expect(onUpdate).toHaveBeenCalledWith({ project_id: "personal-1" });
   });
 
   it("shows the select-project placeholder on an unset trigger", async () => {

@@ -19,7 +19,8 @@ import { useAttachLabelToIssue, useDetachLabel } from "@multica/core/labels/muta
 import { takeInboxBarAction } from "@multica/core/inbox/auto-archive";
 import { useModalStore } from "@multica/core/modals";
 import { projectListOptions } from "@multica/core/projects/queries";
-import { selectableProjects } from "@multica/core/projects";
+import { personalSpaceFirst, selectableProjects } from "@multica/core/projects";
+import { useAuthStore } from "@multica/core/auth";
 import { applicableQuickActions, quickActionListOptions } from "@multica/core/quick-actions";
 import type { Issue, IssuePriority, Label } from "@multica/core/types";
 import { StatusIcon } from "../../issues/components/status-icon";
@@ -27,6 +28,7 @@ import { PriorityIcon } from "../../issues/components/priority-icon";
 import { useQuickActionRunner } from "../../issues/hooks/use-quick-action-runner";
 import { useIssueStatusOptions } from "../../issues/utils/status-options";
 import { ProjectIcon } from "../../projects/components/project-icon";
+import { useProjectLabel } from "../../projects/components/use-project-label";
 import { useT } from "../../i18n";
 import { HighlightText } from "../highlight-text";
 import { noteInboxBarActionFromPalette, useIssueTargetWriter, targetIssues } from "../issue-target";
@@ -435,11 +437,13 @@ export function IssueProjectPage({ target, query }: { target: IssueTarget; query
   const palette = usePalette();
   const writer = useIssueTargetWriter(target);
   const { data: projects = [] } = useQuery(projectListOptions(wsId));
+  const userId = useAuthStore((s) => s.user?.id ?? null);
+  const projectLabel = useProjectLabel();
   const current = common(writer.issues, (issue) => issue.project_id);
-  const live = selectableProjects(projects, current).filter(
+  const live = personalSpaceFirst(selectableProjects(projects, current, userId), userId).filter(
     (project) => project.status !== "cancelled" || project.id === current,
   );
-  const visible = filterByLabel(live, query, (project) => project.title);
+  const visible = filterByLabel(live, query, (project) => projectLabel(project));
   const noProjectLabel = t(($) => $.pages.no_project);
   const q = query.trim().toLowerCase();
   return (
@@ -474,7 +478,7 @@ export function IssueProjectPage({ target, query }: { target: IssueTarget; query
         >
           <ProjectIcon project={project} size="md" />
           <span className="min-w-0 flex-1 truncate">
-            <HighlightText text={project.title} query={query} />
+            <HighlightText text={projectLabel(project)} query={query} />
           </span>
           {current === project.id && <RowCheck label={t(($) => $.pages.current)} />}
         </CommandPrimitive.Item>

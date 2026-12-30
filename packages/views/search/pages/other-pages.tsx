@@ -13,12 +13,14 @@ import { useModalStore } from "@multica/core/modals";
 import { PROJECT_STATUS_CONFIG, PROJECT_STATUS_ORDER } from "@multica/core/projects/config";
 import { useUpdateProject } from "@multica/core/projects/mutations";
 import { projectListOptions } from "@multica/core/projects/queries";
-import { selectableProjects } from "@multica/core/projects";
+import { personalSpaceFirst, selectableProjects } from "@multica/core/projects";
+import { useAuthStore } from "@multica/core/auth";
 import type { Agent, ChatSession, Project } from "@multica/core/types";
 import { useTheme } from "@multica/ui/components/common/theme-provider";
 import { cn } from "@multica/ui/lib/utils";
 import { runConfirmIntent } from "../../issues/actions/run-confirm-gate";
 import { ProjectIcon } from "../../projects/components/project-icon";
+import { useProjectLabel } from "../../projects/components/use-project-label";
 import { useProjectStatusLabels } from "../../projects/components/labels";
 import { ThemeSwatch, useAppliedMode, useColorThemes, useThemeLabel } from "../../settings/components/theme-swatch";
 import { useT } from "../../i18n";
@@ -228,11 +230,13 @@ export function ChatProjectPage({
   const wsId = useWorkspaceId();
   const palette = usePalette();
   const { data: projects = [] } = useQuery(projectListOptions(wsId));
+  const userId = useAuthStore((s) => s.user?.id ?? null);
+  const projectLabel = useProjectLabel();
   const current = session.project_id ?? null;
   const q = query.trim().toLowerCase();
-  const visible = selectableProjects(projects, current)
+  const visible = personalSpaceFirst(selectableProjects(projects, current, userId), userId)
     .filter((project) => project.status !== "cancelled" || project.id === current)
-    .filter((project) => !q || scoreText(project.title, q) > 0);
+    .filter((project) => !q || scoreText(projectLabel(project), q) > 0);
   const noProjectLabel = t(($) => $.pages.no_project);
   const select = (projectId: string | null) => {
     palette.close();
@@ -257,7 +261,7 @@ export function ChatProjectPage({
         >
           <ProjectIcon project={project} size="md" />
           <span className="min-w-0 flex-1 truncate">
-            <HighlightText text={project.title} query={query} />
+            <HighlightText text={projectLabel(project)} query={query} />
           </span>
           {current === project.id && <RowCheck label={t(($) => $.pages.current)} />}
         </CommandPrimitive.Item>

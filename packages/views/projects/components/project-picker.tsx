@@ -4,7 +4,8 @@ import { useState } from "react";
 import { FolderKanban } from "@multica/ui/icons";
 import { useQuery } from "@tanstack/react-query";
 import { projectListOptions } from "@multica/core/projects/queries";
-import { isProjectArchived, selectableProjects } from "@multica/core/projects";
+import { isProjectArchived, personalSpaceFirst, selectableProjects } from "@multica/core/projects";
+import { useAuthStore } from "@multica/core/auth";
 import { useWorkspaceId } from "@multica/core/hooks";
 import type { UpdateIssueRequest } from "@multica/core/types";
 import { ProjectIcon } from "./project-icon";
@@ -54,6 +55,7 @@ export function ProjectPicker({
 }) {
   const { t } = useT("projects");
   const wsId = useWorkspaceId();
+  const userId = useAuthStore((s) => s.user?.id ?? null);
   const projectLabel = useProjectLabel();
   const { data: projects = [] } = useQuery(projectListOptions(wsId));
   const current = projects.find((p) => p.id === projectId);
@@ -72,10 +74,18 @@ export function ProjectPicker({
   const setOpen = disabled ? () => {} : onOpenChange ?? setInternalOpen;
 
   // Client-side filter: substring match plus pinyin so Chinese project names
-  // are reachable by latin input (e.g. "sjtmh" → "数据透明化").
+  // are reachable by latin input (e.g. "sjtmh" → "数据透明化"). Own personal
+  // space is labeled through i18n, so match on the label as well as the title.
   const query = filter.trim().toLowerCase();
-  const filtered = selectableProjects(projects, projectId).filter(
-    (p) => p.title.toLowerCase().includes(query) || matchesPinyin(p.title, query),
+  const filtered = personalSpaceFirst(selectableProjects(projects, projectId, userId), userId).filter(
+    (p) => {
+      const label = projectLabel(p);
+      return (
+        label.toLowerCase().includes(query) ||
+        matchesPinyin(label, query) ||
+        (label !== p.title && (p.title.toLowerCase().includes(query) || matchesPinyin(p.title, query)))
+      );
+    },
   );
 
   // Callers that bring their own trigger (create pill, chat pill, autopilot
@@ -114,14 +124,14 @@ export function ProjectPicker({
           <PickerItem
             key={p.id}
             selected={p.id === projectId}
-            truncationTooltip={p.title}
+            truncationTooltip={projectLabel(p)}
             onClick={() => {
               onUpdate({ project_id: p.id });
               setOpen(false);
             }}
           >
             <ProjectIcon project={p} size="sm" />
-            <span className="truncate">{p.title}</span>
+            <span className="truncate">{projectLabel(p)}</span>
             {isProjectArchived(p) && <ArchivedProjectTag />}
           </PickerItem>
         ))}

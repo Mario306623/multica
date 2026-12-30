@@ -60,6 +60,7 @@ import { TitleEditor, ContentEditor, type TitleEditorRef } from "../../editor";
 import { ActorAvatar } from "../../common/actor-avatar";
 import { SegmentedToggle } from "../../common/segmented-toggle";
 import { ProjectPicker } from "../../projects/components/project-picker";
+import { useProjectLabel } from "../../projects/components/use-project-label";
 import { ProjectIcon } from "../../projects/components/project-icon";
 import { AgentPicker, type AssigneeSelection } from "./pickers/agent-picker";
 import { SubscriberMultiSelect } from "./subscriber-multi-select";
@@ -880,10 +881,12 @@ function ProjectSection({
   onChange,
 }: {
   projectId: string | null;
-  selectedProject: { title: string; icon: string | null } | null;
+  selectedProject: { title: string; icon: string | null; personal_owner_id?: string | null } | null;
   onChange: (projectId: string | null) => void;
 }) {
   const { t } = useT("autopilots");
+  // Name the viewer's own personal space through i18n, not its stored title.
+  const projectLabel = useProjectLabel();
   return (
     <div>
       <SectionLabel>{t(($) => $.dialog.section_project)}</SectionLabel>
@@ -910,7 +913,7 @@ function ProjectSection({
               </span>
             )}
             <span className="flex-1 min-w-0 truncate text-body font-medium">
-              {selectedProject?.title ?? t(($) => $.dialog.no_project)}
+              {selectedProject ? projectLabel(selectedProject) : t(($) => $.dialog.no_project)}
             </span>
             <ChevronDown className="size-3.5 text-muted-foreground shrink-0" />
           </button>
