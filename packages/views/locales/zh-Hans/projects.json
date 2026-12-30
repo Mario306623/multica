@@ -19,7 +19,8 @@
     "no_archived": "没有已归档的项目",
     "search": "搜索项目",
     "group_none": "不分组",
-    "board_column_empty": "暂无项目"
+    "board_column_empty": "暂无项目",
+    "personal_space": "我的空间"
   },
   "table": {
     "name": "名称",
@@ -250,7 +251,6 @@
   },
   "picker": {
     "select_project": "选择项目",
-    "personal_space": "我的空间",
     "empty": "还没有项目",
     "search_placeholder": "搜索项目...",
     "clear_aria": "清除项目"

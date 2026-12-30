@@ -15,6 +15,7 @@ import {
 import { useQuery } from "@tanstack/react-query";
 import {
   boardGroupBy,
+  browsableProjects,
   isProjectArchived,
   isPersonalProject,
   projectLastActivityAt,
@@ -83,6 +84,7 @@ import {
   type CollectionSort,
 } from "../../layout/collection-list";
 import { ProjectIcon } from "./project-icon";
+import { useProjectLabel } from "./use-project-label";
 import { ProjectsIntro } from "./projects-intro";
 import { useT } from "../../i18n";
 import { DeleteProjectsDialog, ProjectRowActions } from "./project-row-actions";
@@ -351,11 +353,12 @@ export function ProjectsPage() {
   const updateProject = useUpdateProject();
 
   const { data: allProjects = [], isLoading } = useQuery(projectListOptions(wsId));
-  // Personal spaces are a filing default for project-less issues, not a project
-  // the user browses or manages, so they stay out of the Projects list.
+  const projectLabel = useProjectLabel();
+  // The viewer's own personal space is a project they browse like any other;
+  // another member's stays out of the list even if the API returns it.
   const projects = useMemo(
-    () => allProjects.filter((p) => !isPersonalProject(p)),
-    [allProjects],
+    () => browsableProjects(allProjects, currentUser?.id),
+    [allProjects, currentUser?.id],
   );
   const { data: members = [] } = useQuery(memberListOptions(wsId));
   const { data: agents = [] } = useQuery(agentListOptions(wsId));
@@ -418,7 +421,7 @@ export function ProjectsPage() {
   const visible = useMemo(() => {
     const filtered = projects.filter((p) => {
       if (!inScope(p, scope)) return false;
-      if (query && !p.title.toLowerCase().includes(query)) return false;
+      if (query && !projectLabel(p).toLowerCase().includes(query)) return false;
       if (filters.statuses.length && !filters.statuses.includes(p.status)) return false;
       if (filters.priorities.length && !filters.priorities.includes(p.priority)) {
         return false;
@@ -460,7 +463,7 @@ export function ProjectsPage() {
       return (Date.parse(a.created_at) - Date.parse(b.created_at)) * dir;
     });
     return sorted;
-  }, [projects, scope, query, filters, sortField, sortDirection]);
+  }, [projects, scope, query, filters, sortField, sortDirection, projectLabel]);
 
   const folders = useProjectFolders(wsId);
   const hasFolders = getProjectFoldersExtension() !== null;
@@ -614,8 +617,8 @@ export function ProjectsPage() {
         cell: (project) => (
           <CollectionNameCell
             icon={<ProjectIcon project={project} size="sm" />}
-            title={project.title}
-            titleTooltip={project.title}
+            title={projectLabel(project)}
+            titleTooltip={projectLabel(project)}
             muted={isProjectArchived(project)}
           />
         ),
@@ -763,7 +766,7 @@ export function ProjectsPage() {
             ),
           },
     ],
-    [t, formatRelativeDate, scope, restore],
+    [t, formatRelativeDate, scope, restore, projectLabel],
   );
 
   const sort: CollectionSort = {
@@ -774,7 +777,9 @@ export function ProjectsPage() {
     onDirectionChange: setSortDirection,
   };
 
-  const showEmpty = !isLoading && projects.length === 0;
+  // Everyone carries a personal space, so the intro keys off the projects the
+  // user actually made: an empty workspace still learns what a project is.
+  const showEmpty = !isLoading && !projects.some((p) => !isPersonalProject(p));
   const countBadge = (n: number) => (
     <span className="ml-auto pl-3 text-caption text-muted-foreground">{n}</span>
   );
@@ -967,7 +972,7 @@ export function ProjectsPage() {
               loading={isLoading}
               getRowId={(project) => project.id}
               getRowHref={(project) => wsPaths.projectDetail(project.id)}
-              getRowTitle={(project) => project.title}
+              getRowTitle={(project) => projectLabel(project)}
               rowMenu={(project) => (
                 <ProjectRowActions
                   project={project}

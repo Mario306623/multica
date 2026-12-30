@@ -19,7 +19,8 @@
     "no_archived": "No archived projects",
     "search": "Search projects",
     "group_none": "No grouping",
-    "board_column_empty": "No projects"
+    "board_column_empty": "No projects",
+    "personal_space": "My Space"
   },
   "table": {
     "name": "Name",
@@ -254,7 +255,6 @@
   },
   "picker": {
     "select_project": "Select project",
-    "personal_space": "My Space",
     "empty": "No projects yet",
     "search_placeholder": "Search projects...",
     "clear_aria": "Clear project"

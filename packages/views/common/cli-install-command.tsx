@@ -1,6 +1,8 @@
 "use client";
 
 import type { ReactNode } from "react";
+import { useConfigStore } from "@multica/core/config";
+import { normalizeCommandURL } from "@multica/core/runtimes/commands";
 import {
   Tabs,
   TabsContent,
@@ -9,7 +11,9 @@ import {
 } from "@multica/ui/components/ui/tabs";
 
 /**
- * The Multica CLI install commands, one per platform family.
+ * The Multica CLI install commands for the public SaaS deployment, one per
+ * platform family. This is the fallback every surface shows when the instance
+ * does not (or cannot yet) serve its own installer.
  *
  * Three surfaces render install instructions — the runtimes "add computer"
  * dialog, onboarding's CLI card, and the landing download page. They read the
@@ -23,6 +27,26 @@ export const CLI_INSTALL_COMMANDS = {
   windows:
     "irm https://raw.githubusercontent.com/multica-ai/multica/main/scripts/install.ps1 | iex",
 } as const;
+
+/** Where a self-hosted instance serves its baked installers and CLI packages. */
+export const SELF_HOST_CLI_INSTALL_PATH = "/downloads/cli";
+
+/**
+ * Install commands for a self-hosted instance, so machines on a network
+ * without github.com reachability still get the CLI. Falls back to the public
+ * GitHub commands when no app URL is configured (cloud deployments never
+ * receive one from /api/config).
+ */
+export function cliInstallCommands(
+  appUrl: string | undefined,
+): { macosLinux: string; windows: string } {
+  const base = normalizeCommandURL(appUrl);
+  if (!base) return CLI_INSTALL_COMMANDS;
+  return {
+    macosLinux: `curl -fsSL ${base}${SELF_HOST_CLI_INSTALL_PATH}/install.sh | bash`,
+    windows: `irm ${base}${SELF_HOST_CLI_INSTALL_PATH}/install.ps1 | iex`,
+  };
+}
 
 export type CliInstallPlatform = keyof typeof CLI_INSTALL_COMMANDS;
 
@@ -58,6 +82,10 @@ export function CliInstallCommand({
   classNames?: { list?: string; trigger?: string };
   children: (command: string) => ReactNode;
 }) {
+  // Self-hosted deployments ship their own installer copy served from the
+  // instance; the app URL arrives with /api/config only in that case.
+  const daemonAppUrl = useConfigStore((s) => s.daemonAppUrl);
+  const commands = cliInstallCommands(daemonAppUrl);
   return (
     <Tabs defaultValue={PLATFORMS[0]}>
       <TabsList
@@ -77,7 +105,7 @@ export function CliInstallCommand({
       </TabsList>
       {PLATFORMS.map((platform) => (
         <TabsContent key={platform} value={platform}>
-          {children(CLI_INSTALL_COMMANDS[platform])}
+          {children(commands[platform])}
         </TabsContent>
       ))}
     </Tabs>

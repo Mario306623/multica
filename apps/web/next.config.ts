@@ -62,6 +62,20 @@ const nextConfig: NextConfig = {
       { pathname: "/usecases/**", search: "" },
     ],
   },
+  async headers() {
+    return [
+      {
+        // Self-host CLI distribution (staged by the prod artifact build into
+        // public/downloads/cli). Next serves unknown extensions like .ps1 as
+        // application/octet-stream, and `irm <url> | iex` on Windows PowerShell
+        // 5.1 then hands Invoke-Expression a byte[] and fails. GitHub raw serves
+        // its installers as text/plain; match it so the paste-one-line install
+        // works on intranet instances.
+        source: "/downloads/cli/install.:ext(ps1|sh)",
+        headers: [{ key: "Content-Type", value: "text/plain; charset=utf-8" }],
+      },
+    ];
+  },
   async rewrites() {
     return {
       // Run before file-system routes so /docs isn't shadowed by the

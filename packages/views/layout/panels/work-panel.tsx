@@ -12,6 +12,7 @@ import { useSidebarProjectPrefs } from "@multica/core/issues/sidebar-project-pre
 import { useSidebarKeptStore } from "@multica/core/issues/stores/sidebar-kept-store";
 import { useSidebarTreeStore } from "@multica/core/issues/stores/sidebar-tree-store";
 import { isProjectClosed } from "@multica/core/projects/config";
+import { browsableProjects } from "@multica/core/projects";
 import { projectListOptions } from "@multica/core/projects/queries";
 import type { Project } from "@multica/core/types";
 import { resolveClickIntent, useHeldUntilArrival, useNavigation } from "../../navigation";
@@ -172,12 +173,15 @@ export function WorkPanel() {
     () => sidebarProjects(projects, projectSettings, projectOrder, userId),
     [projects, projectSettings, projectOrder, userId],
   );
-  const activeProjectCount = useMemo(() => projects.filter((project) => !project.archived_at && !project.personal_owner_id).length, [projects]);
+  // Both counts cover the projects the section can show, which includes the
+  // viewer's own personal space and never another member's.
+  const browsable = useMemo(() => browsableProjects(projects, userId), [projects, userId]);
+  const activeProjectCount = useMemo(() => browsable.filter((project) => !project.archived_at).length, [browsable]);
   // Closed ones are counted off the same unarchived set, so the section's two
   // numbers stay in step when a project is archived.
   const closedProjectCount = useMemo(
-    () => projects.filter((project) => !project.archived_at && !project.personal_owner_id && isProjectClosed(project)).length,
-    [projects],
+    () => browsable.filter((project) => !project.archived_at && isProjectClosed(project)).length,
+    [browsable],
   );
   const openProject = projects.find((project) => isPathWithin(pathname, p.projectDetail(project.id)));
   const shownProjects = useKeptActiveItem(PROJECTS_LIST, filteredProjects, openProject?.id ?? null, openProject);

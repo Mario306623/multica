@@ -4,11 +4,11 @@ import { useState } from "react";
 import { FolderKanban } from "@multica/ui/icons";
 import { useQuery } from "@tanstack/react-query";
 import { projectListOptions } from "@multica/core/projects/queries";
-import { isOwnPersonalSpace, isProjectArchived, selectableProjects } from "@multica/core/projects";
-import { useAuthStore } from "@multica/core/auth";
+import { isProjectArchived, selectableProjects } from "@multica/core/projects";
 import { useWorkspaceId } from "@multica/core/hooks";
 import type { UpdateIssueRequest } from "@multica/core/types";
 import { ProjectIcon } from "./project-icon";
+import { useProjectLabel } from "./use-project-label";
 import { ArchivedProjectTag } from "./project-archive";
 import {
   PropertyPicker,
@@ -54,16 +54,12 @@ export function ProjectPicker({
 }) {
   const { t } = useT("projects");
   const wsId = useWorkspaceId();
-  const userId = useAuthStore((s) => s.user?.id ?? null);
+  const projectLabel = useProjectLabel();
   const { data: projects = [] } = useQuery(projectListOptions(wsId));
   const current = projects.find((p) => p.id === projectId);
-  // A personal space is filed under a stored title set at creation; render it
-  // from i18n so it follows the viewer's language.
-  const currentLabel = current
-    ? isOwnPersonalSpace(current, userId)
-      ? t(($) => $.picker.personal_space)
-      : current.title
-    : null;
+  // Named through the shared label so the viewer's own personal space follows
+  // their language rather than the title stored at creation.
+  const currentLabel = current ? projectLabel(current) : null;
   const [filter, setFilter] = useState("");
   // Normalize to an always-boolean controlled `open`, matching the other
   // pickers (status/priority/assignee/labels). Base UI latches a controlled

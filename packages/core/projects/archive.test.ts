@@ -1,5 +1,24 @@
 import { describe, expect, it } from "vitest";
-import { isPersonalProject, isProjectArchived, selectableProjects } from "./archive";
+import {
+  browsableProjects,
+  isPersonalProject,
+  isProjectArchived,
+  selectableProjects,
+} from "./archive";
+
+describe("browsableProjects", () => {
+  const live = { id: "live", personal_owner_id: null };
+  const mine = { id: "mine", personal_owner_id: "u1" };
+  const theirs = { id: "theirs", personal_owner_id: "u2" };
+
+  it("rows the viewer's own personal space beside the ordinary ones", () => {
+    expect(browsableProjects([live, mine, theirs], "u1")).toEqual([live, mine]);
+  });
+
+  it("hides every personal space without a viewer", () => {
+    expect(browsableProjects([live, mine, theirs])).toEqual([live]);
+  });
+});
 
 describe("selectableProjects", () => {
   const live = { id: "live", archived_at: null, personal_owner_id: null };

@@ -32,6 +32,7 @@ import { ProjectLeadPicker } from "./project-lead-picker";
 import { ProjectRowActions } from "./project-row-actions";
 import { ProjectDate, projectDueState } from "./project-date";
 import { getProjectProgress } from "./project-issue-metrics";
+import { useProjectLabel } from "./use-project-label";
 
 const COLUMN_WIDTH = 280;
 const CARD_WIDTH = COLUMN_WIDTH - 16 - 8;
@@ -194,6 +195,7 @@ function ProjectBoardCard({
   onUpdate: (data: UpdateProjectRequest) => void;
 }) {
   const paths = useWorkspacePaths();
+  const projectLabel = useProjectLabel();
   const { attributes, listeners, setNodeRef, isDragging } = useDraggable({
     id: project.id,
     data: { project, columnKey } satisfies DragData,
@@ -209,7 +211,7 @@ function ProjectBoardCard({
     >
       <AppLink
         href={paths.projectDetail(project.id)}
-        newTabTitle={project.title}
+        newTabTitle={projectLabel(project)}
         className={cn("block", isDragging && "pointer-events-none")}
       >
         <ProjectBoardCardContent project={project} onUpdate={onUpdate} />
@@ -232,13 +234,14 @@ function ProjectBoardCardContent({
   onUpdate: (data: UpdateProjectRequest) => void;
 }) {
   const { t } = useT("projects");
+  const projectLabel = useProjectLabel();
   const progress = getProjectProgress(project);
 
   return (
     <div className="flex flex-col gap-2 rounded-board-card border-[0.5px] border-board-card-border bg-board-card px-[var(--board-card-padding-x,0.625rem)] py-[var(--board-card-padding-y,var(--space-sm,0.75rem))] shadow-[var(--board-card-shadow,var(--surface-shadow))] transition-colors group-hover/card:border-foreground/15 group-hover/card:bg-board-card-hover">
       <div className="flex min-w-0 items-center gap-2 pr-6">
         <ProjectIcon project={project} size="sm" />
-        <span className="min-w-0 flex-1 truncate text-body font-medium">{project.title}</span>
+        <span className="min-w-0 flex-1 truncate text-body font-medium">{projectLabel(project)}</span>
       </div>
       {progress.scope > 0 ? (
         <div className="h-1 overflow-hidden rounded-full bg-muted">

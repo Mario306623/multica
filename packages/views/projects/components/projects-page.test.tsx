@@ -81,6 +81,10 @@ vi.mock("@multica/core/projects", () => ({
   projectListOptions: () => ({ queryKey: ["projects"] }),
   isProjectArchived: (project: { archived_at?: string | null }) => !!project.archived_at,
   isPersonalProject: (project: { personal_owner_id?: string | null }) => !!project.personal_owner_id,
+  isOwnPersonalSpace: (project: { personal_owner_id?: string | null }, userId?: string | null) =>
+    !!userId && project.personal_owner_id === userId,
+  browsableProjects: <P extends { personal_owner_id?: string | null }>(list: readonly P[], userId?: string | null) =>
+    list.filter((p) => !p.personal_owner_id || p.personal_owner_id === userId),
   useUpdateProject: () => ({ mutate: mocks.updateProject }),
   useDeleteProject: () => ({ mutateAsync: mocks.deleteProject }),
   useArchiveProject: () => ({ mutateAsync: vi.fn() }),
@@ -363,6 +367,44 @@ describe("ProjectsPage deletion permissions", () => {
     expect(screen.getAllByRole("button", { name: "Delete" })).toHaveLength(2);
     await user.click(checkboxes[1]!);
     expect(screen.getAllByRole("button", { name: "Delete" })).toHaveLength(1);
+  });
+});
+
+describe("ProjectsPage personal space", () => {
+  const MY_SPACE: Project = {
+    ...PROJECT,
+    id: "personal-1",
+    title: "我的空间",
+    personal_owner_id: "user-1",
+  };
+  const THEIRS: Project = { ...MY_SPACE, id: "personal-2", personal_owner_id: "user-2" };
+
+  it("lists the viewer's own space under its localized label and hides another's", () => {
+    mocks.projects = [PROJECT, MY_SPACE, THEIRS];
+    renderProjects();
+
+    const rows = screen.getAllByRole("row").slice(1);
+    expect(rows).toHaveLength(2);
+    // The stored title is the creation-time language, so the row shows the
+    // viewer's own label instead.
+    expect(screen.getByText("My Space")).toBeInTheDocument();
+    expect(screen.queryByText("我的空间")).not.toBeInTheDocument();
+  });
+
+  it("matches the own space by its displayed label when searching", () => {
+    mocks.projects = [PROJECT, MY_SPACE];
+    mocks.projectViewState.search = "my space";
+    renderProjects();
+
+    expect(screen.getAllByRole("row").slice(1)).toHaveLength(1);
+    expect(screen.getByText("My Space")).toBeInTheDocument();
+  });
+
+  it("still shows the feature intro while the personal space is the only project", () => {
+    mocks.projects = [MY_SPACE];
+    renderProjects();
+
+    expect(screen.getByRole("region", { name: "Break big work into projects" })).toBeInTheDocument();
   });
 });
 

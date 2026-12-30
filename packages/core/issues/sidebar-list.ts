@@ -11,6 +11,7 @@ import type {
   Project,
 } from "../types";
 import { projectLastActivityAt } from "../projects/activity";
+import { browsableProjects } from "../projects/archive";
 import { assigneeTypesForActorKind } from "./surface/scope";
 import { effectiveNegatedFilters } from "./stores/view-store";
 import { issueDateFilterRange } from "./stores/date-filter";
@@ -294,12 +295,11 @@ export function sidebarProjects<
   userId: string | undefined,
 ): P[] {
   const statuses = new Set<string>(settings.statuses);
-  const shown = projects.filter(
+  // The member's own personal space rows beside the rest; someone else's never
+  // shows, even when the API hands it back.
+  const shown = browsableProjects(projects, userId).filter(
     (p) =>
       !p.archived_at &&
-      // A personal space is a filing default for project-less issues, never a
-      // browsable sidebar row.
-      !p.personal_owner_id &&
       statuses.has(p.status) &&
       (!settings.onlyMine || (p.lead_type === "member" && !!userId && p.lead_id === userId)),
   );

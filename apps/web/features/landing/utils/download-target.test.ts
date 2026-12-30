@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { describe, expect, it } from "vitest";
-import { alternateKey, isDownloadKey, platformOf, resolvePrimary } from "./download-target";
+import { alternateKey, isDownloadKey, platformOf, resolvePrimary, selfHostedDownloadPath } from "./download-target";
 import { detectFromUserAgent } from "./os-detect";
 
 const ASSETS = {
@@ -56,5 +56,19 @@ describe("download keys", () => {
     expect(platformOf("linuxAmd64Deb")).toBe("linuxX64");
     expect(alternateKey("macArm64Dmg")).toBe("macX64Dmg");
     expect(alternateKey("winX64Exe")).toBeNull();
+  });
+});
+
+describe("selfHostedDownloadPath", () => {
+  it("picks the served installer for the detected platform", () => {
+    expect(selfHostedDownloadPath(detectFromUserAgent(CHROME_WINDOWS))).toBe("/downloads/windows-x64.exe");
+    expect(selfHostedDownloadPath(detectFromUserAgent(SAFARI_MAC))).toBe("/downloads/mac-arm64.dmg");
+    expect(selfHostedDownloadPath({ os: "mac", arch: "x64", archConfident: true })).toBe("/downloads/mac-x64.dmg");
+    expect(selfHostedDownloadPath(detectFromUserAgent(FIREFOX_LINUX_ARM))).toBe("/downloads/linux-arm64.AppImage");
+  });
+
+  it("falls back to the Windows x64 build for phones and unknown systems", () => {
+    expect(selfHostedDownloadPath(detectFromUserAgent(IPHONE))).toBe("/downloads/windows-x64.exe");
+    expect(selfHostedDownloadPath(detectFromUserAgent(""))).toBe("/downloads/windows-x64.exe");
   });
 });

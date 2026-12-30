@@ -19,6 +19,18 @@ REPO_WEB_URL="https://github.com/multica-ai/multica"  # without .git, for GitHub
 INSTALL_DIR="${MULTICA_INSTALL_DIR:-$HOME/.multica/server}"
 BREW_PACKAGE="multica-ai/tap/multica"
 
+# Base URL for CLI package downloads. A self-hosted instance bakes its own
+# address into the copy it serves under /downloads/cli/install.sh (see
+# .multica/bin/build-prod-artifacts.ps1); the GitHub copy keeps the
+# placeholder, which means "use GitHub Releases" for machines that can reach
+# it. MULTICA_DOWNLOAD_BASE overrides the baked value.
+BAKED_DOWNLOAD_BASE="@@MULTICA_DOWNLOAD_BASE@@"
+case "$BAKED_DOWNLOAD_BASE" in
+  @@*) BAKED_DOWNLOAD_BASE="" ;;
+esac
+DOWNLOAD_BASE="${MULTICA_DOWNLOAD_BASE:-$BAKED_DOWNLOAD_BASE}"
+DOWNLOAD_BASE="${DOWNLOAD_BASE%/}"
+
 # Host ports Compose reported after `up -d`; set by setup_server and reused by
 # the summary so the health check and the printed URLs cannot diverge.
 SELFHOST_BACKEND_PORT=""
@@ -197,8 +209,10 @@ detect_os() {
     Darwin) OS="darwin" ;;
     Linux)  OS="linux" ;;
     MINGW*|MSYS*|CYGWIN*)
+            local ps1_url="https://raw.githubusercontent.com/multica-ai/multica/main/scripts/install.ps1"
+            [ -n "$DOWNLOAD_BASE" ] && ps1_url="$DOWNLOAD_BASE/install.ps1"
             fail "This script does not support Windows. Use the PowerShell installer instead:
-  irm https://raw.githubusercontent.com/multica-ai/multica/main/scripts/install.ps1 | iex" ;;
+  irm $ps1_url | iex" ;;
     *)      fail "Unsupported operating system: $(uname -s). Multica supports macOS, Linux, and Windows." ;;
   esac
 
@@ -250,17 +264,27 @@ install_cli_brew() {
 }
 
 install_cli_binary() {
-  info "Installing Multica CLI from GitHub Releases..."
+  if [ -n "$DOWNLOAD_BASE" ]; then
+    info "Installing Multica CLI from $DOWNLOAD_BASE..."
+  else
+    info "Installing Multica CLI from GitHub Releases..."
+  fi
 
   # Get latest release tag
   local latest
-  latest=$(curl -sI "$REPO_WEB_URL/releases/latest" 2>/dev/null | grep -i '^location:' | sed 's/.*tag\///' | tr -d '\r\n' || true)
+  latest=$(get_latest_version)
   if [ -z "$latest" ]; then
     fail "Could not determine latest release. Check your network connection."
   fi
 
   local version="${latest#v}"
-  local url="https://github.com/multica-ai/multica/releases/download/${latest}/multica-cli-${version}-${OS}-${ARCH}.tar.gz"
+  local asset="multica-cli-${version}-${OS}-${ARCH}.tar.gz"
+  local url
+  if [ -n "$DOWNLOAD_BASE" ]; then
+    url="$DOWNLOAD_BASE/$asset"
+  else
+    url="https://github.com/multica-ai/multica/releases/download/${latest}/${asset}"
+  fi
   local tmp_dir
   tmp_dir=$(mktemp -d)
 
@@ -306,6 +330,14 @@ add_to_path() {
 }
 
 get_latest_version() {
+  if [ -n "$DOWNLOAD_BASE" ]; then
+    local tag
+    tag=$(curl -fsSL "$DOWNLOAD_BASE/latest.txt" 2>/dev/null | tr -d ' \r\n' || true)
+    if [ -n "$tag" ]; then
+      printf 'v%s' "${tag#v}"
+    fi
+    return
+  fi
   # grep exits 1 when no match; use `|| true` to avoid triggering pipefail
   curl -sI "$REPO_WEB_URL/releases/latest" 2>/dev/null | grep -i '^location:' | sed 's/.*tag\///' | tr -d '\r\n' || true
 }
@@ -405,7 +437,7 @@ install_cli() {
     fi
 
     info "Multica CLI $current_ver installed, latest is $latest_ver — upgrading..."
-    if command_exists brew && brew list "$BREW_PACKAGE" >/dev/null 2>&1; then
+    if [ -z "$DOWNLOAD_BASE" ] && command_exists brew && brew list "$BREW_PACKAGE" >/dev/null 2>&1; then
       upgrade_cli_brew
     else
       install_cli_binary
@@ -417,7 +449,9 @@ install_cli() {
     return 0
   fi
 
-  if command_exists brew; then
+  # The Homebrew tap points at GitHub; a download-base install stays on the
+  # instance so intranet machines never need github.com reachability.
+  if [ -z "$DOWNLOAD_BASE" ] && command_exists brew; then
     install_cli_brew || install_cli_binary
   else
     install_cli_binary

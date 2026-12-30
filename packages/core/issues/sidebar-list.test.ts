@@ -291,6 +291,14 @@ describe("sidebarProjects", () => {
     ];
     expect(sidebarProjects(withActivity, settings, [], "u1").map((p) => p.id)).toEqual(["p2", "p4", "p1"]);
   });
+
+  it("rows the member's own personal space and hides another's", () => {
+    const mine = { ...project("p5", "My Space", "in_progress", "u1"), personal_owner_id: "u1" };
+    const theirs = { ...project("p6", "Their Space", "in_progress", "u2"), personal_owner_id: "u2" };
+    expect(
+      sidebarProjects([...projects, mine, theirs], DEFAULT_SIDEBAR_PROJECT_SETTINGS, [], "u1").map((p) => p.id),
+    ).toEqual(["p1", "p2", "p4", "p5"]);
+  });
 });
 
 describe("noProjectRowIndex", () => {

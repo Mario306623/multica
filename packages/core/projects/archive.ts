@@ -7,9 +7,9 @@ export function isProjectArchived(project: Pick<Project, "archived_at"> | null |
 
 /**
  * A personal-space project (the private, self-only "我的空间" every member gets
- * per workspace). It is a filing default and a home for project-less issues,
- * never an ordinary project a user picks, groups, or browses, so it stays out of
- * every picker and project list.
+ * per workspace). It is the filing default for issues created without a
+ * project, so it never appears as a choice in a picker: browse it through the
+ * Projects list or the sidebar instead, where only its owner sees it.
  */
 export function isPersonalProject(project: Pick<Project, "personal_owner_id"> | null | undefined): boolean {
   return !!project?.personal_owner_id;
@@ -25,6 +25,18 @@ export function isOwnPersonalSpace(
   userId?: string | null,
 ): boolean {
   return !!userId && !!project?.personal_owner_id && project.personal_owner_id === userId;
+}
+
+/**
+ * The projects a member browses: every ordinary project plus their own personal
+ * space, never another member's. Consumers still apply their own archived,
+ * status and ownership filters on top of this.
+ */
+export function browsableProjects<T extends Pick<Project, "personal_owner_id">>(
+  projects: readonly T[],
+  userId?: string | null,
+): T[] {
+  return projects.filter((p) => !p.personal_owner_id || p.personal_owner_id === userId);
 }
 
 /**

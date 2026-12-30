@@ -66,6 +66,7 @@ import {
   panelRowStateClass,
 } from "../panel-nav";
 import { ProjectIcon } from "../../projects/components/project-icon";
+import { useProjectLabel } from "../../projects/components/use-project-label";
 import { getProjectProgress } from "../../projects/components/project-issue-metrics";
 import { ProjectMenu } from "../../projects/components/project-row-actions";
 import { getProjectFoldersExtension, useProjectFolders, type ProjectFolders } from "../../extensions";
@@ -723,6 +724,7 @@ function ProjectTreeItem({
   located: boolean;
 }) {
   const { t } = useT("layout");
+  const projectLabel = useProjectLabel();
   const p = useWorkspacePaths();
   const listId = useId();
   const linkRef = useRef<HTMLAnchorElement>(null);
@@ -756,7 +758,7 @@ function ProjectTreeItem({
         rowRef={setActivatorNodeRef}
         {...listeners}
         href={p.projectDetail(project.id)}
-        label={project.title}
+        label={projectLabel(project)}
         icon={
           project.icon && !minimalIcon ? (
             <ProjectIcon project={project} size="md" />
@@ -769,7 +771,7 @@ function ProjectTreeItem({
         expanded={expanded}
         onExpandedChange={setExpanded}
         listId={listId}
-        toggleLabel={t(($) => $.panels.work.project_issues, { name: project.title })}
+        toggleLabel={t(($) => $.panels.work.project_issues, { name: projectLabel(project) })}
         onPrefetch={prefetch}
         labelSuffix={project.visibility === "private" && <PrivateProjectLock />}
         sublabel={progress.scope > 0 ? <ProjectProgressLine progress={progress} /> : undefined}
@@ -786,7 +788,7 @@ function ProjectTreeItem({
               />
             )}
             <IconButton
-              label={t(($) => $.panels.work.new_issue_in_project, { name: project.title })}
+              label={t(($) => $.panels.work.new_issue_in_project, { name: projectLabel(project) })}
               size="icon-xs"
               className="absolute -right-2 z-10 text-muted-foreground opacity-0 transition-opacity group-focus-within/row:opacity-100 group-hover/row:opacity-100 focus-visible:opacity-100 [@media(pointer:coarse)]:opacity-100"
               onPointerDown={(event) => event.stopPropagation()}

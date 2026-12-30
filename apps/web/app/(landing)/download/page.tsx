@@ -1,23 +1,12 @@
-import type { Metadata } from "next";
-import { pageMetadata } from "@/features/landing/utils/page-metadata";
-import { fetchLatestRelease } from "@/features/landing/utils/github-release";
+import { redirect } from "next/navigation";
 import { getRequestPlatform } from "@/features/landing/utils/request-platform";
-import { isDownloadKey } from "@/features/landing/utils/download-target";
-import { DownloadClient } from "./download-client";
+import { selfHostedDownloadPath } from "@/features/landing/utils/download-target";
 
-export function generateMetadata(): Promise<Metadata> {
-  return pageMetadata("download", "/download");
-}
-
-// The page renders per request so its first paint names the visitor's
-// platform. The release itself comes from the fetch cache, refreshed at
-// most every 5 minutes (see fetchLatestRelease).
-export default async function DownloadPage({
-  searchParams,
-}: {
-  searchParams: Promise<{ started?: string | string[] }>;
-}) {
-  const [release, platform, params] = await Promise.all([fetchLatestRelease(), getRequestPlatform(), searchParams]);
-  const started = isDownloadKey(params.started) ? params.started : null;
-  return <DownloadClient release={release} platform={platform} started={started} />;
+// The download page is retired: `/download` hands the visitor straight to the
+// latest installer the server hosts, chosen for their platform. Links on the
+// login screen and the desktop page keep pointing here. Detection runs per
+// request so the redirect names the right file on first paint.
+export default async function DownloadPage() {
+  const platform = await getRequestPlatform();
+  redirect(selfHostedDownloadPath(platform));
 }
