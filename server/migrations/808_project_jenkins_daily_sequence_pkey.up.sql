@@ -1,0 +1,1 @@
+ALTER TABLE project_jenkins_daily_sequence ADD CONSTRAINT project_jenkins_daily_sequence_pkey PRIMARY KEY USING INDEX project_jenkins_daily_sequence_pkey_idx;

@@ -7,7 +7,10 @@ import (
 	"fmt"
 	"log/slog"
 	"net/http"
+	"net/url"
+	"regexp"
 	"strings"
+	"unicode"
 
 	"github.com/go-chi/chi/v5"
 	"github.com/jackc/pgx/v5"
@@ -18,29 +21,56 @@ import (
 	"github.com/multica-ai/multica/server/pkg/dbid"
 )
 
-// A project Jenkins binding names the job one project builds and the workspace
-// connection it builds through. The credential lives in the connection
-// (workspace_jenkins.go), so a project only stores a choice: which connection,
-// and which job.
+// A project Jenkins binding names the job one project builds, the workspace
+// connection it builds through, and the parameters the build is triggered with.
+// The credential lives in the connection (workspace_jenkins.go), so a project
+// only stores a choice: which connection, which job, and which parameters.
 //
 // A binding is the project's build target, so only a workspace owner/admin,
 // acting as a human, on a project inside that workspace may read or change it,
 // and a run on the project receives the connection's JENKINS_URL /
-// JENKINS_USER / JENKINS_API_TOKEN with the bound job.
+// JENKINS_USER / JENKINS_API_TOKEN with the bound job and, when the job takes
+// parameters, the JENKINS_BUILD_PARAMS query string to trigger it with.
 
 const (
 	projectJenkinsActivityUpdated = "project_jenkins_binding_updated"
 	projectJenkinsActivityDeleted = "project_jenkins_binding_deleted"
 )
 
-const maxProjectJenkinsJobLength = 256
+const (
+	maxProjectJenkinsJobLength        = 256
+	maxProjectJenkinsBuildParams      = 32
+	maxProjectJenkinsParamNameLength  = 64
+	maxProjectJenkinsParamValueLength = 1024
+	// maxProjectJenkinsDailySequence is the last number a day hands out: a
+	// value that names an artifact (a version directory) must stay inside the
+	// two digits the job formats it into.
+	maxProjectJenkinsDailySequence = 99
+	// projectJenkinsDailySequencePlaceholder is the only placeholder a
+	// parameter value may carry. A claim replaces it with the day's next build
+	// number, zero-padded to two digits.
+	projectJenkinsDailySequencePlaceholder = "{{daily_seq}}"
+)
+
+// projectJenkinsParamNamePattern is the shape of a name Jenkins can address a
+// build parameter by.
+var projectJenkinsParamNamePattern = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_.-]*$`)
+
+// ProjectJenkinsBuildParam is one parameter a build of the bound job is
+// triggered with. Value is stored as written; only a claim resolves the
+// placeholder in it.
+type ProjectJenkinsBuildParam struct {
+	Name  string `json:"name"`
+	Value string `json:"value"`
+}
 
 // ProjectJenkinsBinding is one project's build target.
 type ProjectJenkinsBinding struct {
-	ConnectionID   string `json:"connection_id"`
-	ConnectionName string `json:"connection_name"`
-	Job            string `json:"job"`
-	UpdatedAt      string `json:"updated_at"`
+	ConnectionID   string                     `json:"connection_id"`
+	ConnectionName string                     `json:"connection_name"`
+	Job            string                     `json:"job"`
+	BuildParams    []ProjectJenkinsBuildParam `json:"build_params"`
+	UpdatedAt      string                     `json:"updated_at"`
 }
 
 // ProjectJenkinsBindingResponse is the wire shape of the read endpoint.
@@ -51,8 +81,9 @@ type ProjectJenkinsBindingResponse struct {
 
 // UpsertProjectJenkinsBindingRequest is the body of the write endpoint.
 type UpsertProjectJenkinsBindingRequest struct {
-	ConnectionID string `json:"connection_id"`
-	Job          string `json:"job"`
+	ConnectionID string                     `json:"connection_id"`
+	Job          string                     `json:"job"`
+	BuildParams  []ProjectJenkinsBuildParam `json:"build_params"`
 }
 
 // validateProjectJenkinsJob rejects a job name a Jenkins instance could not
@@ -72,6 +103,54 @@ func validateProjectJenkinsJob(job string) string {
 		return "job must be a full job name without leading or trailing slashes"
 	}
 	return ""
+}
+
+// normalizeProjectJenkinsBuildParams trims the parameter names and rejects a
+// list a job could not be triggered with: a name Jenkins cannot address, a
+// value carrying a control character, or two rows naming the same parameter.
+func normalizeProjectJenkinsBuildParams(params []ProjectJenkinsBuildParam) ([]ProjectJenkinsBuildParam, string) {
+	if len(params) > maxProjectJenkinsBuildParams {
+		return nil, "too many build parameters"
+	}
+	normalized := make([]ProjectJenkinsBuildParam, 0, len(params))
+	seen := make(map[string]struct{}, len(params))
+	for _, param := range params {
+		name := strings.TrimSpace(param.Name)
+		if name == "" {
+			return nil, "build parameter name is required"
+		}
+		if len(name) > maxProjectJenkinsParamNameLength {
+			return nil, "build parameter name is too long"
+		}
+		if !projectJenkinsParamNamePattern.MatchString(name) {
+			return nil, "build parameter name must start with a letter or underscore and hold only letters, digits, underscore, dot or dash"
+		}
+		if _, duplicate := seen[name]; duplicate {
+			return nil, "build parameter names must be unique"
+		}
+		seen[name] = struct{}{}
+		if len(param.Value) > maxProjectJenkinsParamValueLength {
+			return nil, "build parameter value is too long"
+		}
+		if strings.IndexFunc(param.Value, unicode.IsControl) >= 0 {
+			return nil, "build parameter value must not contain control characters"
+		}
+		normalized = append(normalized, ProjectJenkinsBuildParam{Name: name, Value: param.Value})
+	}
+	return normalized, ""
+}
+
+// decodeProjectJenkinsBuildParams reads the stored parameter list. An empty or
+// absent column reads as no parameters.
+func decodeProjectJenkinsBuildParams(raw []byte) ([]ProjectJenkinsBuildParam, error) {
+	if len(raw) == 0 {
+		return nil, nil
+	}
+	var params []ProjectJenkinsBuildParam
+	if err := json.Unmarshal(raw, &params); err != nil {
+		return nil, err
+	}
+	return params, nil
 }
 
 // authorizeProjectJenkinsBinding enforces the per-request contract shared by
@@ -180,6 +259,16 @@ func (h *Handler) PutProjectJenkinsBinding(w http.ResponseWriter, r *http.Reques
 		writeError(w, http.StatusBadRequest, msg)
 		return
 	}
+	buildParams, msg := normalizeProjectJenkinsBuildParams(req.BuildParams)
+	if msg != "" {
+		writeError(w, http.StatusBadRequest, msg)
+		return
+	}
+	storedParams, err := json.Marshal(buildParams)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "failed to save the Jenkins binding")
+		return
+	}
 
 	// The connection must belong to this project's workspace: a binding that
 	// named another tenant's instance would have the claim read that tenant's
@@ -212,6 +301,7 @@ func (h *Handler) PutProjectJenkinsBinding(w http.ResponseWriter, r *http.Reques
 		WorkspaceID:  project.WorkspaceID,
 		ConnectionID: connection.ID,
 		Job:          job,
+		BuildParams:  storedParams,
 	})
 	if err != nil {
 		slog.Warn("upsert project jenkins binding failed",
@@ -309,31 +399,113 @@ func (h *Handler) jenkinsBindingEnv(ctx context.Context, binding db.ProjectJenki
 	if err != nil {
 		return nil, fmt.Errorf("open jenkins connection token: %w", err)
 	}
-	return map[string]string{
+	params, err := decodeProjectJenkinsBuildParams(binding.BuildParams)
+	if err != nil {
+		return nil, fmt.Errorf("read project jenkins build params: %w", err)
+	}
+	query, err := h.projectJenkinsBuildParamsQuery(ctx, binding, params)
+	if err != nil {
+		return nil, err
+	}
+	env := map[string]string{
 		"JENKINS_URL":       connection.Url,
 		"JENKINS_JOB":       binding.Job,
 		"JENKINS_USER":      connection.Username,
 		"JENKINS_API_TOKEN": token,
-	}, nil
+	}
+	// A job that takes no parameters is triggered through /build, so the run
+	// gets no query string to append rather than an empty one.
+	if query != "" {
+		env["JENKINS_BUILD_PARAMS"] = query
+	}
+	return env, nil
+}
+
+// projectJenkinsBuildParamsQuery renders the stored parameters as the query
+// string a run appends to /buildWithParameters.
+//
+// A value carrying {{daily_seq}} resolves to the next build number of the day,
+// and resolving it consumes that number: a redelivered claim therefore gets a
+// fresh one instead of reusing a number an earlier build already named an
+// artifact after. Only a parameter list that needs it pays for the allocation.
+func (h *Handler) projectJenkinsBuildParamsQuery(ctx context.Context, binding db.ProjectJenkinsBinding, params []ProjectJenkinsBuildParam) (string, error) {
+	if len(params) == 0 {
+		return "", nil
+	}
+	sequence := ""
+	if projectJenkinsBuildParamsNeedSequence(params) {
+		next, err := h.Queries.NextProjectJenkinsDailySequence(ctx, db.NextProjectJenkinsDailySequenceParams{
+			ProjectID:   binding.ProjectID,
+			WorkspaceID: binding.WorkspaceID,
+		})
+		if err != nil {
+			return "", fmt.Errorf("allocate project jenkins daily sequence: %w", err)
+		}
+		if next > maxProjectJenkinsDailySequence {
+			return "", fmt.Errorf("project jenkins daily build sequence is exhausted: %d builds were already numbered today", maxProjectJenkinsDailySequence)
+		}
+		sequence = fmt.Sprintf("%02d", next)
+	}
+
+	var query strings.Builder
+	for i, param := range params {
+		if i > 0 {
+			query.WriteByte('&')
+		}
+		query.WriteString(url.QueryEscape(param.Name))
+		query.WriteByte('=')
+		query.WriteString(url.QueryEscape(strings.ReplaceAll(param.Value, projectJenkinsDailySequencePlaceholder, sequence)))
+	}
+	return query.String(), nil
+}
+
+func projectJenkinsBuildParamsNeedSequence(params []ProjectJenkinsBuildParam) bool {
+	for _, param := range params {
+		if strings.Contains(param.Value, projectJenkinsDailySequencePlaceholder) {
+			return true
+		}
+	}
+	return false
 }
 
 func projectJenkinsBinding(row db.ProjectJenkinsBinding, connectionName string) *ProjectJenkinsBinding {
+	params, err := decodeProjectJenkinsBuildParams(row.BuildParams)
+	if err != nil {
+		// A row whose stored parameters cannot be read still names a build
+		// target; hiding the whole target would be worse than showing one
+		// without its parameters.
+		slog.Warn("project jenkins binding: stored build params are not valid JSON",
+			"project_id", uuidToString(row.ProjectID), "error", err)
+		params = nil
+	}
+	if params == nil {
+		params = []ProjectJenkinsBuildParam{}
+	}
 	return &ProjectJenkinsBinding{
 		ConnectionID:   uuidToString(row.ConnectionID),
 		ConnectionName: connectionName,
 		Job:            row.Job,
+		BuildParams:    params,
 		UpdatedAt:      timestampToString(row.UpdatedAt),
 	}
 }
 
 // auditProjectJenkinsBinding records who changed the project's build target.
-// The details carry the connection and the job, never the token.
+// The details carry the connection, the job and the parameter names, never the
+// token and never a parameter value.
 func (h *Handler) auditProjectJenkinsBinding(r *http.Request, q *db.Queries, project db.Project, member db.Member, action string, binding db.ProjectJenkinsBinding) error {
+	paramNames := []string{}
+	if params, err := decodeProjectJenkinsBuildParams(binding.BuildParams); err == nil {
+		for _, param := range params {
+			paramNames = append(paramNames, param.Name)
+		}
+	}
 	details, _ := json.Marshal(map[string]any{
-		"workspace_id":  uuidToString(project.WorkspaceID),
-		"project_id":    uuidToString(project.ID),
-		"connection_id": uuidToString(binding.ConnectionID),
-		"job":           binding.Job,
+		"workspace_id":      uuidToString(project.WorkspaceID),
+		"project_id":        uuidToString(project.ID),
+		"connection_id":     uuidToString(binding.ConnectionID),
+		"job":               binding.Job,
+		"build_param_names": paramNames,
 	})
 	_, err := q.CreateActivity(r.Context(), db.CreateActivityParams{
 		ID:          dbid.NewV7(),

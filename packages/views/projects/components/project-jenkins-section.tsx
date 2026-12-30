@@ -1,11 +1,13 @@
 "use client";
 
 import { useEffect, useId, useMemo, useRef, useState } from "react";
-import { Loader2 } from "@multica/ui/icons";
+import { AnimatePresence, motion, useIsPresent } from "motion/react";
+import { Loader2, Plus, Trash2 } from "@multica/ui/icons";
 import { useQuery } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { Badge } from "@multica/ui/components/ui/badge";
 import { Button } from "@multica/ui/components/ui/button";
+import { Input } from "@multica/ui/components/ui/input";
 import { Label } from "@multica/ui/components/ui/label";
 import {
   Select,
@@ -14,6 +16,10 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@multica/ui/components/ui/select";
+import { UI_EASE_OUT, UI_MOTION_DURATION } from "@multica/ui/lib/motion";
+import { cn } from "@multica/ui/lib/utils";
+import { useReducedMotion } from "@multica/core/appearance";
+import type { ProjectJenkinsBuildParam } from "@multica/core/api/schemas";
 import { useCurrentWorkspace } from "@multica/core/paths";
 import { useCurrentMember } from "@multica/core/permissions";
 import {
@@ -33,6 +39,16 @@ import { ObjectSection, ObjectSectionCard } from "../../layout/object-page";
 // read from the instance through the stored connection, which is why an
 // unreachable Jenkins shows up here as a failed query rather than an empty
 // dropdown.
+
+// The one placeholder a parameter value may carry: a run replaces it with
+// that day's next build number, zero-padded to two digits.
+const DAILY_SEQUENCE_TOKEN = "{{daily_seq}}";
+
+const EMPTY_BUILD_PARAMS: ProjectJenkinsBuildParam[] = [];
+
+// Rows are keyed by a local id, because two rows may hold the same name while
+// the user is still typing.
+type BuildParamDraft = { id: number; name: string; value: string };
 
 function errorMessage(error: unknown, fallback: string): string {
   return error instanceof Error && error.message ? error.message : fallback;
@@ -70,13 +86,28 @@ export function ProjectJenkinsSection({ projectId }: { projectId: string }) {
   // what the user picked alone.
   const [connectionId, setConnectionId] = useState("");
   const [job, setJob] = useState("");
-  const serverKey = `${binding?.connection_id ?? ""}\u0001${binding?.job ?? ""}\u0001${binding?.updated_at ?? ""}`;
+  const [params, setParams] = useState<BuildParamDraft[]>([]);
+  const nextParamId = useRef(0);
+  const serverParams = binding?.build_params ?? EMPTY_BUILD_PARAMS;
+  const serverKey = [
+    binding?.connection_id ?? "",
+    binding?.job ?? "",
+    JSON.stringify(serverParams),
+    binding?.updated_at ?? "",
+  ].join("\u0001");
   const seeded = useRef<string | null>(null);
   useEffect(() => {
     if (seeded.current === serverKey) return;
     seeded.current = serverKey;
     setConnectionId(binding?.connection_id ?? "");
     setJob(binding?.job ?? "");
+    setParams(
+      (binding?.build_params ?? []).map((param) => ({
+        id: nextParamId.current++,
+        name: param.name,
+        value: param.value,
+      })),
+    );
   }, [serverKey, binding]);
 
   const jobsQuery = useQuery({
@@ -115,13 +146,32 @@ export function ProjectJenkinsSection({ projectId }: { projectId: string }) {
 
   const serverConnectionId = binding?.connection_id ?? "";
   const serverJob = binding?.job ?? "";
-  const dirty = connectionId !== serverConnectionId || job !== serverJob;
-  const canSave = dirty && connectionId !== "" && job.trim() !== "";
+  // A row added and left empty is not a parameter. A row with a value but no
+  // name is, and the server rejects it, so Save waits until it is named.
+  const filledParams = params.filter(
+    (param) => param.name.trim() !== "" || param.value.trim() !== "",
+  );
+  const hasUnnamedParam = filledParams.some((param) => param.name.trim() === "");
+  const paramsDirty =
+    filledParams.length !== serverParams.length ||
+    filledParams.some(
+      (param, index) =>
+        param.name.trim() !== serverParams[index]?.name ||
+        param.value !== serverParams[index]?.value,
+    );
+  const dirty =
+    connectionId !== serverConnectionId || job !== serverJob || paramsDirty;
+  const canSave =
+    dirty && connectionId !== "" && job.trim() !== "" && !hasUnnamedParam;
 
   const save = () => {
     if (pending || !canSave) return;
     setPending(true);
-    void put.mutateAsync({ connectionId, job: job.trim() }).then(
+    const buildParams = filledParams.map((param) => ({
+      name: param.name.trim(),
+      value: param.value,
+    }));
+    void put.mutateAsync({ connectionId, job: job.trim(), buildParams }).then(
       () => {
         toast.success(t(($) => $.jenkins.saved_toast));
         if (!mounted.current) return;
@@ -258,6 +308,55 @@ export function ProjectJenkinsSection({ projectId }: { projectId: string }) {
                   ) : null}
                 </div>
               </div>
+              <div className="px-4 pb-3.5">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-body leading-none font-medium">
+                    {t(($) => $.jenkins.params_label)}
+                  </span>
+                  <Button
+                    size="sm"
+                    variant="ghost"
+                    disabled={pending}
+                    onClick={() =>
+                      setParams((rows) => [
+                        ...rows,
+                        { id: nextParamId.current++, name: "", value: "" },
+                      ])
+                    }
+                  >
+                    <Plus className="h-3.5 w-3.5" />
+                    {t(($) => $.jenkins.param_add_action)}
+                  </Button>
+                </div>
+                {params.length > 0 ? (
+                  <ul className="mt-2 space-y-2">
+                    <AnimatePresence initial={false}>
+                      {params.map((param) => (
+                        <BuildParamRow
+                          key={param.id}
+                          param={param}
+                          disabled={pending}
+                          nameLabel={t(($) => $.jenkins.param_name_label)}
+                          valueLabel={t(($) => $.jenkins.param_value_label)}
+                          removeLabel={t(($) => $.jenkins.param_remove_action)}
+                          onChange={(next) =>
+                            setParams((rows) =>
+                              rows.map((row) => (row.id === param.id ? next : row)),
+                            )
+                          }
+                          onRemove={() =>
+                            setParams((rows) => rows.filter((row) => row.id !== param.id))
+                          }
+                        />
+                      ))}
+                    </AnimatePresence>
+                  </ul>
+                ) : null}
+                <p className="mt-2 text-caption text-muted-foreground">
+                  <code className="font-mono text-foreground">{DAILY_SEQUENCE_TOKEN}</code>
+                  {t(($) => $.jenkins.params_hint)}
+                </p>
+              </div>
               <div className="flex items-center justify-end gap-1 px-4 py-3">
                 <Button size="sm" disabled={pending || !canSave} onClick={save}>
                   {pending ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : null}
@@ -280,5 +379,71 @@ export function ProjectJenkinsSection({ projectId }: { projectId: string }) {
         </p>
       </div>
     </ObjectSection>
+  );
+}
+
+/**
+ * One editable parameter row. A row the user just added fades in, and a removed
+ * one collapses so the rows below close the gap instead of jumping; rows that
+ * were there on first render never animate.
+ */
+function BuildParamRow({
+  param,
+  disabled,
+  nameLabel,
+  valueLabel,
+  removeLabel,
+  onChange,
+  onRemove,
+}: {
+  param: BuildParamDraft;
+  disabled: boolean;
+  nameLabel: string;
+  valueLabel: string;
+  removeLabel: string;
+  onChange: (next: BuildParamDraft) => void;
+  onRemove: () => void;
+}) {
+  const isPresent = useIsPresent();
+  const reduceMotion = useReducedMotion();
+  const duration = reduceMotion ? 0 : UI_MOTION_DURATION.fast;
+  return (
+    <motion.li
+      inert={!isPresent}
+      initial={{ opacity: 0, y: 4 }}
+      animate={{ opacity: 1, y: 0, transition: { duration, ease: UI_EASE_OUT } }}
+      exit={{
+        opacity: 0,
+        height: 0,
+        marginTop: 0,
+        overflow: "hidden",
+        transition: { duration, ease: UI_EASE_OUT },
+      }}
+      className={cn("flex items-start gap-2", !isPresent && "pointer-events-none")}
+    >
+      <div className="grid min-w-0 flex-1 gap-2 sm:grid-cols-[10rem_minmax(0,1fr)]">
+        <Input
+          value={param.name}
+          aria-label={nameLabel}
+          disabled={disabled}
+          onChange={(event) => onChange({ ...param, name: event.target.value })}
+        />
+        <Input
+          value={param.value}
+          aria-label={valueLabel}
+          disabled={disabled}
+          onChange={(event) => onChange({ ...param, value: event.target.value })}
+        />
+      </div>
+      <Button
+        variant="ghost"
+        size="icon-sm"
+        aria-label={removeLabel}
+        disabled={disabled}
+        onClick={onRemove}
+      >
+        <Trash2 className="h-3.5 w-3.5" />
+      </Button>
+    </motion.li>
   );
 }

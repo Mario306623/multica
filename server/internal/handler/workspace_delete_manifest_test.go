@@ -136,6 +136,7 @@ var workspaceDeletionManifest = map[string]workspaceDeleteAction{
 	"project":                            workspaceDelete,
 	"project_folder":                     workspaceDelete,
 	"project_jenkins_binding":            workspaceDelete,
+	"project_jenkins_daily_sequence":     workspaceDelete,
 	"project_member":                     workspaceDelete,
 	"project_subscriber":                 workspaceDelete,
 	"project_resource":                   workspaceDelete,

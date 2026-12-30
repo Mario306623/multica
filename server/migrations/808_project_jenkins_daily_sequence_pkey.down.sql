@@ -1,0 +1,1 @@
+ALTER TABLE project_jenkins_daily_sequence DROP CONSTRAINT IF EXISTS project_jenkins_daily_sequence_pkey;

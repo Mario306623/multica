@@ -66,7 +66,7 @@ func (q *Queries) DeleteProjectJenkinsBindingsByConnection(ctx context.Context, 
 
 const getProjectJenkinsBinding = `-- name: GetProjectJenkinsBinding :one
 
-SELECT project_id, workspace_id, connection_id, job, created_at, updated_at FROM project_jenkins_binding
+SELECT project_id, workspace_id, connection_id, job, build_params, created_at, updated_at FROM project_jenkins_binding
 WHERE project_id = $1 AND workspace_id = $2
 `
 
@@ -88,6 +88,7 @@ func (q *Queries) GetProjectJenkinsBinding(ctx context.Context, arg GetProjectJe
 		&i.WorkspaceID,
 		&i.ConnectionID,
 		&i.Job,
+		&i.BuildParams,
 		&i.CreatedAt,
 		&i.UpdatedAt,
 	)
@@ -95,13 +96,14 @@ func (q *Queries) GetProjectJenkinsBinding(ctx context.Context, arg GetProjectJe
 }
 
 const upsertProjectJenkinsBinding = `-- name: UpsertProjectJenkinsBinding :one
-INSERT INTO project_jenkins_binding (project_id, workspace_id, connection_id, job)
-VALUES ($1, $2, $3, $4)
+INSERT INTO project_jenkins_binding (project_id, workspace_id, connection_id, job, build_params)
+VALUES ($1, $2, $3, $4, $5)
 ON CONFLICT (project_id) DO UPDATE SET
     connection_id = EXCLUDED.connection_id,
     job           = EXCLUDED.job,
+    build_params  = EXCLUDED.build_params,
     updated_at    = now()
-RETURNING project_id, workspace_id, connection_id, job, created_at, updated_at
+RETURNING project_id, workspace_id, connection_id, job, build_params, created_at, updated_at
 `
 
 type UpsertProjectJenkinsBindingParams struct {
@@ -109,15 +111,18 @@ type UpsertProjectJenkinsBindingParams struct {
 	WorkspaceID  pgtype.UUID `json:"workspace_id"`
 	ConnectionID pgtype.UUID `json:"connection_id"`
 	Job          string      `json:"job"`
+	BuildParams  []byte      `json:"build_params"`
 }
 
-// One row per project: binding again replaces the connection and the job.
+// One row per project: binding again replaces the connection, the job and the
+// parameters its build is triggered with.
 func (q *Queries) UpsertProjectJenkinsBinding(ctx context.Context, arg UpsertProjectJenkinsBindingParams) (ProjectJenkinsBinding, error) {
 	row := q.db.QueryRow(ctx, upsertProjectJenkinsBinding,
 		arg.ProjectID,
 		arg.WorkspaceID,
 		arg.ConnectionID,
 		arg.Job,
+		arg.BuildParams,
 	)
 	var i ProjectJenkinsBinding
 	err := row.Scan(
@@ -125,6 +130,7 @@ func (q *Queries) UpsertProjectJenkinsBinding(ctx context.Context, arg UpsertPro
 		&i.WorkspaceID,
 		&i.ConnectionID,
 		&i.Job,
+		&i.BuildParams,
 		&i.CreatedAt,
 		&i.UpdatedAt,
 	)

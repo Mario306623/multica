@@ -112,6 +112,7 @@ describe("project Jenkins binding response compatibility", () => {
           connection_id: "connection-1",
           connection_name: "Build server",
           job: "portal-gray",
+          build_params: [{ name: "SEQ", value: "{{daily_seq}}" }],
           updated_at: "2026-12-18T00:00:00Z",
         },
       }).binding,
@@ -119,8 +120,28 @@ describe("project Jenkins binding response compatibility", () => {
       connection_id: "connection-1",
       connection_name: "Build server",
       job: "portal-gray",
+      build_params: [{ name: "SEQ", value: "{{daily_seq}}" }],
       updated_at: "2026-12-18T00:00:00Z",
     });
+  });
+
+  it("reads a binding from a server that sends no parameters as a job that takes none", () => {
+    const parsed = ProjectJenkinsBindingResponseSchema.parse({
+      binding: { connection_id: "connection-1", job: "portal-gray" },
+    });
+    expect(parsed.binding?.build_params).toEqual([]);
+  });
+
+  it.each<[string, unknown]>([
+    ["a parameter list that is not a list", "nope"],
+    ["a row that is not an object", [42]],
+    ["a row whose name is not text", [{ name: 42 }]],
+  ])("drops %s rather than the build target", (_reason, build_params) => {
+    const parsed = ProjectJenkinsBindingResponseSchema.parse({
+      binding: { connection_id: "connection-1", job: "portal-gray", build_params },
+    });
+    expect(parsed.binding?.job).toBe("portal-gray");
+    expect(parsed.binding?.build_params).toEqual([]);
   });
 
   it("reads an unbound project as no binding", () => {

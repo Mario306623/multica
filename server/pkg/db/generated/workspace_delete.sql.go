@@ -738,6 +738,9 @@ deleted_project_subscribers AS (
 deleted_project_folders AS (
     DELETE FROM project_folder WHERE project_folder.workspace_id = $1
 ),
+deleted_project_jenkins_daily_sequences AS (
+    DELETE FROM project_jenkins_daily_sequence WHERE project_jenkins_daily_sequence.workspace_id = $1
+),
 deleted_project_jenkins_bindings AS (
     DELETE FROM project_jenkins_binding WHERE project_jenkins_binding.workspace_id = $1
 )

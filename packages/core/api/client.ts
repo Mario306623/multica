@@ -660,6 +660,7 @@ import {
   type JenkinsConnection,
   type JenkinsConnectionInput,
   type ProjectJenkinsBinding,
+  type ProjectJenkinsBuildParam,
   type IssueView,
   type IssueViewPreference,
   type CreateIssueViewRequest,
@@ -3076,15 +3077,28 @@ export class ApiClient {
     projectId: string,
     connectionId: string,
     job: string,
+    buildParams: ProjectJenkinsBuildParam[],
   ): Promise<ProjectJenkinsBinding | null> {
     const raw = await this.fetch<unknown>(`/api/projects/${projectId}/jenkins`, {
       method: "PUT",
-      body: JSON.stringify({ connection_id: connectionId, job }),
+      body: JSON.stringify({
+        connection_id: connectionId,
+        job,
+        build_params: buildParams,
+      }),
     });
     const parsed = parseWithFallback(
       raw,
       ProjectJenkinsBindingResponseSchema,
-      { binding: { connection_id: connectionId, connection_name: "", job, updated_at: "" } },
+      {
+        binding: {
+          connection_id: connectionId,
+          connection_name: "",
+          job,
+          build_params: buildParams,
+          updated_at: "",
+        },
+      },
       { endpoint: "PUT /api/projects/:id/jenkins" },
     );
     return parsed.binding;

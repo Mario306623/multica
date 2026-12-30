@@ -1,6 +1,6 @@
 import { queryOptions, useMutation, useQueryClient } from "@tanstack/react-query";
 import { api } from "../api";
-import type { JenkinsConnectionInput } from "../api/schemas";
+import type { JenkinsConnectionInput, ProjectJenkinsBuildParam } from "../api/schemas";
 
 export const jenkinsConnectionKeys = {
   all: (wsId: string) => ["workspaces", wsId, "jenkins-connections"] as const,
@@ -94,12 +94,19 @@ export function useDeleteJenkinsConnection(wsId: string) {
   });
 }
 
-/** Points the project at one job of one workspace connection. */
+/** Points the project at one job of one workspace connection, with the parameters its builds are triggered with. */
 export function usePutProjectJenkinsBinding(projectId: string) {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: ({ connectionId, job }: { connectionId: string; job: string }) =>
-      api.putProjectJenkinsBinding(projectId, connectionId, job),
+    mutationFn: ({
+      connectionId,
+      job,
+      buildParams,
+    }: {
+      connectionId: string;
+      job: string;
+      buildParams: ProjectJenkinsBuildParam[];
+    }) => api.putProjectJenkinsBinding(projectId, connectionId, job, buildParams),
     onSuccess: () => {
       void qc.invalidateQueries({ queryKey: projectJenkinsKeys.all(projectId) });
     },

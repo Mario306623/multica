@@ -1,0 +1,1 @@
+DROP INDEX CONCURRENTLY IF EXISTS project_jenkins_daily_sequence_pkey_idx;

@@ -2,14 +2,20 @@
 
 import type { ReactNode } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { render, screen, waitFor } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { I18nProvider } from "@multica/core/i18n/react";
 import enCommon from "../../locales/en/common.json";
 import enProjects from "../../locales/en/projects.json";
 
 type Connection = { id: string; name: string };
-type Binding = { connection_id: string; connection_name: string; job: string; updated_at: string };
+type Binding = {
+  connection_id: string;
+  connection_name: string;
+  job: string;
+  build_params: { name: string; value: string }[];
+  updated_at: string;
+};
 
 const data = vi.hoisted(() => ({
   connections: [] as Connection[],
@@ -19,6 +25,7 @@ const data = vi.hoisted(() => ({
   bindingError: false,
   jobsError: false,
   role: "owner" as "owner" | "admin" | "member",
+  reduceMotion: false,
 }));
 
 const mockPut = vi.hoisted(() => vi.fn());
@@ -61,6 +68,10 @@ vi.mock("@multica/core/permissions", () => ({
   useCurrentMember: () => ({ role: data.role, isLoading: false }),
 }));
 
+vi.mock("@multica/core/appearance", () => ({
+  useReducedMotion: () => data.reduceMotion,
+}));
+
 vi.mock("sonner", () => ({ toast: { success: toastSuccess, error: toastError } }));
 
 import { ProjectJenkinsSection } from "./project-jenkins-section";
@@ -96,6 +107,7 @@ describe("ProjectJenkinsSection", () => {
     data.connectionsError = false;
     data.bindingError = false;
     data.jobsError = false;
+    data.reduceMotion = false;
     mockPut.mockResolvedValue(null);
     mockDelete.mockResolvedValue(undefined);
   });
@@ -139,9 +151,104 @@ describe("ProjectJenkinsSection", () => {
       expect(mockPut).toHaveBeenCalledWith({
         connectionId: "connection-1",
         job: "portal-gray",
+        buildParams: [],
       }),
     );
     await waitFor(() => expect(toastSuccess).toHaveBeenCalledWith("Build target saved"));
+  });
+
+  it("saves the parameters the user fills in", async () => {
+    const user = userEvent.setup();
+    renderSection();
+
+    await user.click(screen.getByLabelText("Connection"));
+    await user.click(await screen.findByRole("option", { name: "Build server" }));
+    await user.click(screen.getByLabelText("Job"));
+    await user.click(await screen.findByRole("option", { name: "portal-gray" }));
+    await user.click(screen.getByRole("button", { name: "Add parameter" }));
+    await user.type(await screen.findByLabelText("Parameter name"), "SEQ");
+    // `user.type` reads `{{` as an escaped `{`, so the token is set as typed.
+    fireEvent.change(screen.getByLabelText("Parameter value"), {
+      target: { value: "{{daily_seq}}" },
+    });
+    await user.click(screen.getByRole("button", { name: "Save" }));
+
+    await waitFor(() =>
+      expect(mockPut).toHaveBeenCalledWith({
+        connectionId: "connection-1",
+        job: "portal-gray",
+        buildParams: [{ name: "SEQ", value: "{{daily_seq}}" }],
+      }),
+    );
+  });
+
+  it("shows the stored parameters and writes nothing until they change", () => {
+    data.binding = {
+      connection_id: "connection-1",
+      connection_name: "Build server",
+      job: "portal-gray",
+      build_params: [{ name: "SEQ", value: "{{daily_seq}}" }],
+      updated_at: "2026-12-18T00:00:00Z",
+    };
+    renderSection();
+
+    expect(screen.getByLabelText("Parameter name")).toHaveValue("SEQ");
+    expect(screen.getByLabelText("Parameter value")).toHaveValue("{{daily_seq}}");
+    expect(screen.getByRole("button", { name: "Save" })).toBeDisabled();
+    expect(mockPut).not.toHaveBeenCalled();
+  });
+
+  it("keeps Save disabled while a parameter has a value but no name", async () => {
+    const user = userEvent.setup();
+    data.binding = {
+      connection_id: "connection-1",
+      connection_name: "Build server",
+      job: "portal-gray",
+      build_params: [],
+      updated_at: "2026-12-18T00:00:00Z",
+    };
+    renderSection();
+
+    await user.click(screen.getByRole("button", { name: "Add parameter" }));
+    await user.type(await screen.findByLabelText("Parameter value"), "01");
+
+    expect(screen.getByRole("button", { name: "Save" })).toBeDisabled();
+    expect(mockPut).not.toHaveBeenCalled();
+  });
+
+  it("saves a parameter row the user removes", async () => {
+    const user = userEvent.setup();
+    data.binding = {
+      connection_id: "connection-1",
+      connection_name: "Build server",
+      job: "portal-gray",
+      build_params: [{ name: "SEQ", value: "01" }],
+      updated_at: "2026-12-18T00:00:00Z",
+    };
+    renderSection();
+
+    await user.click(screen.getByRole("button", { name: "Remove parameter" }));
+    await user.click(screen.getByRole("button", { name: "Save" }));
+
+    await waitFor(() =>
+      expect(mockPut).toHaveBeenCalledWith({
+        connectionId: "connection-1",
+        job: "portal-gray",
+        buildParams: [],
+      }),
+    );
+  });
+
+  it("shows a parameter row right away under reduced motion", async () => {
+    const user = userEvent.setup();
+    data.reduceMotion = true;
+    renderSection();
+
+    await user.click(screen.getByRole("button", { name: "Add parameter" }));
+
+    // Reduced motion means no fade in: the row is there to type into without
+    // waiting for an animation.
+    expect(screen.getByLabelText("Parameter name")).toBeInTheDocument();
   });
 
   it("shows a stored target, keeps its job selectable and writes nothing until it changes", async () => {
@@ -150,6 +257,7 @@ describe("ProjectJenkinsSection", () => {
       connection_id: "connection-1",
       connection_name: "Build server",
       job: "portal-retired",
+      build_params: [],
       updated_at: "2026-12-18T00:00:00Z",
     };
     // The instance no longer lists the stored job, so it must still be shown.
@@ -170,6 +278,7 @@ describe("ProjectJenkinsSection", () => {
       connection_id: "connection-1",
       connection_name: "Build server",
       job: "portal-gray",
+      build_params: [],
       updated_at: "2026-12-18T00:00:00Z",
     };
     renderSection();

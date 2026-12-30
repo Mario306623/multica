@@ -5452,20 +5452,43 @@ export interface JenkinsConnectionInput {
 }
 
 /**
- * One project's build target: the workspace connection it builds through and
- * the job it builds. The credential stays in the connection.
+ * One parameter a build of the bound job is triggered with. A value may carry
+ * the `{{daily_seq}}` placeholder, which a run replaces with that day's next
+ * build number.
+ */
+export interface ProjectJenkinsBuildParam {
+  name: string;
+  value: string;
+}
+
+/**
+ * One project's build target: the workspace connection it builds through, the
+ * job it builds and the parameters the build is triggered with. The credential
+ * stays in the connection.
  */
 export interface ProjectJenkinsBinding {
   connection_id: string;
   connection_name: string;
   job: string;
+  build_params: ProjectJenkinsBuildParam[];
   updated_at: string;
 }
+
+export const ProjectJenkinsBuildParamSchema = z
+  .object({
+    name: z.string().default(""),
+    value: z.string().default(""),
+  })
+  .loose();
 
 export const ProjectJenkinsBindingSchema = z.object({
   connection_id: z.string(),
   connection_name: z.string().default(""),
   job: z.string().default(""),
+  // A server that predates build parameters sends none, and a row that cannot
+  // be read degrades to "this job takes no parameters" rather than losing the
+  // whole build target.
+  build_params: z.array(ProjectJenkinsBuildParamSchema).default([]).catch([]),
   updated_at: z.string().default(""),
 }).loose();
 

@@ -3,6 +3,7 @@ package handler
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -87,6 +88,7 @@ func createProjectJenkinsTestProject(t *testing.T, title string) string {
 	projectID := dbfx.Project(t, title)
 	t.Cleanup(func() {
 		testPool.Exec(context.Background(), `DELETE FROM project_jenkins_binding WHERE project_id = $1`, projectID)
+		testPool.Exec(context.Background(), `DELETE FROM project_jenkins_daily_sequence WHERE project_id = $1`, projectID)
 	})
 	return projectID
 }
@@ -97,12 +99,184 @@ func projectJenkinsRequest(userID, method, path string, body any, params ...stri
 
 func putProjectJenkinsBinding(t *testing.T, userID, projectID, connectionID, job string) *httptest.ResponseRecorder {
 	t.Helper()
+	return putProjectJenkinsBindingWithParams(t, userID, projectID, connectionID, job, nil)
+}
+
+func putProjectJenkinsBindingWithParams(t *testing.T, userID, projectID, connectionID, job string, buildParams []ProjectJenkinsBuildParam) *httptest.ResponseRecorder {
+	t.Helper()
 	w := httptest.NewRecorder()
 	testHandler.PutProjectJenkinsBinding(w, projectJenkinsRequest(
 		userID, http.MethodPut, "/api/projects/"+projectID+"/jenkins",
-		map[string]any{"connection_id": connectionID, "job": job},
+		map[string]any{"connection_id": connectionID, "job": job, "build_params": buildParams},
 		"id", projectID))
 	return w
+}
+
+// The parameters are stored as written and read back unchanged: only a claim
+// resolves the daily build number inside a value, so the editor always shows
+// what an admin typed.
+func TestProjectJenkinsBinding_BuildParamsRoundTrip(t *testing.T) {
+	if testHandler == nil {
+		t.Skip("database not available")
+	}
+	enableAgentSecretsForTest(t, 0x35)
+
+	projectID := createProjectJenkinsTestProject(t, "Project Jenkins build params")
+	connectionID := createJenkinsConnectionForTest(t, "Build params connection")
+
+	params := []ProjectJenkinsBuildParam{
+		{Name: "SEQ", Value: "{{daily_seq}}"},
+		{Name: "BRANCH", Value: "preview"},
+	}
+	w := putProjectJenkinsBindingWithParams(t, testUserID, projectID, connectionID, projectJenkinsTestJob, params)
+	if w.Code != http.StatusOK {
+		t.Fatalf("put: expected 200, got %d: %s", w.Code, w.Body.String())
+	}
+	var put ProjectJenkinsBindingResponse
+	if err := json.Unmarshal(w.Body.Bytes(), &put); err != nil {
+		t.Fatalf("decode put: %v", err)
+	}
+	if put.Binding == nil || len(put.Binding.BuildParams) != len(params) {
+		t.Fatalf("put binding = %+v; want %d build params", put.Binding, len(params))
+	}
+	for i, param := range params {
+		if put.Binding.BuildParams[i] != param {
+			t.Errorf("put build param %d = %+v; want %+v", i, put.Binding.BuildParams[i], param)
+		}
+	}
+
+	// A binding written without parameters reads as a job that takes none, not
+	// as a malformed row.
+	if w := putProjectJenkinsBinding(t, testUserID, projectID, connectionID, projectJenkinsTestJob); w.Code != http.StatusOK {
+		t.Fatalf("put without params: expected 200, got %d: %s", w.Code, w.Body.String())
+	}
+	w = httptest.NewRecorder()
+	testHandler.GetProjectJenkinsBinding(w, projectJenkinsRequest(
+		testUserID, http.MethodGet, "/api/projects/"+projectID+"/jenkins", nil, "id", projectID))
+	if w.Code != http.StatusOK {
+		t.Fatalf("get: expected 200, got %d: %s", w.Code, w.Body.String())
+	}
+	var get ProjectJenkinsBindingResponse
+	if err := json.Unmarshal(w.Body.Bytes(), &get); err != nil {
+		t.Fatalf("decode get: %v", err)
+	}
+	if get.Binding == nil || get.Binding.BuildParams == nil || len(get.Binding.BuildParams) != 0 {
+		t.Fatalf("get binding = %+v; want an empty parameter list", get.Binding)
+	}
+}
+
+// A parameter list a job could not be triggered with is rejected before the
+// binding is written, so a claim never has to render one.
+func TestProjectJenkinsBinding_RejectsInvalidBuildParams(t *testing.T) {
+	if testHandler == nil {
+		t.Skip("database not available")
+	}
+
+	projectID := createProjectJenkinsTestProject(t, "Project Jenkins build param validation")
+	connectionID := createJenkinsConnectionForTest(t, "Build param validation connection")
+
+	tooMany := make([]ProjectJenkinsBuildParam, maxProjectJenkinsBuildParams+1)
+	for i := range tooMany {
+		tooMany[i] = ProjectJenkinsBuildParam{Name: fmt.Sprintf("P%d", i), Value: "x"}
+	}
+
+	cases := []struct {
+		name   string
+		params []ProjectJenkinsBuildParam
+	}{
+		{"missing name", []ProjectJenkinsBuildParam{{Name: " ", Value: "x"}}},
+		{"name a job cannot address", []ProjectJenkinsBuildParam{{Name: "1SEQ", Value: "x"}}},
+		{"name too long", []ProjectJenkinsBuildParam{{Name: strings.Repeat("a", maxProjectJenkinsParamNameLength+1), Value: "x"}}},
+		{"duplicate name", []ProjectJenkinsBuildParam{{Name: "SEQ", Value: "01"}, {Name: "SEQ", Value: "02"}}},
+		{"value with a control character", []ProjectJenkinsBuildParam{{Name: "SEQ", Value: "01\n02"}}},
+		{"value too long", []ProjectJenkinsBuildParam{{Name: "SEQ", Value: strings.Repeat("a", maxProjectJenkinsParamValueLength+1)}}},
+		{"too many parameters", tooMany},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			w := putProjectJenkinsBindingWithParams(t, testUserID, projectID, connectionID, projectJenkinsTestJob, tc.params)
+			if w.Code != http.StatusBadRequest {
+				t.Fatalf("expected 400, got %d: %s", w.Code, w.Body.String())
+			}
+			if n := dbfx.Count(t, `SELECT count(*) FROM project_jenkins_binding WHERE project_id = $1`, projectID); n != 0 {
+				t.Fatalf("a rejected write stored %d bindings", n)
+			}
+		})
+	}
+}
+
+// A claim renders the stored parameters into the query string the step appends
+// to /buildWithParameters, and a value carrying {{daily_seq}} becomes the day's
+// next build number: the number names the artifact, so a second claim on the
+// same day must not reuse the first one.
+func TestProjectJenkinsBinding_ClaimRendersBuildParams(t *testing.T) {
+	if testHandler == nil || testPool == nil {
+		t.Skip("database not available")
+	}
+	enableAgentSecretsForTest(t, 0x36)
+
+	projectID := createProjectJenkinsTestProject(t, "Project Jenkins claim params")
+	connectionID := createJenkinsConnectionForTest(t, "Claim params connection")
+	params := []ProjectJenkinsBuildParam{
+		{Name: "SEQ", Value: "{{daily_seq}}"},
+		{Name: "BRANCH", Value: "preview"},
+	}
+	if w := putProjectJenkinsBindingWithParams(t, testUserID, projectID, connectionID, projectJenkinsTestJob, params); w.Code != http.StatusOK {
+		t.Fatalf("seed binding: expected 200, got %d: %s", w.Code, w.Body.String())
+	}
+
+	for _, want := range []string{"SEQ=01&BRANCH=preview", "SEQ=02&BRANCH=preview"} {
+		projectCtx, err := testHandler.resolveClaimProjectContext(
+			context.Background(), parseUUID(projectID), parseUUID(testWorkspaceID))
+		if err != nil {
+			t.Fatalf("resolve claim project context: %v", err)
+		}
+		if got := projectCtx.JenkinsEnv["JENKINS_BUILD_PARAMS"]; got != want {
+			t.Fatalf("JENKINS_BUILD_PARAMS = %q; want %q", got, want)
+		}
+	}
+
+	// A job that takes no parameters is triggered through /build, so it gets no
+	// query string to append rather than an empty one.
+	if w := putProjectJenkinsBinding(t, testUserID, projectID, connectionID, projectJenkinsTestJob); w.Code != http.StatusOK {
+		t.Fatalf("clear params: expected 200, got %d: %s", w.Code, w.Body.String())
+	}
+	projectCtx, err := testHandler.resolveClaimProjectContext(
+		context.Background(), parseUUID(projectID), parseUUID(testWorkspaceID))
+	if err != nil {
+		t.Fatalf("resolve claim project context: %v", err)
+	}
+	if _, ok := projectCtx.JenkinsEnv["JENKINS_BUILD_PARAMS"]; ok {
+		t.Fatalf("jenkins env = %+v; want no build params for a job that takes none", projectCtx.JenkinsEnv)
+	}
+}
+
+// Once a day has handed out its last number, a claim fails rather than naming a
+// build the job would write over an artifact an earlier build already owns.
+func TestProjectJenkinsBinding_ClaimFailsWhenDailySequenceIsExhausted(t *testing.T) {
+	if testHandler == nil || testPool == nil {
+		t.Skip("database not available")
+	}
+	enableAgentSecretsForTest(t, 0x37)
+
+	projectID := createProjectJenkinsTestProject(t, "Project Jenkins exhausted sequence")
+	connectionID := createJenkinsConnectionForTest(t, "Exhausted sequence connection")
+	params := []ProjectJenkinsBuildParam{{Name: "SEQ", Value: "{{daily_seq}}"}}
+	if w := putProjectJenkinsBindingWithParams(t, testUserID, projectID, connectionID, projectJenkinsTestJob, params); w.Code != http.StatusOK {
+		t.Fatalf("seed binding: expected 200, got %d: %s", w.Code, w.Body.String())
+	}
+	if _, err := testPool.Exec(context.Background(), `
+		INSERT INTO project_jenkins_daily_sequence (project_id, workspace_id, build_date, last_seq)
+		VALUES ($1, $2, CURRENT_DATE, $3)
+		ON CONFLICT (project_id, build_date) DO UPDATE SET last_seq = EXCLUDED.last_seq
+	`, projectID, testWorkspaceID, maxProjectJenkinsDailySequence); err != nil {
+		t.Fatalf("seed the day's last number: %v", err)
+	}
+
+	if _, err := testHandler.resolveClaimProjectContext(
+		context.Background(), parseUUID(projectID), parseUUID(testWorkspaceID)); err == nil {
+		t.Fatal("expected the claim context to fail once the day handed out its last number")
+	}
 }
 
 // The binding names a connection and a job, and nothing it reads or writes
@@ -482,6 +656,7 @@ func TestDeleteWorkspace_PurgesProjectJenkinsBindings(t *testing.T) {
 		t.Fatalf("create workspace: %v", err)
 	}
 	t.Cleanup(func() {
+		testPool.Exec(context.Background(), `DELETE FROM project_jenkins_daily_sequence WHERE workspace_id = $1`, wsID)
 		testPool.Exec(context.Background(), `DELETE FROM project_jenkins_binding WHERE workspace_id = $1`, wsID)
 		testPool.Exec(context.Background(), `DELETE FROM workspace_jenkins_connection WHERE workspace_id = $1`, wsID)
 		testPool.Exec(context.Background(), `DELETE FROM workspace WHERE id = $1`, wsID)
@@ -500,6 +675,12 @@ func TestDeleteWorkspace_PurgesProjectJenkinsBindings(t *testing.T) {
 	`, projectID, wsID, connectionID, projectJenkinsTestJob); err != nil {
 		t.Fatalf("seed project jenkins binding: %v", err)
 	}
+	if _, err := testPool.Exec(ctx, `
+		INSERT INTO project_jenkins_daily_sequence (project_id, workspace_id, build_date, last_seq)
+		VALUES ($1, $2, CURRENT_DATE, 1)
+	`, projectID, wsID); err != nil {
+		t.Fatalf("seed project jenkins daily sequence: %v", err)
+	}
 
 	w := httptest.NewRecorder()
 	testHandler.DeleteWorkspace(w, withURLParam(
@@ -509,6 +690,9 @@ func TestDeleteWorkspace_PurgesProjectJenkinsBindings(t *testing.T) {
 	}
 	if n := dbfx.Count(t, `SELECT count(*) FROM project_jenkins_binding WHERE workspace_id = $1`, wsID); n != 0 {
 		t.Fatalf("workspace teardown left %d project Jenkins bindings", n)
+	}
+	if n := dbfx.Count(t, `SELECT count(*) FROM project_jenkins_daily_sequence WHERE workspace_id = $1`, wsID); n != 0 {
+		t.Fatalf("workspace teardown left %d project Jenkins daily sequences", n)
 	}
 	if n := dbfx.Count(t, `SELECT count(*) FROM workspace_jenkins_connection WHERE workspace_id = $1`, wsID); n != 0 {
 		t.Fatalf("workspace teardown left %d Jenkins connections", n)
