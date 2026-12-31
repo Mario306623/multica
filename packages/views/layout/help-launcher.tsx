@@ -33,7 +33,7 @@ import { GitHubIcon } from "../onboarding/components/brand-icons";
 import { useT } from "../i18n";
 import { docsLocalePrefix } from "../common/docs-locale";
 import { RAIL_ICON_BUTTON_CLASS } from "./rail-styles";
-import { CHANGELOG_URL, DOCS_URL, DOWNLOAD_URL } from "./help-links";
+import { CHANGELOG_URL, DOWNLOAD_URL, docsBaseUrl } from "./help-links";
 import { useWhatsNewMenuPanel, WhatsNewMenuPanel } from "../whats-new/whats-new-menu-panel";
 
 const logger = createLogger("help-launcher");
@@ -41,6 +41,7 @@ const logger = createLogger("help-launcher");
 export function HelpLauncher() {
   const { t, i18n } = useT("layout");
   const serverVersion = useConfigStore((state) => state.serverVersion);
+  const daemonAppUrl = useConfigStore((state) => state.daemonAppUrl);
   // Web-only: offering "download the desktop app" inside the desktop app is
   // nonsense, and this rail is shared — apps/desktop renders the same app
   // shell as the web dashboard, so the entry has to be gated here.
@@ -95,7 +96,7 @@ export function HelpLauncher() {
           <DropdownMenuItem
             render={
               <a
-                href={`${DOCS_URL}${docsLocalePrefix(i18n.language)}`}
+                href={`${docsBaseUrl(daemonAppUrl, desktop)}${docsLocalePrefix(i18n.language)}`}
                 target="_blank"
                 rel="noopener noreferrer"
               />

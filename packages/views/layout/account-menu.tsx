@@ -17,6 +17,7 @@ import {
 } from "@multica/ui/icons";
 import { useAppearanceStore } from "@multica/core/appearance";
 import { useAuthStore } from "@multica/core/auth";
+import { useConfigStore } from "@multica/core/config";
 import { useWorkspacePaths } from "@multica/core/paths";
 import type { SupportedLocale } from "@multica/core/i18n";
 import { resolvePublicFileUrl } from "@multica/core/workspace/avatar-url";
@@ -46,7 +47,7 @@ import { AppLink } from "../navigation";
 import { isDesktopShell } from "../platform/local-directory";
 import { ThemeSwatch, useAppliedMode, useColorThemes, useThemeLabel } from "../settings/components/theme-swatch";
 import { DISCORD_URL, DiscordIcon } from "./discord";
-import { CHANGELOG_URL, DOCS_URL, DOWNLOAD_URL } from "./help-links";
+import { CHANGELOG_URL, DOWNLOAD_URL, docsBaseUrl } from "./help-links";
 import { RAIL_ICON_BUTTON_CLASS } from "./rail-styles";
 
 const THEMES = [
@@ -82,6 +83,7 @@ function ExternalItem({ href, icon, label }: { href: string; icon: React.ReactNo
 export function AccountMenu() {
   const { t, i18n } = useT("layout");
   const user = useAuthStore((s) => s.user);
+  const daemonAppUrl = useConfigStore((s) => s.daemonAppUrl);
   const p = useWorkspacePaths();
   const logout = useLogout();
   const { theme: mode, setTheme: setMode } = useTheme();
@@ -204,7 +206,7 @@ export function AccountMenu() {
         <DropdownMenuSeparator />
         <DropdownMenuGroup>
           <ExternalItem
-            href={`${DOCS_URL}${docsLocalePrefix(i18n.language)}`}
+            href={`${docsBaseUrl(daemonAppUrl, isDesktopShell())}${docsLocalePrefix(i18n.language)}`}
             icon={<BookOpen />}
             label={t(($) => $.help.docs)}
           />

@@ -106,6 +106,7 @@ beforeEach(() => {
 
 afterEach(() => {
   configStore.getState().setServerVersion("");
+  configStore.getState().setDaemonConfig({});
   qc.clear();
 });
 
@@ -130,15 +131,39 @@ describe("HelpLauncher", () => {
     expect(link).toHaveAttribute("href", "https://multica.ai/download");
   });
 
+  // The web app proxies /docs to the deployment's own docs site (apps/docs),
+  // so the help entry stays same-origin instead of the marketing site.
   it.each([
-    ["en", "https://multica.ai/docs"],
-    ["zh-Hans", "https://multica.ai/docs/zh"],
+    ["en", "/docs"],
+    ["zh-Hans", "/docs/zh"],
   ])("links Docs to the %s docs", (language, href) => {
     i18nState.language = language;
     render(<HelpLauncher />);
     expect(screen.getByRole("link", { name: /Documentation/ })).toHaveAttribute(
       "href",
       href,
+    );
+  });
+
+  // The desktop renderer is a file:// page: a relative /docs would resolve
+  // against the bundle, so the link is pinned to the connected deployment's
+  // app URL advertised by /api/config.
+  it("links Docs to the connected app URL inside the desktop shell", () => {
+    vi.mocked(isDesktopShell).mockReturnValue(true);
+    configStore.getState().setDaemonConfig({ daemonAppUrl: "https://multica.example.com/" });
+    render(<HelpLauncher />);
+    expect(screen.getByRole("link", { name: /Documentation/ })).toHaveAttribute(
+      "href",
+      "https://multica.example.com/docs",
+    );
+  });
+
+  it("falls back to the hosted docs on desktop when no app URL is advertised", () => {
+    vi.mocked(isDesktopShell).mockReturnValue(true);
+    render(<HelpLauncher />);
+    expect(screen.getByRole("link", { name: /Documentation/ })).toHaveAttribute(
+      "href",
+      "https://multica.ai/docs",
     );
   });
 
