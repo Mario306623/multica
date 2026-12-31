@@ -61,6 +61,7 @@ type Agent struct {
 	// AES-256-GCM sealed mcp_config JSON (agentsecret v1). Authoritative when non-NULL; mcp_config then holds NULL.
 	McpConfigSealed       []byte `json:"mcp_config_sealed"`
 	ToolDetailsVisibility string `json:"tool_details_visibility"`
+	AssignableOnCreate    bool   `json:"assignable_on_create"`
 }
 
 type AgentApp struct {
@@ -1828,9 +1829,9 @@ type ProjectJenkinsBinding struct {
 	WorkspaceID  pgtype.UUID        `json:"workspace_id"`
 	ConnectionID pgtype.UUID        `json:"connection_id"`
 	Job          string             `json:"job"`
-	BuildParams  []byte             `json:"build_params"`
 	CreatedAt    pgtype.Timestamptz `json:"created_at"`
 	UpdatedAt    pgtype.Timestamptz `json:"updated_at"`
+	BuildParams  []byte             `json:"build_params"`
 }
 
 type ProjectJenkinsDailySequence struct {

@@ -70,6 +70,13 @@ interface AssigneePickerProps {
    * dialog turns this off and records only the assignee it submits.
    */
   recordPicks?: boolean;
+  /**
+   * Create-time curation: hide agents whose owner turned off
+   * `assignable_on_create` (workflow-stage bots that run at a later step).
+   * Only the create-issue dialog sets it; detail/batch pickers keep the full
+   * list so a run can still be re-pointed while troubleshooting.
+   */
+  assignableOnCreateOnly?: boolean;
 }
 
 /**
@@ -117,13 +124,14 @@ function AssigneePickerImpl({
   align,
   side,
   recordPicks = true,
+  assignableOnCreateOnly = false,
 }: AssigneePickerProps) {
   const { t } = useT("issues");
   const [internalOpen, setInternalOpen] = useState(false);
   const open = controlledOpen ?? internalOpen;
   const setOpen = controlledOnOpenChange ?? setInternalOpen;
   const [filter, setFilter] = useState("");
-  const choices = useAssigneeChoices(filter);
+  const choices = useAssigneeChoices(filter, assignableOnCreateOnly);
   const { getActorName } = useActorName();
 
   const triggerLabel =
@@ -228,7 +236,7 @@ export function useRecordAssigneePick() {
   };
 }
 
-function useAssigneeChoices(filter: string) {
+function useAssigneeChoices(filter: string, assignableOnCreateOnly = false) {
   const user = useAuthStore((s) => s.user);
   const wsId = useWorkspaceId();
   const { data: members = [] } = useQuery(memberListOptions(wsId));
@@ -257,6 +265,8 @@ function useAssigneeChoices(filter: string) {
     (a) =>
       !a.archived_at &&
       isAgentRuntimeBound(a) &&
+      // `undefined` = older backend without the gate; still pickable.
+      (!assignableOnCreateOnly || a.assignable_on_create !== false) &&
       canAssignAgentToIssue(a, { userId: user?.id ?? null, role }).allowed,
   );
   const assignableAgentIds = new Set(assignableAgents.map((a) => a.id));

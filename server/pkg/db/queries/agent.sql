@@ -165,6 +165,7 @@ UPDATE agent SET
     conversation_starters = COALESCE(sqlc.narg('conversation_starters'), conversation_starters),
     composio_toolkit_allowlist = COALESCE(sqlc.narg('composio_toolkit_allowlist')::text[], composio_toolkit_allowlist),
     tool_details_visibility = COALESCE(sqlc.narg('tool_details_visibility'), tool_details_visibility),
+    assignable_on_create = COALESCE(sqlc.narg('assignable_on_create'), assignable_on_create),
     updated_at = now()
 WHERE id = $1
 RETURNING *;

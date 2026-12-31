@@ -804,7 +804,10 @@
     "trigger_members_count_other": "{{count}} 人",
     "run_logs_title": "运行日志",
     "restrict_tool_details_label": "限制查看工具详情",
-    "restrict_tool_details_desc": "开启后，只有智能体的所有者和工作区管理员能查看其运行中的工具输入与输出，其他成员只能看到调用了哪些工具及耗时。"
+    "restrict_tool_details_desc": "开启后，只有智能体的所有者和工作区管理员能查看其运行中的工具输入与输出，其他成员只能看到调用了哪些工具及耗时。",
+    "assign_on_create_title": "新建任务",
+    "assign_on_create_label": "新建任务时可直接指派",
+    "assign_on_create_desc": "适用于只在后续环节工作的智能体（如研发编码、测试验证）。关闭后，新建任务对话框的指派人列表中不再显示它；任务创建后仍可手动改派，或由所属环节自动派发。"
   },
   "profile_card": {
     "unavailable": "智能体不可用",

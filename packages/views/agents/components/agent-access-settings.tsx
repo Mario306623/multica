@@ -35,6 +35,8 @@ export function AgentAccessSettings({
     hasExistingConfig: usesInvocationMembers(agent.permission_mode, agent.invocation_targets),
   });
   const restrictToolDetails = agent.tool_details_visibility === "restricted";
+  // Missing field = older backend without the gate; show it as allowed.
+  const assignableOnCreate = agent.assignable_on_create !== false;
 
   return (
     <div className="space-y-8">
@@ -74,6 +76,23 @@ export function AgentAccessSettings({
                 onUpdate(agent.id, {
                   tool_details_visibility: checked ? "restricted" : "everyone",
                 })
+              }
+            />
+          </SettingsRow>
+        </SettingsCard>
+      </SettingsSection>
+      <SettingsSection title={t(($) => $.access.assign_on_create_title)}>
+        <SettingsCard>
+          <SettingsRow
+            label={t(($) => $.access.assign_on_create_label)}
+            description={t(($) => $.access.assign_on_create_desc)}
+          >
+            <Switch
+              checked={assignableOnCreate}
+              disabled={!canEdit}
+              aria-label={t(($) => $.access.assign_on_create_label)}
+              onCheckedChange={(checked) =>
+                onUpdate(agent.id, { assignable_on_create: checked })
               }
             />
           </SettingsRow>

@@ -12,6 +12,7 @@ import (
 )
 
 const nextProjectJenkinsDailySequence = `-- name: NextProjectJenkinsDailySequence :one
+
 INSERT INTO project_jenkins_daily_sequence (project_id, workspace_id, build_date, last_seq)
 VALUES ($1, $2, CURRENT_DATE, 1)
 ON CONFLICT (project_id, build_date) DO UPDATE SET
@@ -25,6 +26,11 @@ type NextProjectJenkinsDailySequenceParams struct {
 	WorkspaceID pgtype.UUID `json:"workspace_id"`
 }
 
+// =========================
+// Project Jenkins daily sequence
+// =========================
+// How many builds of one project's job the platform has already numbered today.
+// One row per project and day.
 // Hands out the day's next number in one statement, so two claims on the same
 // project never read the same number. The date is the database's current date.
 func (q *Queries) NextProjectJenkinsDailySequence(ctx context.Context, arg NextProjectJenkinsDailySequenceParams) (int32, error) {

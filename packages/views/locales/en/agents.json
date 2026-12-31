@@ -828,7 +828,10 @@
     "trigger_members_count_other": "{{count}} people",
     "run_logs_title": "Run logs",
     "restrict_tool_details_label": "Restrict tool details",
-    "restrict_tool_details_desc": "Only the agent's owner and workspace admins can see tool inputs and outputs in its runs. Everyone else sees which tools ran and how long they took."
+    "restrict_tool_details_desc": "Only the agent's owner and workspace admins can see tool inputs and outputs in its runs. Everyone else sees which tools ran and how long they took.",
+    "assign_on_create_title": "New tasks",
+    "assign_on_create_label": "Offer when creating tasks",
+    "assign_on_create_desc": "Turn off for agents that work at a later pipeline step, like coding or test bots. They stay hidden in the assignee picker of the new-task dialog; you can still assign them afterwards or let their step pick them up."
   },
   "profile_card": {
     "unavailable": "Agent unavailable",

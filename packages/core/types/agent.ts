@@ -685,6 +685,14 @@ export interface Agent {
    * who can see the run.
    */
   tool_details_visibility?: AgentToolDetailsVisibility;
+  /**
+   * Whether the create-issue dialog may offer this agent as assignee. False
+   * marks it a workflow-stage bot: it runs when the issue reaches its step, so
+   * filing a new task hides it from the picker (later-stage assignment and the
+   * issue detail stay untouched). Older backends omit it; treat `undefined` as
+   * allowed.
+   */
+  assignable_on_create?: boolean;
   visibility: AgentVisibility;
   /**
    * Authoritative invocation permission mode (MUL-3963). The `visibility`
@@ -872,6 +880,8 @@ export interface UpdateAgentRequest {
   instructions?: string;
   /** Agent owner or workspace owner/admin only. See `Agent.tool_details_visibility`. */
   tool_details_visibility?: AgentToolDetailsVisibility;
+  /** See `Agent.assignable_on_create`. Omitted → no change. */
+  assignable_on_create?: boolean;
   conversation_starters?: AgentConversationStarter[];
   avatar_url?: string;
   runtime_id?: string;

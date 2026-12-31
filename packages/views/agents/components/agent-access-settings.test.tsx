@@ -133,3 +133,34 @@ describe("AgentAccessSettings run logs", () => {
     expect(onUpdate).not.toHaveBeenCalled();
   });
 });
+
+describe("AgentAccessSettings create-task assignment", () => {
+  beforeEach(() => {
+    setApiInstance({
+      getWorkspaceFeatures: vi.fn(async () => ({ features: { agent_invocation_members: "available" } })),
+    } as unknown as ApiClient);
+  });
+  afterEach(cleanup);
+
+  it("stays on by default (older backends omit the field) and turns off", () => {
+    const onUpdate = vi.fn(async () => {});
+    renderSettings(agent({}), { onUpdate });
+    const toggle = screen.getByRole("switch", { name: "Offer when creating tasks" });
+    expect(toggle).toBeChecked();
+
+    fireEvent.click(toggle);
+
+    expect(onUpdate).toHaveBeenCalledWith("a1", { assignable_on_create: false });
+  });
+
+  it("re-offers a stage bot when switched back on", () => {
+    const onUpdate = vi.fn(async () => {});
+    renderSettings(agent({ assignable_on_create: false }), { onUpdate });
+    const toggle = screen.getByRole("switch", { name: "Offer when creating tasks" });
+    expect(toggle).not.toBeChecked();
+
+    fireEvent.click(toggle);
+
+    expect(onUpdate).toHaveBeenCalledWith("a1", { assignable_on_create: true });
+  });
+});

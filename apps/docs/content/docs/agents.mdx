@@ -71,8 +71,11 @@ Everything other than running it is split like this:
 | Edit its configuration | The agent owner and workspace `owner`s and `admin`s |
 | Change Access | Only the agent owner |
 | Change **Restrict tool details** | The agent owner and workspace `owner`s and `admin`s (human members only) |
+| Change **Offer when creating tasks** | The agent owner and workspace `owner`s and `admin`s |
 
 To let the team run an agent without exposing tool inputs and outputs in its run logs, turn on **Restrict tool details** under **Settings → Access → Run logs**. When enabled, the server strips tool inputs and outputs (`details_hidden: true`) for everyone except the agent owner and workspace `owner`s and `admin`s — including other members and agents or scripts using machine credentials. Everyone else still sees which tools ran, how long they took, and the agent's thinking and replies. Only a human member with permission to manage the agent can toggle this setting; agents and machine credentials cannot.
+
+For agents that only pick up work at a later pipeline step — coding or test bots dispatched by a workflow stage, for example — turn off **Offer when creating tasks** under **Settings → Access → New tasks**. The create-issue dialog then hides the agent from its assignee picker, so a new task isn't filed straight to a stage that hasn't been reached yet. Existing issues can still be assigned to the agent, and its workflow step dispatches it as usual.
 
 Configuration that may contain credentials, such as environment variables and MCP, has stricter read rules. See [Create and configure an agent](/agents-create#environment-variables-and-credentials).
 

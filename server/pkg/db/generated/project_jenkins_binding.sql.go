@@ -66,7 +66,7 @@ func (q *Queries) DeleteProjectJenkinsBindingsByConnection(ctx context.Context, 
 
 const getProjectJenkinsBinding = `-- name: GetProjectJenkinsBinding :one
 
-SELECT project_id, workspace_id, connection_id, job, build_params, created_at, updated_at FROM project_jenkins_binding
+SELECT project_id, workspace_id, connection_id, job, created_at, updated_at, build_params FROM project_jenkins_binding
 WHERE project_id = $1 AND workspace_id = $2
 `
 
@@ -88,9 +88,9 @@ func (q *Queries) GetProjectJenkinsBinding(ctx context.Context, arg GetProjectJe
 		&i.WorkspaceID,
 		&i.ConnectionID,
 		&i.Job,
-		&i.BuildParams,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.BuildParams,
 	)
 	return i, err
 }
@@ -103,7 +103,7 @@ ON CONFLICT (project_id) DO UPDATE SET
     job           = EXCLUDED.job,
     build_params  = EXCLUDED.build_params,
     updated_at    = now()
-RETURNING project_id, workspace_id, connection_id, job, build_params, created_at, updated_at
+RETURNING project_id, workspace_id, connection_id, job, created_at, updated_at, build_params
 `
 
 type UpsertProjectJenkinsBindingParams struct {
@@ -130,9 +130,9 @@ func (q *Queries) UpsertProjectJenkinsBinding(ctx context.Context, arg UpsertPro
 		&i.WorkspaceID,
 		&i.ConnectionID,
 		&i.Job,
-		&i.BuildParams,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.BuildParams,
 	)
 	return i, err
 }

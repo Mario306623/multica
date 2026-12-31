@@ -143,6 +143,11 @@ type AgentResponse struct {
 	// agent's tool calls in its run logs: "everyone" who can see the run, or
 	// "restricted" to the agent's owner and workspace owners/admins.
 	ToolDetailsVisibility string                 `json:"tool_details_visibility"`
+	// AssignableOnCreate gates the create-issue assignee picker: false hides
+	// this agent when filing a new task (workflow-stage bots are dispatched by
+	// their step instead of being picked up front). UI-side curation only —
+	// assignment writes themselves are not gated on it.
+	AssignableOnCreate    bool                   `json:"assignable_on_create"`
 	OwnerID               *string                `json:"owner_id"`
 	Skills                []AgentSkillSummary    `json:"skills"`
 	DisabledRuntimeSkills []DisabledRuntimeSkill `json:"disabled_runtime_skills"`
@@ -233,6 +238,7 @@ func (h *Handler) agentToResponse(a db.Agent) AgentResponse {
 		ServiceTier:              a.ServiceTier.String,
 		ComposioToolkitAllowlist: composioAllowlist,
 		ToolDetailsVisibility:    a.ToolDetailsVisibility,
+		AssignableOnCreate:       a.AssignableOnCreate,
 		OwnerID:                  uuidToPtr(a.OwnerID),
 		Skills:                   []AgentSkillSummary{},
 		DisabledRuntimeSkills:    decodeDisabledRuntimeSkills(a.DisabledRuntimeSkills),
@@ -1943,6 +1949,9 @@ type UpdateAgentRequest struct {
 	// change it: it decides who reads the agent's tool calls, so neither the
 	// agent itself nor any other machine credential gets to widen that.
 	ToolDetailsVisibility *string `json:"tool_details_visibility"`
+	// AssignableOnCreate toggles the create-issue picker gate (see
+	// AgentResponse.AssignableOnCreate). Omitted → no change.
+	AssignableOnCreate *bool `json:"assignable_on_create"`
 }
 
 // workspaceAlwaysRedactSecrets reports whether the workspace has opted
@@ -2189,6 +2198,9 @@ func (h *Handler) UpdateAgent(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		params.ToolDetailsVisibility = pgtype.Text{String: *req.ToolDetailsVisibility, Valid: true}
+	}
+	if req.AssignableOnCreate != nil {
+		params.AssignableOnCreate = pgtype.Bool{Bool: *req.AssignableOnCreate, Valid: true}
 	}
 	if req.Name != nil {
 		params.Name = pgtype.Text{String: *req.Name, Valid: true}

@@ -21,6 +21,9 @@ const AGENTS = [
   { id: "agent-granted", name: "Granted", owner_id: "user-2", permission_mode: "public_to", invocation_targets: MEMBER_GRANT, runtime_id: "rt-1", archived_at: null, visibility: "private" },
   // Shared but no runtime: hidden.
   { id: "agent-unbound", name: "Unbound", owner_id: "user-2", permission_mode: "public_to", invocation_targets: WORKSPACE_GRANT, runtime_id: null, archived_at: null, visibility: "workspace" },
+  // Workspace-shared with a runtime, but a workflow-stage bot: pickable
+  // after creation, hidden while creating a new task.
+  { id: "agent-stage", name: "Stage Bot", owner_id: "user-2", permission_mode: "public_to", invocation_targets: WORKSPACE_GRANT, runtime_id: "rt-1", archived_at: null, visibility: "workspace", assignable_on_create: false },
 ];
 const SQUADS = [
   { id: "squad-ok", name: "Runnable Squad", archived_at: null, leader_id: "agent-shared" },
@@ -79,13 +82,14 @@ function rowsIn(label: string): string[] {
   );
 }
 
-function renderPicker() {
+function renderPicker({ assignableOnCreateOnly = false }: { assignableOnCreateOnly?: boolean } = {}) {
   render(
     <I18nProvider locale="en" resources={{ en: { issues: enIssues } }}>
       <AssigneePicker
         assigneeType={null}
         assigneeId={null}
         onUpdate={() => {}}
+        assignableOnCreateOnly={assignableOnCreateOnly}
         open
         onOpenChange={() => {}}
       />
@@ -103,13 +107,21 @@ describe("AssigneePicker unpickable actors", () => {
     renderPicker();
 
     await screen.findByText("Agents");
-    expect(rowsIn("Agents")).toEqual(["Shared", "Mine", "Granted"]);
+    expect(rowsIn("Agents")).toEqual(["Shared", "Mine", "Granted", "Stage Bot"]);
     expect(rowsIn("Squads")).toEqual(["Runnable Squad"]);
     expect(rowsIn("Recent")).toEqual(["Shared"]);
     expect(screen.queryByText("Theirs")).toBeNull();
     expect(screen.queryByText("Unbound")).toBeNull();
     expect(screen.queryByText("Stuck Squad")).toBeNull();
     expect(screen.queryByText("Private Squad")).toBeNull();
+  });
+
+  it("hides stage bots in the create-task dialog but keeps agents without the flag", async () => {
+    renderPicker({ assignableOnCreateOnly: true });
+
+    await screen.findByText("Agents");
+    expect(rowsIn("Agents")).toEqual(["Shared", "Mine", "Granted"]);
+    expect(screen.queryByText("Stage Bot")).toBeNull();
   });
 
   it("offers a guest no agent or squad, not even one it owns or was granted (MUL-9877)", async () => {

@@ -1193,6 +1193,9 @@ export function ManualCreatePanel({
                     u.assignee_id ?? undefined,
                   )}
                   recordPicks={false}
+                  // Stage bots (assignable_on_create off) run at their workflow
+                  // step; picking one here would skip the flow.
+                  assignableOnCreateOnly
                   triggerRender={<PillButton />}
                   tooltip={tIssues(($) => $.detail.prop_assignee)}
                   align="start"
